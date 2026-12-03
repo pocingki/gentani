@@ -1,0 +1,117 @@
+@import "tailwindcss";
+
+/* ───────── Design tokens GENTANI ───────── */
+@theme {
+  --color-leaf: #176b45; /* Primary Green */
+  --color-forest: #104b34; /* Deep Green */
+  --color-sprout: #75a96b; /* Accent Green (teks besar / aksen saja di atas Deep Green) */
+  --color-paper: #f7f8f4; /* Off White */
+  --color-ink: #17251d; /* Dark Text */
+  --color-muted: #68756c; /* Muted Text */
+  --color-mist: #e6ebe2; /* garis & permukaan lembut turunan Off White */
+  --color-moss: #dfe9d9; /* permukaan hijau sangat muda */
+
+  --font-display: var(--font-heading), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5.5rem;
+    -webkit-text-size-adjust: 100%;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    line-height: 1.65;
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-leaf);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+  .on-dark :focus-visible {
+    outline-color: #d6ecce;
+  }
+  ::selection {
+    background: var(--color-sprout);
+    color: var(--color-forest);
+  }
+}
+
+@layer components {
+  /* Pola barisan tanaman — identitas visual GENTANI */
+  .pattern-rows {
+    background-image: repeating-linear-gradient(
+      -62deg,
+      rgb(255 255 255 / 0.06) 0 1px,
+      transparent 1px 22px
+    );
+  }
+  .pattern-rows-dark {
+    background-image: repeating-linear-gradient(
+      -62deg,
+      rgb(16 75 52 / 0.08) 0 1px,
+      transparent 1px 22px
+    );
+  }
+
+  /* Animasi masuk ringan: konten tetap terlihat tanpa JS */
+  .reveal[data-armed="true"] {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  .reveal[data-armed="true"][data-shown="true"] {
+    opacity: 1;
+    transform: none;
+    transition:
+      opacity 700ms var(--ease-out-soft),
+      transform 700ms var(--ease-out-soft);
+    transition-delay: var(--reveal-delay, 0ms);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .reveal[data-armed="true"] {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.hero-rise {
+  animation: hero-rise 900ms var(--ease-out-soft) both;
+  animation-delay: var(--rise-delay, 0ms);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-rise {
+    animation: none;
+  }
+}

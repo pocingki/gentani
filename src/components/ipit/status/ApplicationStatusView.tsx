@@ -16,6 +16,7 @@ import { registrationStatusService } from "@/services/ipit/registration-status.s
 import { revisableLabel } from "@/features/ipit/registration-review";
 import { Field, inputClass } from "@/components/ui/form";
 import { RevisionForm } from "./RevisionForm";
+import { ActivationForm } from "./ActivationForm";
 
 function formatDate(iso: string | null) {
   if (!iso) return "Belum dikirim";
@@ -168,6 +169,12 @@ function LookupByNumber() {
       {record && creds && record.status === "perlu-perbaikan" && (
         <RevisionForm key={record.revisionCount ?? 0} registrationNumber={creds.number} birthDate={creds.birth} fields={record.revisionFields ?? []}
           onDone={(b) => { setSent(true); void load(creds.number, b); }} />
+      )}
+      {record && creds && record.status === "disetujui" && record.accountActivation === "pending" && (
+        <ActivationForm registrationNumber={creds.number} birthDate={creds.birth} email={record.loginEmail} onDone={() => void load(creds.number, creds.birth)} />
+      )}
+      {record && record.status === "disetujui" && record.accountActivation === "inactive" && (
+        <p role="status" className="rounded-xl bg-paper px-4 py-3 text-sm">Akun Anda sedang dinonaktifkan. Hubungi admin GENTANI.</p>
       )}
       {record && <button type="button" onClick={() => { setRecord(null); setCreds(null); setSent(false); }} className="text-sm font-semibold text-leaf underline">Cek nomor pendaftaran lain</button>}
     </div>

@@ -29,7 +29,7 @@ export const STATUS_META: Record<
   disetujui: {
     label: "Disetujui",
     tone: "success",
-    description: "Pendaftaran Anda disetujui. Akun sedang disiapkan untuk diaktifkan.",
+    description: "Pendaftaran Anda disetujui. Aktifkan akun dengan membuat kata sandi Anda sendiri, lalu masuk ke IPIT.",
   },
   aktif: {
     label: "Aktif",

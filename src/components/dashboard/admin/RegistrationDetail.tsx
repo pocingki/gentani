@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowLeft, Copy, ExternalLink, KeyRound } from "lucide-react";
+import { ArrowLeft, ExternalLink, UserCheck } from "lucide-react";
 import { inputClass } from "@/components/ui/form";
 import { PageHeader } from "../shell/PageHeader";
 import { Card, Gate, useReview } from "../review/shared";
@@ -13,7 +13,7 @@ import { DECISION_LABEL, DECISION_NOTE_MAX, DECISION_NOTE_MIN, REVISABLE_GROUPS,
 
 const GENDER: Record<string, string> = { L: "Laki-laki", P: "Perempuan" };
 const ACTION_TEXT: Record<RegistrationDecision, { label: string; help: string }> = {
-  approve: { label: "Setujui", help: "Akun pendamping dibuat otomatis (email, nama, dan provinsi dari formulir). Kata sandi sementara ditampilkan sekali untuk Anda serahkan kepada pendaftar." },
+  approve: { label: "Setujui", help: "Akun pendamping dibuat otomatis (email, nama, dan provinsi dari formulir). Pendaftar mengaktifkannya sendiri dengan membuat kata sandi di halaman Cek Status — Anda tidak perlu mengirim kata sandi." },
   revise: { label: "Minta perbaikan", help: "Pendaftar memperbaiki isian yang Anda tandai lewat halaman Cek Status (nomor pendaftaran + tanggal lahir), lalu pendaftaran kembali ke antrean verifikasi." },
   reject: { label: "Tolak", help: "Keputusan final: NIK yang sama tidak dapat mendaftar lagi, kecuali admin membuka kembali pendaftaran ini." },
   reopen: { label: "Buka kembali", help: "Membatalkan penolakan dan meminta pendaftar memperbaiki isian yang Anda tandai." },
@@ -26,7 +26,7 @@ export function RegistrationDetail({ id }: { id: string }) {
   return (
     <div className="space-y-6">
       <Link href="/ipit/dashboard/pendaftaran" className="inline-flex items-center gap-1.5 text-sm font-semibold text-leaf hover:underline"><ArrowLeft aria-hidden className="size-4" /> Kembali ke daftar pendaftaran</Link>
-      {issued && <IssuedAccount account={issued} onClose={() => setIssued(null)} />}
+      {issued && <ApprovedNotice email={issued.email} onClose={() => setIssued(null)} />}
       <Gate result={result} subject="Pendaftaran" onRetry={reload}>
         {(r) => (
           <>
@@ -40,7 +40,7 @@ export function RegistrationDetail({ id }: { id: string }) {
               </div>
               <div className="space-y-6 lg:col-span-5">
                 {r.allowedDecisions.length > 0 ? <DecisionCard key={`${r.status}-${r.history.length}`} r={r} onDone={(res) => { if (res.account) setIssued(res.account); reload(); }} /> : (
-                  <Card title="Keputusan"><p className="text-muted">{r.status === "disetujui" ? "Pendaftaran sudah disetujui dan akun pendamping sudah dibuat. Kelola akun di menu Pengguna." : "Tidak ada keputusan yang dapat diambil pada status ini."}</p></Card>
+                  <Card title="Keputusan">{r.status === "disetujui" ? <AccountState r={r} /> : <p className="text-muted">Tidak ada keputusan yang dapat diambil pada status ini.</p>}</Card>
                 )}
                 <HistoryCard r={r} />
               </div>
@@ -173,21 +173,30 @@ function HistoryCard({ r }: { r: Detail }) {
   );
 }
 
-/** Kata sandi sementara hanya ada di memori halaman ini: tidak disimpan server, hilang saat ditutup/dimuat ulang. */
-function IssuedAccount({ account, onClose }: { account: NonNullable<DecisionResult["account"]>; onClose: () => void }) {
-  const [copied, setCopied] = useState(false);
+const ACCOUNT_STATE = {
+  pending: "Menunggu aktivasi oleh pendaftar. Pendaftar membuat kata sandinya sendiri di halaman Cek Status (nomor pendaftaran + tanggal lahir).",
+  active: "Akun sudah diaktifkan pendaftar dan dapat dipakai masuk.",
+  inactive: "Akun dinonaktifkan. Kelola di menu Pengguna.",
+} as const;
+
+/** Status akun pendamping dari pendaftaran yang disetujui. Admin tidak pernah melihat kata sandi pendaftar. */
+function AccountState({ r }: { r: Detail }) {
   return (
-    <section role="alert" aria-labelledby="acc-h" className="rounded-xl border-2 border-leaf bg-white p-5">
-      <h2 id="acc-h" className="flex items-center gap-2 font-display text-lg font-bold text-forest"><KeyRound aria-hidden className="size-5" /> Akun pendamping dibuat</h2>
-      <p className="mt-2 text-sm">Serahkan data berikut kepada pendaftar lewat kanal yang aman (bukan grup/obrolan umum). <strong>Kata sandi ini hanya tampil sekali</strong> dan wajib diganti saat pertama kali masuk.</p>
-      <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-[9rem_1fr]">
-        <dt className="font-semibold text-muted">Email login</dt><dd className="break-all">{account.email}</dd>
-        <dt className="font-semibold text-muted">Kata sandi sementara</dt>
-        <dd className="flex flex-wrap items-center gap-2"><code className="rounded bg-paper px-2 py-1 font-mono text-base" data-testid="temp-password">{account.temporaryPassword}</code>
-          <button type="button" onClick={() => navigator.clipboard?.writeText(account.temporaryPassword).then(() => setCopied(true))} className="inline-flex items-center gap-1 text-sm font-semibold text-leaf hover:underline"><Copy aria-hidden className="size-4" /> {copied ? "Tersalin" : "Salin"}</button>
-        </dd>
-      </dl>
-      <button type="button" onClick={onClose} className="mt-4 min-h-11 rounded-full border border-leaf px-5 text-sm font-semibold text-leaf hover:bg-leaf hover:text-white">Sudah saya catat, tutup</button>
+    <div className="space-y-2 text-sm">
+      <p className="text-muted">Pendaftaran sudah disetujui dan akun pendamping sudah dibuat.</p>
+      {r.accountActivation && <p data-testid="account-activation"><span className="font-semibold">Status akun:</span> {ACCOUNT_STATE[r.accountActivation]}</p>}
+      {r.accountActivation === "pending" && <p className="text-muted">Pendaftar lupa nomor pendaftarannya? Setelah verifikasi identitas, atur ulang kata sandinya di menu Pengguna (aktivasi lewat Cek Status otomatis ditutup).</p>}
+    </div>
+  );
+}
+
+/** Pemberitahuan sesaat setelah menyetujui. Tidak ada kata sandi: pendaftar mengaktifkan akun sendiri. */
+function ApprovedNotice({ email, onClose }: { email: string; onClose: () => void }) {
+  return (
+    <section role="status" aria-labelledby="acc-h" className="rounded-xl border-2 border-leaf bg-white p-5">
+      <h2 id="acc-h" className="flex items-center gap-2 font-display text-lg font-bold text-forest"><UserCheck aria-hidden className="size-5" /> Disetujui — akun pendamping dibuat</h2>
+      <p className="mt-2 text-sm">Akun <span className="font-semibold break-all">{email}</span> menunggu aktivasi. Beri tahu pendaftar untuk membuka <strong>Cek Status</strong>, memasukkan nomor pendaftaran dan tanggal lahir, lalu membuat kata sandinya sendiri. Anda tidak perlu mengirim kata sandi apa pun.</p>
+      <button type="button" onClick={onClose} className="mt-4 min-h-11 rounded-full border border-leaf px-5 text-sm font-semibold text-leaf hover:bg-leaf hover:text-white">Tutup</button>
     </section>
   );
 }

@@ -8,10 +8,10 @@ export type RegistrationItem = { id: string; registrationNumber: string; fullNam
 export type RegistrationDocument = { id: string; docType: string; mime: string; sizeBytes: number; fileName: string; uploadedAt: string };
 export type RegistrationHistory = { id: string; action: string; fromStatus: string; toStatus: string; note: string | null; fields: string[]; actorName: string; at: string };
 export type RegistrationDetail = { id: string; registrationNumber: string; fullName: string; nikMasked: string; provinceName: string; regencyName: string; status: "menunggu-verifikasi" | "perlu-perbaikan" | "disetujui" | "ditolak";
-  publicNote: string | null; revisionFields: string[]; revisionCount: number; submittedAt: string; updatedAt: string | null; decidedAt: string | null; accountUserId: string | null;
+  publicNote: string | null; revisionFields: string[]; revisionCount: number; submittedAt: string; updatedAt: string | null; decidedAt: string | null; accountUserId: string | null; accountActivation: "pending" | "active" | "inactive" | null;
   profile: Record<string, string>; documents: RegistrationDocument[]; allowedDecisions: RegistrationDecision[]; history: RegistrationHistory[] };
 export type DecisionInput = { decision: RegistrationDecision; note: string; fields?: string[]; expectedStatus?: string };
-export type DecisionResult = { id: string; status: string; account?: { userId: string; email: string; temporaryPassword: string } };
+export type DecisionResult = { id: string; status: string; account?: { userId: string; email: string; activationPending: true } };
 export type RegistrationPage = { items: RegistrationItem[]; total: number; page: number; pageSize: number };
 export type UserCreateInput = { email: string; name: string; role: AdminUser["role"]; province: string | null; password: string; reviewLimitIdr: number | null };
 export type UserUpdateInput = Partial<Pick<AdminUser, "active" | "role" | "province" | "reviewLimitIdr">>;

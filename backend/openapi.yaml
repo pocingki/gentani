@@ -1641,11 +1641,23 @@ paths:
     post:
       tags: [Pendaftaran]
       summary: "Cek status pendaftaran oleh pendaftar (publik)"
-      description: "{ registrationNumber, birthDate }. Nomor/tanggal lahir tidak cocok → 404 generik. Dibatasi per IP (20/10 menit) dan per nomor (10/jam). Respons: status, publicNote, revisionFields (bila perlu perbaikan); tanpa data pribadi selain nama."
+      description: "{ registrationNumber, birthDate }. Nomor/tanggal lahir tidak cocok → 404 generik. Dibatasi per IP (20/10 menit) dan per nomor (10/jam). Respons: status, publicNote, revisionFields (bila perlu perbaikan), accountActivation (pending|active|inactive) dan loginEmail (bila disetujui); tanpa data pribadi lain selain nama."
       security: []
       responses:
         "200": { description: OK }
         "404": { $ref: "#/components/responses/Err" }
+        "429": { $ref: "#/components/responses/Err" }
+  /ipit/registrations/activate:
+    post:
+      tags: [Pendaftaran]
+      summary: "Aktivasi akun oleh pendaftar yang disetujui (publik)"
+      description: "{ registrationNumber, birthDate, password (10–200) }. Pendaftar membuat kata sandinya sendiri, sekali saja. 404 generik bila nomor/tanggal lahir tidak cocok; 409 NOT_APPROVED | ALREADY_ACTIVATED (juga setelah Super Admin mengatur ulang kata sandi) | ACCOUNT_INACTIVE; 422 kata sandi lemah. Dibatasi per IP (5/10 menit) dan per nomor (10/jam). Kata sandi tidak dicatat."
+      security: []
+      responses:
+        "200": { description: "{ activated: true, email }" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
         "429": { $ref: "#/components/responses/Err" }
   /ipit/registrations/resubmit:
     post:
@@ -1689,7 +1701,7 @@ paths:
     post:
       tags: [Pendaftaran]
       summary: "Keputusan verifikator: approve | revise | reject | reopen"
-      description: "{ decision, note, fields?, expectedStatus? }. Catatan wajib (≥10) kecuali approve; revise/reopen wajib fields (isian yang diperbaiki). approve membuat akun pendamping (email/nama/provinsi dari formulir) dan mengembalikan account.temporaryPassword SEKALI (tidak disimpan); akun wajib ganti sandi (403 PASSWORD_CHANGE_REQUIRED sampai diganti). 409 STATUS_CHANGED | DECISION_NOT_ALLOWED | EMAIL_IN_USE."
+      description: "{ decision, note, fields?, expectedStatus? }. Catatan wajib (≥10) kecuali approve; revise/reopen wajib fields (isian yang diperbaiki). approve membuat akun pendamping TERKUNCI (email/nama/provinsi dari formulir; account.activationPending=true, tanpa kata sandi); pendaftar mengaktifkan sendiri lewat POST /ipit/registrations/activate. 409 STATUS_CHANGED | DECISION_NOT_ALLOWED | EMAIL_IN_USE."
       parameters: [{ $ref: "#/components/parameters/Id" }]
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       responses:

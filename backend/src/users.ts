@@ -55,7 +55,7 @@ export async function adminResetPassword(d: Deps, user: User | null, id: string,
   if (pw.length < 10) e.password = "Kata sandi minimal 10 karakter."; else if (pw.length > 200) e.password = "Kata sandi terlalu panjang.";
   if (reason.length < 10) e.reason = "Alasan minimal 10 karakter (mis. nomor tiket verifikasi identitas).";
   if (Object.keys(e).length) throw bad("Periksa kembali isian Anda.", e);
-  q.run(d.db, "UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?", await hashPassword(pw), id);
+  q.run(d.db, "UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL, activation_pending = 0 WHERE id = ?", await hashPassword(pw), id); // menutup aktivasi lewat Cek Status (bila masih menunggu)
   q.run(d.db, "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL", d.now().toISOString(), id);
   audit(d.db, u, "user.password_reset", "user", id, { reason }, d.now());
   return { reset: true };

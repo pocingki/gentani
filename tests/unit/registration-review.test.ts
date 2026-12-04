@@ -30,9 +30,9 @@ test("admin: daftar dengan filter, detail, keputusan dikirim ke endpoint kontrak
   const svc = createAdminService("https://api.test");
   await svc.registrations(2, { status: "perlu-perbaikan", q: " Sri " });
   assert.equal(calls[0]!.url, "https://api.test/ipit/registrations?page=2&pageSize=20&status=perlu-perbaikan&q=Sri");
-  stub(200, { id: "r1", status: "disetujui", account: { userId: "u1", email: "a@b.id", temporaryPassword: "X" } }, calls);
+  stub(200, { id: "r1", status: "disetujui", account: { userId: "u1", email: "a@b.id", activationPending: true } }, calls);
   const r = await svc.decide("r 1", { decision: "approve", note: "", expectedStatus: "menunggu-verifikasi" });
-  assert.equal(r.kind, "ok"); if (r.kind === "ok") assert.equal(r.data.account?.temporaryPassword, "X");
+  assert.equal(r.kind, "ok"); if (r.kind === "ok") assert.equal(r.data.account?.activationPending, true);
   assert.equal(calls[1]!.method, "POST"); assert.equal(calls[1]!.url, "https://api.test/ipit/registrations/r%201/decision");
   assert.deepEqual(JSON.parse(String(calls[1]!.body)), { decision: "approve", note: "", expectedStatus: "menunggu-verifikasi" });
   stub(409, { code: "EMAIL_IN_USE", message: "Email pendaftar sudah dipakai akun lain." });
@@ -41,7 +41,7 @@ test("admin: daftar dengan filter, detail, keputusan dikirim ke endpoint kontrak
   assert.equal(svc.documentUrl("r1", "d/1"), "https://api.test/ipit/registrations/r1/documents/d%2F1");
 });
 
-test("pendaftar: cek status (404 generik) dan kirim perbaikan multipart value.*/file.*", async () => {
+test("pendaftar: cek status (404 generik), kirim perbaikan multipart value.*/file.*, aktivasi akun", async () => {
   const svc = createRegistrationStatusService("https://api.test");
   stub(404, { code: "NOT_FOUND", message: "Nomor pendaftaran atau tanggal lahir tidak cocok." });
   const nf = await svc.lookup("REG-2026-AAAA2222", "2001-02-03");
@@ -58,6 +58,14 @@ test("pendaftar: cek status (404 generik) dan kirim perbaikan multipart value.*/
   stub(422, { code: "VALIDATION", message: "Perbaikan belum valid.", fieldErrors: { "value.email": "Format email tidak valid." } });
   const inv = await svc.resubmit("REG-2026-AAAA2222", "2001-02-03", { email: "x" }, {});
   assert.equal(inv.kind, "invalid"); if (inv.kind === "invalid") assert.equal(inv.fieldErrors["value.email"], "Format email tidak valid.");
+  // Aktivasi akun: sandi dikirim sekali ke endpoint kontrak; sudah aktif → rejected dengan kode server
+  const c3 = stub(200, { activated: true, email: "a@b.id" });
+  assert.deepEqual(await svc.activate("REG-2026-AAAA2222", "2001-02-03", "Sandi-Sendiri-123"), { kind: "ok", email: "a@b.id" });
+  assert.equal(c3[0]!.url, "https://api.test/ipit/registrations/activate");
+  assert.deepEqual(JSON.parse(String(c3[0]!.body)), { registrationNumber: "REG-2026-AAAA2222", birthDate: "2001-02-03", password: "Sandi-Sendiri-123" });
+  stub(409, { code: "ALREADY_ACTIVATED", message: "Akun sudah aktif." });
+  const again = await svc.activate("REG-2026-AAAA2222", "2001-02-03", "Sandi-Sendiri-123");
+  assert.equal(again.kind, "rejected"); if (again.kind === "rejected") assert.equal(again.code, "ALREADY_ACTIVATED");
   assert.equal((await createRegistrationStatusService("").lookup("REG-2026-AAAA2222", "2001-02-03")).kind, "error");
 });
 

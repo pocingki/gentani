@@ -4,6 +4,7 @@ import { apiFetch, ApiError, IPIT_API_URL, serverMessage } from "./api-client";
 /**
  * Layanan publik untuk pendaftar (tanpa akun): cek status dan kirim perbaikan dengan nomor pendaftaran + tanggal lahir.
  *   POST {API}/ipit/registrations/status    { registrationNumber, birthDate } → ApplicationRecord (+ revisionFields)
+ *   POST {API}/ipit/registrations/activate  { registrationNumber, birthDate, password } → { activated, email } (sekali; pendaftar membuat sandinya sendiri)
  *   POST {API}/ipit/registrations/resubmit  multipart: registrationNumber, birthDate, value.<isian>, file.<dokumen>
  * Nomor/tanggal lahir tidak cocok → 404 dengan pesan generik. Server membatasi laju per IP dan per nomor.
  */
@@ -14,6 +15,12 @@ export type StatusLookup =
 export type ResubmitResult =
   | { kind: "ok"; revisionCount: number }
   | { kind: "invalid"; message: string; fieldErrors: Record<string, string> }
+  | { kind: "error"; message: string };
+
+export type ActivateResult =
+  | { kind: "ok"; email: string }
+  | { kind: "invalid"; message: string; fieldErrors: Record<string, string> }
+  | { kind: "rejected"; code: string; message: string }
   | { kind: "error"; message: string };
 
 const NETWORK = "Tidak dapat terhubung ke server. Periksa koneksi Anda lalu coba lagi.";
@@ -29,6 +36,20 @@ export function createRegistrationStatusService(apiUrl: string) {
           if (e.status === 404) return { kind: "not-found", message: e.message || "Nomor pendaftaran atau tanggal lahir tidak cocok." };
           if (e.status === 429) return { kind: "error", message: e.message };
           return { kind: "error", message: serverMessage(e, "Status pendaftaran tidak dapat dimuat saat ini. Coba lagi nanti.") };
+        }
+        return { kind: "error", message: NETWORK };
+      }
+    },
+    async activate(registrationNumber: string, birthDate: string, password: string): Promise<ActivateResult> {
+      try {
+        const r = await apiFetch<{ email: string }>(apiUrl, "/ipit/registrations/activate", { method: "POST", json: { registrationNumber: registrationNumber.trim(), birthDate, password } });
+        return { kind: "ok", email: r.email };
+      } catch (e) {
+        if (e instanceof ApiError) {
+          if (e.status === 422) return { kind: "invalid", message: e.message, fieldErrors: e.fieldErrors ?? {} };
+          if (e.status === 409) return { kind: "rejected", code: e.code ?? "CONFLICT", message: e.message };
+          if (e.status === 404 || e.status === 429) return { kind: "error", message: e.message };
+          return { kind: "error", message: serverMessage(e, "Akun tidak dapat diaktifkan saat ini. Coba lagi nanti.") };
         }
         return { kind: "error", message: NETWORK };
       }

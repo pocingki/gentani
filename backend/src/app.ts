@@ -342,6 +342,7 @@ export function buildRouter(d: Deps) {
       throw new HttpError(429, "RATE_LIMITED", "Terlalu banyak percobaan. Coba lagi nanti.");
   };
   r.post("/ipit/registrations/status", (c) => { const b = obj(c.body); applicantLimit(c, "regstatus", 20, b.registrationNumber); return { json: REG.lookupRegistrationStatus(d, b) }; }, { public: true });
+  r.post("/ipit/registrations/activate", async (c) => { const b = obj(c.body); applicantLimit(c, "regactivate", 5, b.registrationNumber); return { json: await REG.activateRegistrationAccount(d, b) }; }, { public: true });
   r.post("/ipit/registrations/resubmit", async (c) => {
     if (!c.contentType.startsWith("multipart/form-data") || !c.raw) throw bad("Gunakan multipart/form-data.");
     const parts = parseMultipart(c.raw, c.contentType); const fields: Record<string, string> = {};

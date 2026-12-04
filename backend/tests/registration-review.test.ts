@@ -1,5 +1,5 @@
 // Keputusan pendaftaran pemuda (keputusan pemilik 2026-12-04) lewat HTTP nyata: cakupan verifikator, setujui/perbaiki/tolak/buka kembali,
-// cek status & perbaikan publik (nomor + tanggal lahir), akun otomatis dengan kata sandi sementara yang wajib diganti, append-only, batas laju.
+// cek status & perbaikan publik (nomor + tanggal lahir), akun otomatis yang diaktifkan sendiri oleh pendaftar, append-only, batas laju.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { q } from "../src/db";
@@ -17,7 +17,7 @@ async function regForm(nik: string, email: string, over: Record<string, string> 
   return f;
 }
 
-test("REG-REVIEW: cakupan verifikator, minta perbaikan → pendaftar memperbaiki → setujui → akun wajib ganti sandi", async () => {
+test("REG-REVIEW: cakupan verifikator, minta perbaikan → pendaftar memperbaiki → setujui → pendaftar mengaktifkan akun sendiri", async () => {
   const w = await makeWorld(); const api = await startApi(w);
   try {
     await createUser(w.d.db, { email: "pa2@t.id", name: "pa2", password: PW, role: "provincial_admin", province: "Jawa Timur" }, w.clock.t);
@@ -76,28 +76,47 @@ test("REG-REVIEW: cakupan verifikator, minta perbaikan → pendaftar memperbaiki
     assert.equal(q.one<{ n: number }>(w.d.db, "SELECT COUNT(*) AS n FROM youth_registration_documents WHERE registration_id = ?", id)!.n, 3, "dokumen lama tetap tersimpan (riwayat)");
     assert.ok(q.one(w.d.db, "SELECT 1 FROM notifications WHERE kind = 'registration.resubmitted' AND user_id = ?", w.pa.id));
 
-    // Setujui → akun pendamping dibuat dengan kata sandi sementara (dikembalikan sekali, tidak dicatat)
+    // Setujui → akun pendamping dibuat TERKUNCI (tanpa kata sandi yang diketahui siapa pun); pendaftar mengaktifkan sendiri
     const ap = await api.call("POST", `/ipit/registrations/${id}/decision`, { token: pa, body: { decision: "approve", note: "" } });
-    assert.equal(ap.status, 200, JSON.stringify(ap.json)); const temp = ap.json.account.temporaryPassword as string;
-    assert.equal(ap.json.account.email, "pemuda.baru@contoh.invalid"); assert.ok(temp.length >= 16);
-    const u = q.one<{ role: string; province: string; must_change_password: number; name: string }>(w.d.db, "SELECT role, province, must_change_password, name FROM users WHERE email = ?", "pemuda.baru@contoh.invalid")!;
-    assert.deepEqual([u.role, u.province, u.must_change_password, u.name], ["youth_companion", "Jawa Barat", 1, "Pemuda Sintetis"]);
-    assert.ok(!JSON.stringify(q.all(w.d.db, "SELECT detail_json FROM audit_logs")).includes(temp), "kata sandi sementara tidak masuk audit");
+    assert.equal(ap.status, 200, JSON.stringify(ap.json));
+    assert.deepEqual(ap.json.account, { userId: ap.json.account.userId, email: "pemuda.baru@contoh.invalid", activationPending: true });
+    assert.ok(!("temporaryPassword" in ap.json.account), "tidak ada kata sandi yang dikembalikan ke admin");
+    const u = q.one<{ role: string; province: string; must_change_password: number; activation_pending: number; name: string }>(w.d.db, "SELECT role, province, must_change_password, activation_pending, name FROM users WHERE email = ?", "pemuda.baru@contoh.invalid")!;
+    assert.deepEqual([u.role, u.province, u.must_change_password, u.activation_pending, u.name], ["youth_companion", "Jawa Barat", 0, 1, "Pemuda Sintetis"]);
     assert.equal((await api.call("POST", `/ipit/registrations/${id}/decision`, { token: sa, body: { decision: "reject", note: "Coba tolak setelah disetujui." } })).json.code, "DECISION_NOT_ALLOWED");
     assert.throws(() => q.run(w.d.db, "UPDATE youth_registrations SET status = 'ditolak' WHERE id = ?", id), /final/);
-    assert.equal((await api.call("POST", "/ipit/registrations/status", { body: { registrationNumber: number, birthDate: BIRTH } })).json.status, "aktif");
-    const hist = (await api.call("GET", `/ipit/registrations/${id}`, { token: sa })).json.history.map((h: { action: string }) => h.action);
-    assert.deepEqual(hist, ["revise", "resubmit", "approve"]);
+    const hist = (await api.call("GET", `/ipit/registrations/${id}`, { token: sa })).json;
+    assert.deepEqual(hist.history.map((h: { action: string }) => h.action), ["revise", "resubmit", "approve"]); assert.equal(hist.accountActivation, "pending");
+    const pend = (await api.call("POST", "/ipit/registrations/status", { body: { registrationNumber: number, birthDate: BIRTH } })).json;
+    assert.deepEqual([pend.status, pend.accountActivation, pend.loginEmail], ["disetujui", "pending", "pemuda.baru@contoh.invalid"]);
+    // Belum aktif: login ditolak dengan pesan generik
+    assert.equal((await api.call("POST", "/ipit/auth/token", { body: { email: "pemuda.baru@contoh.invalid", password: "apa-saja-1234" } })).json.code, "INVALID_CREDENTIALS");
 
-    // Akun baru: hanya sesi/ganti sandi sampai kata sandi sementara diganti
-    const login = await api.call("POST", "/ipit/auth/token", { body: { email: "pemuda.baru@contoh.invalid", password: temp } });
-    assert.equal(login.status, 200); assert.equal(login.json.user.mustChangePassword, true); const tok = login.json.token as string;
-    const blocked = await api.call("GET", "/ipit/dashboard/overview", { token: tok }); assert.equal(blocked.status, 403); assert.equal(blocked.json.code, "PASSWORD_CHANGE_REQUIRED");
+    // Aktivasi: tanggal lahir salah → 404 generik; sandi lemah → 422; berhasil sekali; kedua kali ditolak
+    const NEWPW = "Sandi-Pemuda-Sendiri-1";
+    assert.equal((await api.call("POST", "/ipit/registrations/activate", { body: { registrationNumber: number, birthDate: "1999-01-01", password: NEWPW } })).status, 404);
+    const weak = await api.call("POST", "/ipit/registrations/activate", { body: { registrationNumber: number, birthDate: BIRTH, password: "pendek" } });
+    assert.equal(weak.status, 422); assert.ok(weak.json.fieldErrors.password);
+    const act = await api.call("POST", "/ipit/registrations/activate", { body: { registrationNumber: number, birthDate: BIRTH, password: NEWPW } });
+    assert.equal(act.status, 200, JSON.stringify(act.json)); assert.deepEqual(act.json, { activated: true, email: "pemuda.baru@contoh.invalid" });
+    assert.ok(!JSON.stringify(q.all(w.d.db, "SELECT detail_json FROM audit_logs")).includes(NEWPW), "kata sandi tidak masuk audit");
+    assert.ok(q.one(w.d.db, "SELECT 1 FROM audit_logs WHERE action = 'registration.account_activated' AND entity_id = ?", id));
+    assert.equal((await api.call("POST", "/ipit/registrations/activate", { body: { registrationNumber: number, birthDate: BIRTH, password: "Pengambilalihan-123" } })).json.code, "ALREADY_ACTIVATED");
+    assert.equal((await api.call("POST", "/ipit/registrations/status", { body: { registrationNumber: number, birthDate: BIRTH } })).json.status, "aktif");
+    assert.equal((await api.call("GET", `/ipit/registrations/${id}`, { token: sa })).json.accountActivation, "active");
+
+    const login = await api.call("POST", "/ipit/auth/token", { body: { email: "pemuda.baru@contoh.invalid", password: NEWPW } });
+    assert.equal(login.status, 200); assert.ok(!login.json.user.mustChangePassword, "tidak perlu ganti sandi: pemuda membuat sandinya sendiri"); const tok = login.json.token as string;
     assert.equal((await api.call("GET", "/ipit/notifications", { token: tok })).json.items[0].kind, "registration.approved");
-    assert.equal((await api.call("POST", "/ipit/auth/password", { token: tok, body: { currentPassword: temp, newPassword: "Sandi-Baru-Pemuda-1" } })).status, 200);
-    assert.equal((await api.call("GET", "/ipit/auth/session", { token: tok })).json.mustChangePassword, false);
     assert.equal((await api.call("GET", "/ipit/dashboard/overview", { token: tok })).status, 200);
     assert.equal((await api.call("GET", "/ipit/applications/me", { token: tok })).json.status, "aktif");
+
+    // Gerbang kata sandi wajib diganti (must_change_password) tetap ditegakkan server
+    q.run(w.d.db, "UPDATE users SET must_change_password = 1 WHERE email = ?", "pemuda.baru@contoh.invalid");
+    const blocked = await api.call("GET", "/ipit/dashboard/overview", { token: tok }); assert.equal(blocked.status, 403); assert.equal(blocked.json.code, "PASSWORD_CHANGE_REQUIRED");
+    assert.equal((await api.call("GET", "/ipit/auth/session", { token: tok })).json.mustChangePassword, true);
+    assert.equal((await api.call("POST", "/ipit/auth/password", { token: tok, body: { currentPassword: NEWPW, newPassword: "Sandi-Baru-Pemuda-2" } })).status, 200);
+    assert.equal((await api.call("GET", "/ipit/dashboard/overview", { token: tok })).status, 200);
   } finally { await api.close(); }
 });
 
@@ -135,5 +154,28 @@ test("REG-REVIEW: tolak final (NIK tidak dapat mendaftar ulang), buka kembali, e
     const statuses: number[] = [];
     for (let i = 0; i < 12; i++) statuses.push((await api.call("POST", "/ipit/registrations/status", { body: { registrationNumber: b.json.registrationNumber, birthDate: `1990-01-${String(i + 1).padStart(2, "0")}` } })).status);
     assert.ok(statuses.includes(429), `batas laju: ${statuses}`); assert.ok(!statuses.includes(200));
+  } finally { await api.close(); }
+});
+
+test("REG-ACTIVATE: atur ulang kata sandi oleh Super Admin menutup aktivasi lewat Cek Status (cegah pengambilalihan); akun nonaktif tidak dapat diaktifkan", async () => {
+  const w = await makeWorld(); const api = await startApi(w);
+  try {
+    const sa = await api.as("sa@t.id");
+    const a = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010202010021", "pemuda.x@contoh.invalid") });
+    const b = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010202010022", "pemuda.y@contoh.invalid") });
+    const idOf = (n: string) => q.one<{ id: string }>(w.d.db, "SELECT id FROM youth_registrations WHERE registration_number = ?", n)!.id;
+    // Aktivasi sebelum disetujui → ditolak
+    assert.equal((await api.call("POST", "/ipit/registrations/activate", { body: { registrationNumber: a.json.registrationNumber, birthDate: BIRTH, password: "Sandi-Pemuda-X-123" } })).json.code, "NOT_APPROVED");
+    const ax = await api.call("POST", `/ipit/registrations/${idOf(a.json.registrationNumber)}/decision`, { token: sa, body: { decision: "approve" } });
+    const by = await api.call("POST", `/ipit/registrations/${idOf(b.json.registrationNumber)}/decision`, { token: sa, body: { decision: "approve" } });
+    assert.equal(ax.status, 200); assert.equal(by.status, 200);
+    // Pemuda X lupa nomor → Super Admin mengatur ulang kata sandi → aktivasi lewat Cek Status tertutup
+    assert.equal((await api.call("POST", `/ipit/admin/users/${ax.json.account.userId}/password-reset`, { token: sa, body: { password: "Dari-Admin-12345", reason: "Verifikasi identitas tiket #12" } })).status, 200);
+    assert.equal((await api.call("POST", "/ipit/registrations/activate", { body: { registrationNumber: a.json.registrationNumber, birthDate: BIRTH, password: "Pengambilalihan-123" } })).json.code, "ALREADY_ACTIVATED");
+    assert.equal((await api.call("POST", "/ipit/auth/token", { body: { email: "pemuda.x@contoh.invalid", password: "Dari-Admin-12345" } })).status, 200);
+    // Akun Y dinonaktifkan sebelum diaktifkan → ditolak
+    q.run(w.d.db, "UPDATE users SET active = 0 WHERE id = ?", by.json.account.userId);
+    assert.equal((await api.call("POST", "/ipit/registrations/activate", { body: { registrationNumber: b.json.registrationNumber, birthDate: BIRTH, password: "Sandi-Pemuda-Y-123" } })).json.code, "ACCOUNT_INACTIVE");
+    assert.equal((await api.call("POST", "/ipit/registrations/status", { body: { registrationNumber: b.json.registrationNumber, birthDate: BIRTH } })).json.accountActivation, "inactive");
   } finally { await api.close(); }
 });

@@ -7,7 +7,7 @@ import { HttpError, forbidden } from "./http";
 
 export type Role = "super_admin" | "provincial_admin" | "youth_companion" | "reviewer";
 export type User = { id: string; email: string; name: string; role: Role; province: string | null; reviewLimitIdr: number | null; /** Kata sandi sementara: wajib diganti sebelum memakai IPIT (ditegakkan router). */ mustChangePassword?: boolean };
-type Row = { id: string; email: string; name: string; password_hash: string; role: Role; province: string | null; review_limit_idr: number | null; active: number; failed_logins: number; locked_until: string | null; must_change_password?: number };
+type Row = { id: string; email: string; name: string; password_hash: string; role: Role; province: string | null; review_limit_idr: number | null; active: number; failed_logins: number; locked_until: string | null; must_change_password?: number; activation_pending?: number };
 const toUser = (r: Row): User => ({ id: r.id, email: r.email, name: r.name, role: r.role, province: r.province, reviewLimitIdr: r.review_limit_idr, ...(r.must_change_password ? { mustChangePassword: true } : {}) });
 
 /**
@@ -54,7 +54,8 @@ const MAX_FAILS = 5; const LOCK_MIN = 15;
 export async function login(db: Db, cfg: Config, email: string, password: string, now = new Date()): Promise<{ token: string; user: User; expiresAt: string }> {
   const r = q.one<Row>(db, "SELECT * FROM users WHERE email = ?", email.toLowerCase());
   const generic = new HttpError(401, "INVALID_CREDENTIALS", "Email atau kata sandi tidak sesuai.");
-  if (!r || !r.active) { await hashPassword(password); throw generic; } // menyamakan waktu respons
+  // Akun belum diaktifkan pendaftar: tetap pesan generik (tanpa membocorkan status akun) dan waktu respons disamakan.
+  if (!r || !r.active || r.activation_pending) { await hashPassword(password); throw generic; } // menyamakan waktu respons
   if (r.locked_until && r.locked_until > now.toISOString()) throw new HttpError(429, "ACCOUNT_LOCKED", "Terlalu banyak percobaan gagal. Coba lagi nanti.");
   if (!(await verifyPassword(password, r.password_hash))) {
     const fails = r.failed_logins + 1;

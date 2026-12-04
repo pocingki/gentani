@@ -79,6 +79,10 @@ export type ApplicationRecord = {
   /** Isian yang diminta admin untuk diperbaiki (hanya saat status perlu-perbaikan). */
   revisionFields?: string[];
   revisionCount?: number;
+  /** Bila disetujui: akun menunggu aktivasi pendaftar, sudah aktif, atau dinonaktifkan admin. */
+  accountActivation?: "pending" | "active" | "inactive";
+  /** Email login akun (hanya untuk pendaftar yang lolos cek nomor + tanggal lahir). */
+  loginEmail?: string;
 };
 
 export type SubmitResult =

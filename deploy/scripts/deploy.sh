@@ -38,8 +38,11 @@ rollback_now() { log error deploy "$1 — rollback otomatis ke ${PREV:-(tidak ad
   exit 1; }
 compose up -d --no-deps --remove-orphans backend frontend || rollback_now "compose up gagal"
 wait_ready "$REL" internal 180 || rollback_now "backend tidak siap"
-if [[ ! -s "$IPIT_TLS_DIR/live/$IPIT_API_DOMAIN/fullchain.pem" || ! -s "$IPIT_TLS_DIR/live/$IPIT_APP_DOMAIN/fullchain.pem" ]]; then
-  "$DEPLOY_DIR/scripts/tls.sh" issue || rollback_now "TLS gagal"; fi
+# sertifikat belum ada ATAU masih sementara (deploy pertama yang terputus) → terbitkan; rilis baru diteruskan karena belum dicatat sebagai "current"
+need_tls=0; for dom in "$IPIT_API_DOMAIN" "$IPIT_APP_DOMAIN"; do
+  [[ -s "$IPIT_TLS_DIR/live/$dom/fullchain.pem" && ! -e "$IPIT_TLS_DIR/live/$dom/.ipit-temporary" ]] || need_tls=1; done
+if (( need_tls )); then
+  IPIT_RELEASE_OVERRIDE="$REL" "$DEPLOY_DIR/scripts/tls.sh" issue || rollback_now "TLS gagal"; fi
 compose up -d nginx || rollback_now "nginx gagal"
 compose exec -T nginx nginx -t >/dev/null 2>&1 || rollback_now "konfigurasi nginx tidak valid"
 compose exec -T nginx nginx -s reload

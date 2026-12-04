@@ -14,3 +14,9 @@ backend/.env
 
 # deploy staging: env terisi & state lokal (templat *.example tetap di-commit)
 deploy/env/*.env
+
+# artefak lokal: hasil tes, DB uji e2e, state Claude Code
+.claude/
+test-results/
+playwright-report/
+backend/.e2e/

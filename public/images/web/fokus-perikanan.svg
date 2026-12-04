@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+  <title>Ilustrasi perikanan: kolam ikan</title>
+  <defs><linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fb7b0"/><stop offset="1" stop-color="#1f5a5a"/></linearGradient></defs>
+  <rect width="1200" height="800" fill="#cfe3b8"/>
+  <path d="M0 230 C300 180 600 220 900 190 S1150 180 1200 200 V800 H0Z" fill="#75a96b"/>
+  <ellipse cx="600" cy="520" rx="640" ry="300" fill="url(#w)"/>
+  <g fill="none" stroke="#d8efe9" stroke-width="6" stroke-linecap="round" opacity=".7">
+    <path d="M220 380 q40 -18 80 0"/><path d="M820 340 q50 -20 100 0"/><path d="M500 300 q30 -14 60 0"/><path d="M960 470 q40 -16 80 0"/>
+  </g>
+  <g fill="#e8b93a">
+    <path d="M330 470 c60 -50 150 -50 200 0 c-50 50 -140 50 -200 0z M330 470 l-50 -34 v68z"/>
+    <path d="M700 420 c50 -40 120 -40 160 0 c-40 40 -110 40 -160 0z M700 420 l-40 -28 v56z" opacity=".85"/>
+    <path d="M560 600 c44 -36 106 -36 142 0 c-36 36 -98 36 -142 0z M560 600 l-36 -24 v48z" opacity=".75"/>
+  </g>
+  <g fill="#104b34"><circle cx="500" cy="462" r="7"/><circle cx="836" cy="414" r="6"/><circle cx="682" cy="595" r="5"/></g>
+  <g stroke="#104b34" stroke-width="10" stroke-linecap="round"><path d="M110 250 v-120"/><path d="M150 260 v-150"/><path d="M1080 240 v-130"/></g>
+  <g fill="#3f7d52"><ellipse cx="110" cy="126" rx="14" ry="34"/><ellipse cx="150" cy="104" rx="14" ry="38"/><ellipse cx="1080" cy="106" rx="14" ry="34"/></g>
+</svg>

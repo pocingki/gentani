@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1200" preserveAspectRatio="xMidYMid slice">
+  <title>Ilustrasi pertanian: sawah berundak dan matahari</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6e7b0"/><stop offset=".55" stop-color="#cfe3b8"/><stop offset="1" stop-color="#8fbf7f"/></linearGradient>
+    <linearGradient id="field" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#75a96b"/><stop offset="1" stop-color="#2f6b46"/></linearGradient>
+  </defs>
+  <rect width="1200" height="1200" fill="url(#sky)"/>
+  <circle cx="860" cy="250" r="110" fill="#e8b93a" opacity=".9"/>
+  <circle cx="860" cy="250" r="160" fill="#e8b93a" opacity=".18"/>
+  <path d="M0 520 L220 330 L380 440 L560 260 L780 470 L960 360 L1200 520 V700 H0Z" fill="#5c8f62" opacity=".55"/>
+  <path d="M0 600 C200 520 400 560 600 520 S1000 480 1200 560 V1200 H0Z" fill="url(#field)"/>
+  <g fill="none" stroke="#a9cf8f" stroke-width="10" stroke-linecap="round" opacity=".7">
+    <path d="M0 700 C250 640 500 680 760 640 S1100 610 1200 640"/>
+    <path d="M0 800 C260 740 520 780 780 740 S1100 710 1200 740"/>
+    <path d="M0 910 C260 850 540 890 800 850 S1100 820 1200 850"/>
+  </g>
+  <g stroke="#1f5a3b" stroke-width="7" stroke-linecap="round" fill="none">
+    <path d="M180 690 v-60 m0 30 c-20-20-40-24-56-24 m56 10 c18-22 38-28 56-28"/>
+    <path d="M330 670 v-64 m0 34 c-22-22-42-26-58-26 m58 12 c20-24 40-30 58-30"/>
+    <path d="M480 680 v-60 m0 30 c-20-20-40-24-56-24 m56 10 c18-22 38-28 56-28"/>
+    <path d="M640 650 v-66 m0 34 c-22-22-42-26-58-26 m58 12 c20-24 40-30 58-30"/>
+    <path d="M800 640 v-60 m0 30 c-20-20-40-24-56-24 m56 10 c18-22 38-28 56-28"/>
+    <path d="M960 630 v-62 m0 32 c-20-20-40-24-56-24 m56 10 c18-22 38-28 56-28"/>
+  </g>
+  <g fill="#e8b93a"><circle cx="180" cy="626" r="7"/><circle cx="330" cy="602" r="7"/><circle cx="480" cy="616" r="7"/><circle cx="640" cy="580" r="7"/><circle cx="800" cy="576" r="7"/><circle cx="960" cy="564" r="7"/></g>
+</svg>

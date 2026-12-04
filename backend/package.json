@@ -8,6 +8,8 @@
   },
   "scripts": {
     "start": "tsx --tsconfig tsconfig.json src/server.ts",
+    "dev": "tsx --env-file=.env --tsconfig tsconfig.json src/server.ts",
+    "seed:local": "tsx --env-file=.env --tsconfig tsconfig.json src/seed.ts",
     "seed": "tsx --tsconfig tsconfig.json src/seed.ts",
     "test": "tsx --tsconfig tsconfig.json --test tests/*.test.ts",
     "typecheck": "tsc -p tsconfig.json",

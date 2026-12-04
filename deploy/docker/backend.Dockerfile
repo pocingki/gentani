@@ -26,6 +26,10 @@ WORKDIR /app
 COPY --from=deps --chown=root:root /app/node_modules ./node_modules
 COPY --chown=root:root backend/package.json backend/tsconfig.json backend/openapi.yaml ./
 COPY --chown=root:root backend/src ./src
+# kode bersama dengan frontend (alias tsconfig "@/*" → ../src/*, yaitu /src di image)
+COPY --chown=root:root src/config /src/config
+COPY --chown=root:root src/features /src/features
+COPY --chown=root:root src/lib /src/lib
 COPY --chown=root:root backend/migrations ./migrations
 COPY --chown=root:root backend/scripts/env-drill.ts backend/scripts/prod-mode-verify.ts ./scripts/
 # Kode milik root & hanya-baca bagi proses; proses berjalan sebagai user non-root "node" (uid 1000).

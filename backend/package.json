@@ -1,0 +1,63 @@
+{
+  "name": "ipit-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "start": "tsx --tsconfig tsconfig.json src/server.ts",
+    "seed": "tsx --tsconfig tsconfig.json src/seed.ts",
+    "test": "tsx --tsconfig tsconfig.json --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "db:backup": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts backup",
+    "db:check": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts check",
+    "db:anchor": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts anchor",
+    "db:verify-anchor": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts verify-anchor",
+    "db:restore-drill": "tsx --tsconfig tsconfig.json scripts/restore-drill.ts",
+    "benchmark:status": "tsx --tsconfig tsconfig.json scripts/benchmark-status.ts",
+    "db:rollback": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts rollback",
+    "pilot:status": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts pilot-status",
+    "pilot:report": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts pilot-report",
+    "pilot:verify": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts pilot-verify",
+    "pilot:plan-doc": "tsx --tsconfig tsconfig.json scripts/pilot-plan-doc.ts",
+    "db:migrate": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts migrate",
+    "db:migrate-status": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts migrate --status",
+    "eval:ai": "tsx --tsconfig tsconfig.json scripts/evaluate-ai.ts",
+    "test:browser-contract": "tsx --tsconfig tsconfig.json scripts/browser-contract.ts",
+    "db:verify-backup": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts verify-backup",
+    "db:restore": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts restore",
+    "db:retention": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts retention",
+    "keys:status": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts keys-status",
+    "keys:rotate": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts keys-rotate",
+    "keys:fingerprint": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts keys-fingerprint",
+    "ai:live": "tsx --tsconfig tsconfig.json scripts/ai-live-validation.ts",
+    "pilot:preflight": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts pilot-preflight",
+    "pilot:load": "tsx --tsconfig tsconfig.json scripts/pilot-load.ts",
+    "governance:decisions": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts decision-list",
+    "governance:verify": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts decision-verify",
+    "governance:approver-grant": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts approver-grant",
+    "governance:approver-revoke": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts approver-revoke",
+    "governance:approvers": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts approver-list",
+    "governance:mfa-reset": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts mfa-reset",
+    "governance:history": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts decision-history",
+    "governance:hold": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts legal-hold-place",
+    "governance:release-hold": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts legal-hold-release",
+    "governance:holds": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts legal-hold-list",
+    "db:retention-report": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts retention-report",
+    "ops:emergency-stop": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts emergency-stop",
+    "ops:env-drill": "tsx --tsconfig tsconfig.json scripts/env-drill.ts",
+    "ops:prod-mode-verify": "tsx --tsconfig tsconfig.json scripts/prod-mode-verify.ts",
+    "qr:crosscheck-cases": "tsx --tsconfig tsconfig.json scripts/qr-crosscheck.ts"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.3",
+    "playwright": "1.63.0",
+    "tsx": "4.23.12",
+    "typescript": "6.0.3"
+  },
+  "optionalDependencies": {
+    "sharp": "0.35.6"
+  }
+}

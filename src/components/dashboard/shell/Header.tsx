@@ -19,7 +19,7 @@ export function Header({
   railExpanded: boolean;
   onToggleRail: () => void;
 }) {
-  const { unreadCount, isDemo } = useSession();
+  const { unreadCount } = useSession();
   const unreadLabel =
     unreadCount && unreadCount > 0 ? `Notifikasi, ${unreadCount} belum dibaca` : "Notifikasi";
 
@@ -48,11 +48,6 @@ export function Header({
 
       <div className="min-w-0 flex-1"><Breadcrumb /></div>
 
-      {isDemo && (
-        <span className="hidden shrink-0 rounded-full border border-[#d9c978] bg-[#f6f0d3] px-3 py-1 text-xs font-bold text-[#5c4d0e] sm:inline-block">
-          Mode demo
-        </span>
-      )}
 
       <Link
         href="/ipit/dashboard/notifikasi"

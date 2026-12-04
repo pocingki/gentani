@@ -1,11 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allNavItems, dashboardNav, findNavItem, isActive } from "../../src/content/dashboard-nav";
+import { adminNav, allNavItems, dashboardNav, findNavItem, isActive } from "../../src/content/dashboard-nav";
 import { existsSync } from "node:fs";
 
 test("grup dan label sesuai spesifikasi", () => {
-  assert.deepEqual(dashboardNav.map((g) => g.label), ["Utama", "Pendampingan", "Pengembangan", "Keuangan", "Lainnya"]);
-  assert.equal(allNavItems.length, 11);
+  assert.deepEqual(dashboardNav.map((g) => g.label), ["Utama", "Pendampingan", "Lainnya"]);
+  assert.equal(allNavItems.length, 7);
+  // modul tanpa backend (AGRI Market, Academy, Kebutuhan, Insentif) tidak ditampilkan
+  for (const gone of ["AGRI Market", "Academy", "Kebutuhan dan Bantuan", "Insentif dan Penarikan"]) assert.ok(!allNavItems.some((i) => i.label === gone), gone);
+  assert.deepEqual(adminNav.flatMap((g) => g.items).map((i) => i.label), ["Pengguna", "Pendaftaran Pemuda"]);
+  assert.ok(adminNav.flatMap((g) => g.items).every((i) => i.roles?.length === 1 && i.roles[0] === "super_admin"));
+  for (const i of adminNav.flatMap((g) => g.items)) assert.ok(existsSync(`src/app${i.href}/page.tsx`), i.href);
 });
 test("setiap item punya halaman", () => {
   for (const i of allNavItems) {

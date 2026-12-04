@@ -1,0 +1,20 @@
+# Konteks build Docker (deploy/docker/*.Dockerfile, konteks = root repo). Jangan kirim rahasia, data, atau artefak lokal.
+**/node_modules
+**/.next
+**/.env
+**/.env.*
+!**/.env.example
+backend/data
+backend/.e2e
+backend/eval/results
+test-results
+playwright-report
+*.tsbuildinfo
+.claude
+.git
+deploy/env/*.env
+!deploy/env/*.example
+**/*.sqlite
+**/*.sqlite-*
+**/*.pem
+**/*.key

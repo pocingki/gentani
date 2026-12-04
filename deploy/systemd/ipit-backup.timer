@@ -1,0 +1,10 @@
+[Unit]
+Description=IPIT staging — backup harian (RPO lokal ≤ 24 jam)
+
+[Timer]
+OnCalendar=*-*-* 01:30:00 Asia/Jakarta
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

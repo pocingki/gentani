@@ -3,7 +3,7 @@ import { USAGE_LABEL } from "./labels";
 
 export const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 
-/** Pencarian/filter/urut/paginasi untuk demo. Server melakukan hal yang sama untuk mode API. */
+/** Referensi perilaku pencarian/filter/urut/paginasi (diuji unit). Server melakukan pencarian sebenarnya. */
 export function applyLandSearch(all: LandListItem[], p: LandSearchParams): LandSearchResult {
   const q = normalize(p.query);
   let rows = all.filter((l) => {

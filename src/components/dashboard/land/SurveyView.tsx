@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { LoaderCircle } from "lucide-react";
 import { MAP_STYLE_URL, photoConfig } from "@/config/land";
 import { formatAreaBoth } from "@/features/ipit/land/labels";
@@ -46,19 +46,19 @@ export function SurveyView({ id }: { id: string }) {
       <Link href={`/ipit/dashboard/lahan/${encodeURIComponent(p.id)}`} className={outline}>Kembali ke detail lahan</Link>
     </div>
   );
-  return <Survey parcel={p} demo={result.demo} />;
+  return <Survey parcel={p} />;
 }
 
-function Survey({ parcel, demo }: { parcel: LandParcel; demo: boolean }) {
+function Survey({ parcel }: { parcel: LandParcel }) {
   const [s, dispatch] = useReducer(surveyReducer, initialSurvey);
   const [draftId, setDraftId] = useState(newId);
   const [baseRevision, setBaseRevision] = useState(parcel.geometryRevision);
   const [reason, setReason] = useState("");
   const [lowAck, setLowAck] = useState(false);
   const [fewPhotosAck, setFewPhotosAck] = useState(false);
-  const [overlapAck, setOverlapAck] = useState(false);
+  const [ackKey, setAckKey] = useState<unknown>(null);
   const [photos, setPhotos] = useState<LocalPhoto[]>([]);
-  const [overlap, setOverlap] = useState<{ items: OverlapItem[] } | "loading" | "error" | null>(null);
+  const [overlapRes, setOverlapRes] = useState<{ key: unknown; value: { items: OverlapItem[] } | "error" } | null>(null);
   const [watching, setWatching] = useState(false);
   const [storeInfo, setStoreInfo] = useState<{ store: LandLocalStore; persistent: boolean } | null>(null);
   const [restore, setRestore] = useState<DraftRecord | null>(null);
@@ -66,7 +66,7 @@ function Survey({ parcel, demo }: { parcel: LandParcel; demo: boolean }) {
   const [busy, setBusy] = useState(false);
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-  const [online, setOnline] = useState(true);
+  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
   const [confirmClear, setConfirmClear] = useState(false);
   const [localMsg, setLocalMsg] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -77,16 +77,18 @@ function Survey({ parcel, demo }: { parcel: LandParcel; demo: boolean }) {
   /* Penyimpanan lokal + pemulihan draf/antrean */
   useEffect(() => {
     const info = createLocalStore();
-    setStoreInfo(info);
+    let live = true;
     (async () => {
+      let d: DraftRecord | null = null; let q: QueueEntry | undefined; let failed = false;
       try {
-        const d = await info.store.getDraftForParcel(parcel.id);
-        if (d) setRestore(d);
-        const q = (await info.store.listQueue()).find((x) => x.parcelId === parcel.id);
-        if (q) setEntry(q);
-      } catch { setLocalMsg("Penyimpanan lokal tidak dapat dibaca."); }
+        d = (await info.store.getDraftForParcel(parcel.id)) ?? null;
+        q = (await info.store.listQueue()).find((x) => x.parcelId === parcel.id);
+      } catch { failed = true; }
+      if (!live) return;
+      setStoreInfo(info); // setelah pembacaan awal: autosave tidak berjalan sebelum pemulihan draf diperiksa
+      if (d) setRestore(d); if (q) setEntry(q); if (failed) setLocalMsg("Penyimpanan lokal tidak dapat dibaca.");
     })();
-    setOnline(typeof navigator === "undefined" ? true : navigator.onLine);
+    return () => { live = false; };
   }, [parcel.id]);
 
   const engine = useMemo(() => storeInfo && createSyncEngine({
@@ -130,10 +132,9 @@ function Survey({ parcel, demo }: { parcel: LandParcel; demo: boolean }) {
     if (!mine || mine.state === "synced") { setEntry(null); if (mine) setDone(true); } else setEntry(mine);
   }, [engine, parcel.id]);
   useEffect(() => {
-    const on = () => { setOnline(true); void syncNow(); };
-    const off = () => setOnline(false);
-    window.addEventListener("online", on); window.addEventListener("offline", off);
-    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
+    const on = () => { void syncNow(); };
+    window.addEventListener("online", on);
+    return () => { window.removeEventListener("online", on); };
   }, [syncNow]);
 
   async function enableGps() {
@@ -153,13 +154,17 @@ function Survey({ parcel, demo }: { parcel: LandParcel; demo: boolean }) {
   async function close() {
     dispatch({ type: "CLOSE" });
   }
+  // Hasil pemeriksaan tumpang tindih & konfirmasinya terikat pada geometri tertutup saat ini (diturunkan saat render).
+  const closedKey = s.phase === "ditutup" && s.closed ? s.closed : null;
+  const overlap: { items: OverlapItem[] } | "loading" | "error" | null = closedKey === null ? null : overlapRes?.key === closedKey ? overlapRes.value : "loading";
+  const overlapAck = closedKey !== null && ackKey === closedKey;
+  const setOverlapAck = (b: boolean) => setAckKey(b ? closedKey : null);
   useEffect(() => {
-    if (s.phase !== "ditutup" || !s.closed) { setOverlap(null); setOverlapAck(false); return; }
+    if (!closedKey) return;
     let live = true;
-    setOverlap("loading");
-    landService.checkOverlap(parcel.id, s.closed.geometry).then((r) => { if (live) setOverlap(r.kind === "ok" ? r.data : "error"); });
+    landService.checkOverlap(parcel.id, closedKey.geometry).then((r) => { if (live) setOverlapRes({ key: closedKey, value: r.kind === "ok" ? r.data : "error" }); });
     return () => { live = false; };
-  }, [s.phase, s.closed, parcel.id]);
+  }, [closedKey, parcel.id]);
 
   function applyRestore(d: DraftRecord) {
     setDraftId(d.draftId); setBaseRevision(d.baseRevision); setReason(d.reason); setLowAck(d.lowAccuracyAcknowledged); setPhotos(d.photos);
@@ -222,7 +227,7 @@ function Survey({ parcel, demo }: { parcel: LandParcel; demo: boolean }) {
   if (done) return (
     <div className="space-y-4" data-testid="survey-done">
       <PageHeader title="Pengukuran terkirim" />
-      <p role="status" className="rounded-xl border border-mist bg-white p-5 text-sm">{demo ? "Mode demo: hasil survei hanya berada di memori halaman ini dan hilang saat dimuat ulang. " : ""}Hasil survei diterima. Poligon yang valid belum berarti terverifikasi; verifikator akan memeriksanya secara terpisah.</p>
+      <p role="status" className="rounded-xl border border-mist bg-white p-5 text-sm">Hasil survei diterima. Poligon yang valid belum berarti terverifikasi; verifikator akan memeriksanya secara terpisah.</p>
       <Link href={`/ipit/dashboard/lahan/${eid}`} className={primary}>Lihat detail lahan</Link>
     </div>
   );
@@ -232,7 +237,6 @@ function Survey({ parcel, demo }: { parcel: LandParcel; demo: boolean }) {
   return (
     <div className="space-y-6">
       <PageHeader title={`Ukur lahan: ${parcel.name}`} description="Ukur dengan berjalan mengelilingi batas lahan yang sebenarnya." />
-      {demo && <p className="rounded-lg bg-[#f1ecd6] p-3 text-xs font-bold text-[#5c4d0e]">DEMO — hasil survei tidak disimpan ke server.</p>}
       {!online && <p role="status" className="rounded-lg border border-[#e3c98e] bg-[#fbf3dc] p-3 text-sm text-[#5c4d0e]">Anda sedang offline. Pengukuran tetap dapat dilanjutkan; pengiriman dilakukan otomatis saat online kembali selama halaman ini terbuka. Halaman harus sudah terbuka sebelum offline.</p>}
       {storeInfo && !storeInfo.persistent && <p role="alert" className="rounded-lg border border-[#e3c98e] bg-[#fbf3dc] p-3 text-sm text-[#5c4d0e]">Penyimpanan lokal (IndexedDB) tidak tersedia. Draf hanya di memori halaman ini dan hilang bila halaman ditutup.</p>}
       {localMsg && <p role="status" className="text-sm">{localMsg}</p>}
@@ -395,4 +399,10 @@ function Overlap({ overlap, ack, setAck }: { overlap: { items: OverlapItem[] } |
       {needs && <label className="flex items-start gap-3 text-sm"><input type="checkbox" className="mt-1 size-5 accent-[#176B45]" checked={ack} onChange={(e) => setAck(e.target.checked)} /><span>Saya telah meninjau peringatan ini dan tetap mengirim; verifikator akan memeriksa.</span></label>}
     </div>
   );
+}
+
+/** Status online browser sebagai sumber eksternal (React useSyncExternalStore). */
+function subscribeOnline(cb: () => void) {
+  window.addEventListener("online", cb); window.addEventListener("offline", cb);
+  return () => { window.removeEventListener("online", cb); window.removeEventListener("offline", cb); };
 }

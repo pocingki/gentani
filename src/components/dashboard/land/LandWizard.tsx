@@ -27,7 +27,7 @@ export function LandWizard({ farmerId }: { farmerId?: string }) {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ parcel: LandParcel; demo: boolean; persisted: boolean } | null>(null);
+  const [done, setDone] = useState<{ parcel: LandParcel } | null>(null);
   const [focusTick, setFocusTick] = useState(0);
   const [stepTick, setStepTick] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
@@ -70,7 +70,7 @@ export function LandWizard({ farmerId }: { farmerId?: string }) {
     const input = buildLandCreateInput(values);
     const res = await landService.create(input, keyFor(JSON.stringify(input)), { farmerName: values.farmerName });
     setSubmitting(false);
-    if (res.kind === "ok") setDone({ parcel: res.data, demo: res.demo, persisted: res.persisted });
+    if (res.kind === "ok") setDone({ parcel: res.data });
     else if (res.kind === "invalid") { setError(res.message); if (res.fieldErrors) setErrors(res.fieldErrors); }
     else if (res.kind === "rejected") setError(res.message);
     else if (res.kind === "unauthenticated") setError("Sesi Anda telah berakhir. Silakan login kembali.");
@@ -79,11 +79,11 @@ export function LandWizard({ farmerId }: { farmerId?: string }) {
   }
 
   if (done) {
-    const { parcel, demo, persisted } = done;
+    const { parcel } = done;
     return (
       <section aria-labelledby="land-done-title" className="space-y-5 rounded-xl border border-mist bg-white p-6 sm:p-8">
-        <h1 id="land-done-title" tabIndex={-1} className="font-display text-2xl font-extrabold text-forest outline-none">{demo ? "Simulasi pencatatan lahan selesai (mode demo)" : "Lahan tercatat di server"}</h1>
-        <p className="text-[0.95rem]">{persisted ? `Lahan "${parcel.name}" telah diterima server dengan status Belum Diukur.` : `Lahan "${parcel.name}" hanya ada di memori halaman ini dan akan hilang saat dimuat ulang. Tidak ada yang tersimpan permanen.`}</p>
+        <h1 id="land-done-title" tabIndex={-1} className="font-display text-2xl font-extrabold text-forest outline-none">Lahan tercatat di server</h1>
+        <p className="text-[0.95rem]">{`Lahan "${parcel.name}" telah diterima server dengan status Belum Diukur.`}</p>
         <p className="text-sm text-muted">ID Lahan diterbitkan oleh server dan belum tersedia. Lahan ini belum diukur; pengukuran GPS dapat dilakukan sekarang atau nanti.</p>
         <div className="flex flex-wrap gap-3">
           <Link href={`${base}/${encodeURIComponent(parcel.id)}/ukur`} className="rounded-full bg-leaf px-5 py-3 text-sm font-semibold text-white hover:bg-forest">Mulai pengukuran GPS</Link>
@@ -97,7 +97,6 @@ export function LandWizard({ farmerId }: { farmerId?: string }) {
   return (
     <div className="space-y-6">
       <PageHeader title="Tambah Lahan" description="Catat lahan yang digunakan atau dikelola petani. Pengukuran GPS dapat menyusul." />
-      {landService.isMock && <p className="rounded-xl bg-[#f1ecd6] px-4 py-3 text-sm text-[#5c4d0e]">Mode demo: data tidak disimpan secara permanen dan tidak dikirim ke server.</p>}
       <Stepper current={step} labels={LABELS} />
       <form ref={formRef} noValidate onSubmit={onSubmit} className="rounded-xl border border-mist bg-white p-5 sm:p-8">
         <h2 ref={headingRef} tabIndex={-1} className="mb-6 font-display text-xl font-bold text-forest outline-none">{["Petani dan lahan", "Lokasi dan penguasaan", "Tinjau dan simpan"][step]}</h2>

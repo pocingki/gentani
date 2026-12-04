@@ -1,9 +1,7 @@
 import type { AccountStatus } from "@/features/ipit/types";
 
 /**
- * Tipe data Dashboard IPIT (Phase 03A).
- * Tipe ini adalah KONTRAK frontend; backend belum ada. Lihat komentar kontrak di
- * `src/services/ipit/dashboard/*.service.ts`.
+ * Tipe data Dashboard IPIT — kontrak bersama frontend & backend (backend/src/overview.ts, notifications.ts).
  */
 
 /* ───────── Sesi & akses ───────── */
@@ -16,10 +14,16 @@ export type SessionRole = "pemuda-pendamping" | "admin";
 
 export type SessionUser = {
   name: string;
+  /** Email akun (dari server). */
+  email?: string;
+  /** Provinsi cakupan akun (dari server), bila ada. */
+  province?: string | null;
   accountStatus: SessionAccountStatus;
   role: SessionRole;
-  /** true bila identitas ini berasal dari mode demo, bukan sesi server. */
-  demo: boolean;
+  /** Peran IPIT dari backend (hanya untuk menampilkan menu; otorisasi tetap di server). */
+  ipitRole?: "super_admin" | "provincial_admin" | "youth_companion" | "reviewer";
+  /** true bila backend menyatakan akun ini approver governance aktif (hanya untuk menampilkan menu; setiap aksi diotorisasi ulang di server). */
+  governanceApprover?: boolean;
 };
 
 export type SessionResult =
@@ -68,11 +72,16 @@ export type ActivityPreview = {
 
 export type NotificationPreview = {
   id: string;
+  kind?: string;
   title: string;
   description: string;
+  /** Tautan internal dashboard (dari server), bila ada. */
+  link?: string | null;
   date: string; // ISO
   read: boolean;
 };
+
+export type NotificationList = { items: NotificationPreview[]; total: number; page: number; pageSize: number; unread: number };
 
 export type LandMapPreview = {
   /** true bila layanan peta dikonfigurasi di backend. */
@@ -92,7 +101,7 @@ export type DashboardOverview = {
 /* ───────── Hasil layanan ───────── */
 
 export type ServiceResult<T> =
-  | { kind: "ok"; data: T; demo: boolean }
+  | { kind: "ok"; data: T }
   | { kind: "unauthenticated" }
   | { kind: "forbidden" }
   | { kind: "error"; message: string };

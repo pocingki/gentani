@@ -1,0 +1,71 @@
+# GENTANI/IPIT STAGING — nginx (image resmi: berkas *.template di-envsubst ke /etc/nginx/conf.d/, hanya variabel ^IPIT_).
+# Dua host terpisah karena frontend & API sama-sama memakai prefiks /ipit/*. Keduanya harus satu "site" (cookie SameSite=Lax).
+server_tokens off;
+client_body_timeout 30s;
+send_timeout 60s;
+
+# Log akses JSON: $uri (TANPA query string — pencarian bisa memuat NIK), $request_id diteruskan ke backend sebagai X-Request-Id.
+log_format ipit_json escape=json '{"ts":"$time_iso8601","service":"nginx","reqId":"$request_id","remote":"$remote_addr","host":"$host","method":"$request_method","uri":"$uri","status":$status,"bytes":$body_bytes_sent,"rt":$request_time,"urt":"$upstream_response_time","ua":"$http_user_agent"}';
+access_log /var/log/nginx/access.log ipit_json;
+
+# Batas laju lapis tepi (backend punya pembatas sendiri per pengguna/IP). Wi-Fi/NAT bersama pendamping → burst longgar.
+limit_req_zone $binary_remote_addr zone=ipit_login:10m rate=20r/m;
+limit_req_zone $binary_remote_addr zone=ipit_api:20m rate=30r/s;
+limit_req_status 429;
+
+upstream ipit_backend { server backend:4000; keepalive 16; }
+upstream ipit_frontend { server frontend:3000; keepalive 16; }
+
+# ---- HTTP: hanya ACME challenge + health lokal; selain itu → HTTPS
+server {
+  listen 80 default_server;
+  listen [::]:80 default_server;
+  server_name _;
+  location /.well-known/acme-challenge/ { root /var/www/acme; default_type text/plain; }
+  location = /nginx-health { access_log off; allow 127.0.0.1; deny all; return 200 "ok\n"; }
+  location / { return 301 https://$host$request_uri; }
+}
+
+# ---- HTTPS: tolak nama host tak dikenal (tanpa sertifikat default yang bocor)
+server {
+  listen 443 ssl default_server;
+  listen [::]:443 ssl default_server;
+  ssl_reject_handshake on;
+}
+
+# ---- API
+server {
+  listen 443 ssl;
+  listen [::]:443 ssl;
+  http2 on;
+  server_name ${IPIT_API_DOMAIN};
+  ssl_certificate     /etc/letsencrypt/live/${IPIT_API_DOMAIN}/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/${IPIT_API_DOMAIN}/privkey.pem;
+  include /etc/nginx/snippets/tls.conf;
+  # backend MAX_UPLOAD = 9 MB (pendaftaran: 2 dokumen dalam satu permintaan). HSTS & header keamanan dikirim backend.
+  client_max_body_size 10m;
+  location = /ipit/auth/login { limit_req zone=ipit_login burst=10 nodelay; include /etc/nginx/snippets/proxy.conf; proxy_pass http://ipit_backend; }
+  location = /ipit/auth/token { limit_req zone=ipit_login burst=10 nodelay; include /etc/nginx/snippets/proxy.conf; proxy_pass http://ipit_backend; }
+  location / { limit_req zone=ipit_api burst=60 nodelay; include /etc/nginx/snippets/proxy.conf; proxy_pass http://ipit_backend; }
+}
+
+# ---- Frontend (Next.js)
+server {
+  listen 443 ssl;
+  listen [::]:443 ssl;
+  http2 on;
+  server_name ${IPIT_APP_DOMAIN};
+  ssl_certificate     /etc/letsencrypt/live/${IPIT_APP_DOMAIN}/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/${IPIT_APP_DOMAIN}/privkey.pem;
+  include /etc/nginx/snippets/tls.conf;
+  client_max_body_size 1m;
+  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+  add_header X-Content-Type-Options "nosniff" always;
+  add_header X-Frame-Options "DENY" always;
+  add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+  # Aplikasi lapangan MEMBUTUHKAN geolokasi & kamera (origin sendiri saja).
+  add_header Permissions-Policy "geolocation=(self), camera=(self), microphone=(), payment=(), usb=()" always;
+  # CSP mode LAPOR dulu (Next.js memakai skrip inline). Tegakkan (ganti ke Content-Security-Policy) setelah laporan staging bersih.
+  add_header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://${IPIT_API_DOMAIN} ${IPIT_CSP_CONNECT_EXTRA}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+  location / { limit_req zone=ipit_api burst=120 nodelay; include /etc/nginx/snippets/proxy.conf; proxy_pass http://ipit_frontend; }
+}

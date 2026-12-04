@@ -2,13 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { createLandDemoStore, createLandService } from "../../src/services/ipit/land";
+import { createLandService } from "../../src/services/ipit/land";
 import { applyLandSearch } from "../../src/features/ipit/land/query";
 import { buildPolygon, makeProjection } from "../../src/features/ipit/land/geometry";
 import { buildLandCreateInput, emptyLandForm, firstInvalidLandStep, validateLandBasics, validateLandLocation, validatePhotoFile } from "../../src/features/ipit/land/validation";
 import { afterReview, afterSubmit, canStartSurvey } from "../../src/features/ipit/land/rules";
 import { STATUS_HELP, STATUS_LABEL } from "../../src/features/ipit/land/labels";
-import type { LandSearchParams, SurveySubmitInput } from "../../src/features/ipit/land/types";
+import type { LandListItem, LandSearchParams, SurveySubmitInput } from "../../src/features/ipit/land/types";
 
 const today = new Date("2026-12-01T00:00:00Z");
 const params = (o: Partial<LandSearchParams> = {}): LandSearchParams => ({ query: "", province: "", status: "", usage: "", verification: "", sortKey: "name", sortDir: "asc", page: 1, pageSize: 50, ...o });
@@ -19,114 +19,56 @@ const submitOf = (x: number, y: number, o: Partial<SurveySubmitInput> = {}): Sur
   return { draftId: "d1", baseRevision: 0, geometry: g.geometry, vertices: g.geometry.coordinates[0].slice(0, 4).map(([lng, lat]) => ({ lng, lat, accuracyM: 5, recordedAt: "2026-12-01T00:00:00Z", lowAccuracy: false })), areaM2: g.areaM2, centroid: g.centroid, surveyedAt: "2026-12-01T00:00:00Z", method: "gps-keliling", lowAccuracyAcknowledged: false, reason: "", photos: [], ...o };
 };
 
-test("demo: data contoh berlabel, TANPA koordinat/poligon/luas, lahan di provinsi berbeda untuk petani yang sama", () => {
-  const s = createLandDemoStore(() => today);
-  const all = s.all();
-  assert.ok(all.length >= 5);
-  for (const l of all) { assert.equal(l.hasGeometry, false); assert.equal(l.areaM2, null); }
-  const json = JSON.stringify([...all.map((l) => s.get(l.id))]);
-  assert.ok(!/"coordinates"|"centroid":\[|"areaM2":\d/.test(json));
-  const f1 = all.filter((l) => l.farmerId === "demo-f1");
-  assert.equal(new Set(f1.map((l) => l.provinceName)).size, 2);
-  assert.ok(all.every((l) => !l.landId || l.landId.startsWith("DEMO-")));
+/** Fikstur UJI (hanya di berkas tes). */
+const lx = (i: number, o: Partial<LandListItem> = {}): LandListItem => ({
+  id: `l${i}`, landId: i === 2 ? "LHN-2026-000002" : null, name: `Lahan ${String.fromCharCode(64 + i)}`, farmerId: i <= 2 ? "f1" : `f${i}`, farmerName: i <= 2 ? "Petani Uji A" : "Petani Uji B",
+  provinceName: i % 2 ? "Jawa Barat" : "Jawa Tengah", regencyName: "K", villageName: "V", areaM2: null, mainUsage: i === 5 ? "kebun" : "sawah",
+  status: i === 6 ? "tidak-aktif" : "belum-diukur", verification: { status: "belum-diajukan" } as unknown as LandListItem["verification"], hasGeometry: false, updatedAt: `2026-0${i}-01`, ...o,
 });
-test("service demo: tanpa jaringan; pencarian, filter, urut, paginasi", async () => {
+test("tanpa alamat server: galat konfigurasi, tanpa jaringan, tanpa data pengganti", async () => {
   const realFetch = globalThis.fetch; let calls = 0;
   globalThis.fetch = (async () => { calls++; return new Response("{}"); }) as typeof fetch;
   try {
-    const svc = createLandService("", createLandDemoStore(() => today));
+    const svc = createLandService("");
     const r = await svc.search(params());
-    assert.equal(r.kind, "ok"); if (r.kind === "ok") assert.equal(r.demo, true);
-    const all = createLandDemoStore(() => today).all();
-    assert.equal(applyLandSearch(all, params({ query: "DEMO-L-0002" })).total, 1);
-    assert.equal(applyLandSearch(all, params({ query: "petani contoh a" })).total, 2);
-    assert.ok(applyLandSearch(all, params({ query: "provinsi contoh b" })).total >= 2);
-    assert.equal(applyLandSearch(all, params({ status: "tidak-aktif" })).total, 1);
-    assert.ok(applyLandSearch(all, params({ usage: "sawah" })).items.every((l) => l.mainUsage === "sawah"));
-    assert.equal(applyLandSearch(all, params({ farmerId: "demo-f1" })).total, 2);
-    assert.equal(applyLandSearch(all, params({ verification: "terverifikasi" })).total, 0);
-    const p1 = applyLandSearch(all, params({ pageSize: 4 })), p2 = applyLandSearch(all, params({ pageSize: 4, page: 2 }));
-    assert.equal(p1.items.length, 4); assert.equal(p2.items.length, all.length - 4);
-    assert.ok(p1.items[0].name.localeCompare(p1.items[1].name, "id") <= 0);
+    assert.equal(r.kind, "error"); if (r.kind === "error") assert.match(r.message, /belum dikonfigurasi/);
+    assert.equal((await svc.submitSurvey("l1", submitOf(0, 0), "k")).kind, "error");
+    assert.equal((await svc.uploadPhoto("l1", { id: "p", category: "batas-1", description: "", fileName: "a.jpg", mimeType: "image/jpeg", sizeBytes: 3, capturedAt: "2026-12-01T00:00:00Z", location: null, blob: new Blob(["abc"]), uploadStatus: "lokal" })).kind, "error");
     assert.equal(calls, 0);
   } finally { globalThis.fetch = realFetch; }
 });
-test("demo: buat lahan idempoten; ID Lahan tidak dibuat frontend; belum diukur", async () => {
-  const svc = createLandService("", createLandDemoStore(() => today));
-  const input = buildLandCreateInput({ ...emptyLandForm, farmerId: "demo-f2", name: "Lahan uji", provinceName: "P", regencyName: "K", districtName: "C", villageName: "V", usages: ["sawah"], mainUsage: "sawah", tenure: "sewa" });
-  const a = await svc.create(input, "k1", { farmerName: "Petani Contoh B" });
-  const b = await svc.create(input, "k1");
-  assert.ok(a.kind === "ok" && b.kind === "ok");
-  if (a.kind === "ok" && b.kind === "ok") { assert.equal(a.data.landId, null); assert.equal(a.data.status, "belum-diukur"); assert.equal(a.persisted, false); assert.equal(a.data.id, b.data.id); }
-  const list = await svc.search(params());
-  if (list.kind === "ok") assert.equal(list.data.total, 7);
+test("pencarian/filter/urut/paginasi (fungsi referensi perilaku server)", () => {
+  const all = [1, 2, 3, 4, 5, 6, 7].map((i) => lx(i));
+  assert.equal(applyLandSearch(all, params({ query: "LHN-2026-000002" })).total, 1);
+  assert.equal(applyLandSearch(all, params({ query: "petani uji a" })).total, 2);
+  assert.equal(applyLandSearch(all, params({ status: "tidak-aktif" })).total, 1);
+  assert.ok(applyLandSearch(all, params({ usage: "sawah" })).items.every((l) => l.mainUsage === "sawah"));
+  assert.equal(applyLandSearch(all, params({ farmerId: "f1" })).total, 2);
+  const p1 = applyLandSearch(all, params({ pageSize: 4 })), p2 = applyLandSearch(all, params({ pageSize: 4, page: 2 }));
+  assert.equal(p1.items.length, 4); assert.equal(p2.items.length, all.length - 4);
+  assert.ok(p1.items[0].name.localeCompare(p1.items[1].name, "id") <= 0);
 });
-test("demo: ubah informasi → versi naik; konflik versi ditolak; geometri tidak berubah lewat update", async () => {
-  const svc = createLandService("", createLandDemoStore(() => today));
-  const g = await svc.get("demo-l1"); if (g.kind !== "ok") throw new Error("x");
-  const u = await svc.update("demo-l1", { changes: { notes: "catatan" }, reason: "koreksi", expectedVersion: g.data.version });
-  assert.equal(u.kind, "ok");
-  const stale = await svc.update("demo-l1", { changes: { notes: "lagi" }, reason: "koreksi", expectedVersion: g.data.version });
-  assert.equal(stale.kind, "rejected"); if (stale.kind === "rejected") assert.equal(stale.code, "VERSION_CONFLICT");
+test("mode API: buat lahan via POST + Idempotency-Key; ubah via PATCH dengan versi; tinjau via POST review", async () => {
+  const realFetch = globalThis.fetch; const calls: { url: string; init?: RequestInit }[] = [];
+  globalThis.fetch = (async (u: string, init?: RequestInit) => { calls.push({ url: String(u), init }); return new Response(JSON.stringify({ code: "VERSION_CONFLICT", message: "berubah" }), { status: 409, headers: { "content-type": "application/json" } }); }) as typeof fetch;
+  try {
+    const svc = createLandService("https://api.test");
+    const input = buildLandCreateInput({ ...emptyLandForm, farmerId: "f2", name: "Lahan uji", provinceName: "P", regencyName: "K", districtName: "C", villageName: "V", usages: ["sawah"], mainUsage: "sawah", tenure: "sewa" });
+    await svc.create(input, "k1");
+    assert.equal(calls[0]!.init?.method, "POST"); assert.equal(calls[0]!.url, "https://api.test/ipit/land"); assert.equal(new Headers(calls[0]!.init?.headers as HeadersInit).get("Idempotency-Key"), "k1");
+    const u = await svc.update("l1", { changes: { notes: "catatan" }, reason: "koreksi", expectedVersion: 2 });
+    assert.ok(u.kind === "rejected" && u.code === "VERSION_CONFLICT"); assert.equal(calls[1]!.init?.method, "PATCH");
+    await svc.review("l1", { decision: "approve", note: "" });
+    assert.equal(calls[2]!.url, "https://api.test/ipit/land/l1/review");
+  } finally { globalThis.fetch = realFetch; }
 });
-test("survei demo: kirim → Menunggu Verifikasi (BUKAN terverifikasi), revisi geometri tercatat, kirim ulang kunci sama tidak ganda", async () => {
-  const svc = createLandService("", createLandDemoStore(() => today));
-  const r = await svc.submitSurvey("demo-l1", submitOf(0, 0), "key1");
-  assert.ok(r.kind === "ok");
-  if (r.kind !== "ok") return;
-  assert.equal(r.data.status, "menunggu-verifikasi"); assert.equal(r.data.verification.status, "menunggu"); assert.equal(r.data.geometryRevision, 1);
-  assert.ok(r.data.areaM2 && Math.abs(r.data.areaM2 - 10000) < 20);
-  const again = await svc.submitSurvey("demo-l1", submitOf(0, 0), "key1");
-  assert.ok(again.kind === "ok");
-  const h = await svc.getHistory("demo-l1");
-  assert.ok(h.kind === "ok" && h.data.length === 1 && h.data[0].previousGeometry === null && h.data[0].changedBy && h.data[0].source === "survei-gps");
-});
-test("survei demo: geometri tidak valid ditolak server; konflik revisi ditolak; survei ulang butuh alasan", async () => {
-  const svc = createLandService("", createLandDemoStore(() => today));
-  const bad = submitOf(0, 0); bad.geometry = { type: "Polygon", coordinates: [[[0, 0], [1, 1], [1, 0], [0, 1], [0, 0]]] };
-  assert.equal((await svc.submitSurvey("demo-l1", bad, "k-bad")).kind, "invalid");
-  const conflict = await svc.submitSurvey("demo-l1", submitOf(0, 0, { baseRevision: 3 }), "k-c");
-  assert.ok(conflict.kind === "rejected" && conflict.code === "GEOMETRY_CONFLICT" && conflict.serverRevision === 0);
-  assert.equal((await svc.submitSurvey("demo-l1", submitOf(0, 0), "k1")).kind, "ok");
-  const noReason = await svc.submitSurvey("demo-l1", submitOf(10, 10, { baseRevision: 1 }), "k2");
-  assert.ok(noReason.kind === "rejected" && noReason.code === "REASON_REQUIRED");
-});
-test("verifikasi terpisah: setujui → terverifikasi; survei ulang menjadi revisi TERTUNDA dan tidak menimpa poligon terverifikasi", async () => {
-  const svc = createLandService("", createLandDemoStore(() => today));
-  await svc.submitSurvey("demo-l1", submitOf(0, 0), "k1");
-  const approved = await svc.review("demo-l1", { decision: "approve", note: "" });
-  assert.ok(approved.kind === "ok" && approved.data.status === "terverifikasi" && approved.data.verification.reviewedBy);
-  const verifiedGeom = approved.kind === "ok" ? approved.data.geometry : null;
-  const re = await svc.submitSurvey("demo-l1", submitOf(40, 40, { baseRevision: 1, reason: "Koreksi batas timur" }), "k2");
-  assert.ok(re.kind === "ok");
-  if (re.kind === "ok") {
-    assert.deepEqual(re.data.geometry, verifiedGeom); // poligon berlaku TIDAK diganti
-    assert.ok(re.data.pendingRevision && re.data.pendingRevision.revision === 2); assert.equal(re.data.status, "terverifikasi");
-  }
-  const rej = await svc.review("demo-l1", { decision: "return", note: "x" });
-  assert.equal(rej.kind, "rejected"); // catatan minimal 5 karakter
-  const ret = await svc.review("demo-l1", { decision: "reject", note: "Batas tidak sesuai" });
-  assert.ok(ret.kind === "ok" && ret.data.pendingRevision === null && ret.data.geometry && ret.data.status === "terverifikasi");
-  const h = await svc.getHistory("demo-l1");
-  assert.ok(h.kind === "ok" && h.data.length === 2 && h.data[0].previousGeometry !== null);
-});
-test("survei demo: geometri valid saja tidak membuat terverifikasi; status & aturan transisi", () => {
+test("aturan transisi: geometri valid saja tidak membuat terverifikasi", () => {
   assert.deepEqual(afterSubmit({ status: "belum-diukur", geometry: null }), { status: "menunggu-verifikasi", verification: "menunggu", pending: false });
   assert.equal(afterReview("return").status, "perlu-perbaikan"); assert.equal(afterReview("reject").status, "ditolak");
   assert.equal(canStartSurvey({ status: "menunggu-verifikasi", geometry: null }), false);
   assert.equal(canStartSurvey({ status: "belum-diukur", geometry: null }), true);
   for (const k of Object.keys(STATUS_LABEL)) assert.ok((STATUS_HELP as Record<string, string>)[k].length > 10);
   assert.equal(Object.keys(STATUS_LABEL).length, 8);
-});
-test("overlap demo: dibandingkan hanya dengan geometri hasil survei sesi ini", async () => {
-  const svc = createLandService("", createLandDemoStore(() => today));
-  const none = await svc.checkOverlap("demo-l2", sq(0, 0).geometry);
-  assert.ok(none.kind === "ok" && none.data.items.length === 0);
-  await svc.submitSurvey("demo-l1", submitOf(0, 0), "k1");
-  const hit = await svc.checkOverlap("demo-l2", sq(50, 0).geometry);
-  assert.ok(hit.kind === "ok" && hit.data.items[0].kind === "overlap" && hit.data.items[0].parcel?.id === "demo-l1");
-  const shared = await svc.checkOverlap("demo-l2", sq(100, 0).geometry);
-  assert.ok(shared.kind === "ok" && shared.data.items[0].kind === "shared-boundary");
 });
 test("validasi form lahan: sertifikat/hak formal TIDAK wajib; tenure lain wajib dijelaskan", () => {
   assert.ok(Object.keys(validateLandBasics(emptyLandForm)).length >= 3);
@@ -144,12 +86,12 @@ test("foto: tipe dan ukuran divalidasi", () => {
   assert.ok(validatePhotoFile({ type: "image/png", size: 9 * 1024 * 1024 }));
   assert.ok(validatePhotoFile({ type: "image/png", size: 0 }));
 });
-test("mode API: galat TIDAK jatuh ke demo; pencarian via POST body; Idempotency-Key; 409 GEOMETRY_CONFLICT membawa serverRevision; geometri server tidak valid ditolak", async () => {
+test("mode API: galat tetap galat; pencarian via POST body; Idempotency-Key; 409 GEOMETRY_CONFLICT membawa serverRevision; geometri server tidak valid ditolak", async () => {
   const realFetch = globalThis.fetch;
   const calls: { url: string; init?: RequestInit }[] = [];
   const stub = (status: number, body: unknown = {}) => { globalThis.fetch = (async (u: string, init?: RequestInit) => { calls.push({ url: String(u), init }); return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }); }) as typeof fetch; };
   try {
-    const svc = createLandService("https://api.test", createLandDemoStore(() => today));
+    const svc = createLandService("https://api.test");
     for (const [st, kind] of [[401, "unauthenticated"], [403, "forbidden"], [500, "error"]] as const) { stub(st); const r = await svc.search(params()); assert.equal(r.kind, kind); }
     stub(200, { foo: 1 }); assert.equal((await svc.search(params())).kind, "error");
     globalThis.fetch = (async () => { throw new TypeError("net"); }) as typeof fetch;

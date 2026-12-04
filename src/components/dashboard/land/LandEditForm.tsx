@@ -57,7 +57,7 @@ function Form({ parcel, onReload }: { parcel: LandParcel; onReload: () => void }
     const changes = { ...diff.input, ...(deactivate ? { status: "tidak-aktif" as const } : {}) };
     const res = await landService.update(parcel.id, { changes, reason: reason.trim(), expectedVersion: parcel.version });
     setBusy(false);
-    if (res.kind === "ok") { toast.push(res.persisted ? "Data lahan disimpan." : "Mode demo: perubahan hanya ada di memori halaman ini dan hilang saat dimuat ulang."); router.push(back); }
+    if (res.kind === "ok") { toast.push("Data lahan disimpan."); router.push(back); }
     else if (res.kind === "rejected") setError({ message: res.message, conflict: res.code === "VERSION_CONFLICT" });
     else if (res.kind === "invalid") { setError({ message: res.message }); if (res.fieldErrors) setErrors(res.fieldErrors); }
     else if (res.kind === "unauthenticated") setError({ message: "Sesi Anda telah berakhir. Silakan login kembali." });

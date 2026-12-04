@@ -1,0 +1,7 @@
+# Skrip & konfigurasi deployment WAJIB LF (bash/nginx/env Compose di Linux rusak dengan CRLF). Lihat deploy/validate-deploy.mjs.
+deploy/** text eol=lf
+*.sh text eol=lf
+*.Dockerfile text eol=lf
+.dockerignore text eol=lf
+backend/openapi.yaml text eol=lf
+backend/migrations/*.sql text eol=lf

@@ -6,10 +6,8 @@ import { VisionMission } from "@/components/sections/VisionMission";
 import { FocusAreas } from "@/components/sections/FocusAreas";
 import { Programs } from "@/components/sections/Programs";
 import { IpitIntro } from "@/components/sections/IpitIntro";
-import { AgriMarketIntro } from "@/components/sections/AgriMarketIntro";
 import { HowItWorks } from "@/components/sections/HowItWorks";
 import { Collaboration } from "@/components/sections/Collaboration";
-import { NewsActivities } from "@/components/sections/NewsActivities";
 import { FinalCta } from "@/components/sections/FinalCta";
 
 export default function Home() {
@@ -23,10 +21,8 @@ export default function Home() {
         <FocusAreas />
         <Programs />
         <IpitIntro />
-        <AgriMarketIntro />
         <HowItWorks />
         <Collaboration />
-        <NewsActivities />
         <FinalCta />
       </main>
       <Footer />

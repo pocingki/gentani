@@ -1,14 +1,12 @@
 import Link from "next/link";
-import { links } from "@/lib/site";
+import { contactHref, links } from "@/lib/site";
 import { Container } from "@/components/ui/Container";
 
 export function PortalFooter() {
   const items = [
     { label: "Beranda GENTANI", href: "/" },
     { label: "Tentang IPIT", href: links.ipit },
-    { label: "Kontak", href: links.kontak },
-    { label: "Kebijakan Privasi", href: links.privasi },
-    { label: "Syarat dan Ketentuan", href: links.syarat },
+    ...(contactHref ? [{ label: "Kontak", href: contactHref }] : []),
   ];
   return (
     <footer className="border-t border-mist bg-white">

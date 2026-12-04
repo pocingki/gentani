@@ -1,3 +1,4 @@
+import { todayIso } from "@/lib/field-date";
 import { documentRequirements, mimeLabels, fieldLimits } from "@/config/ipit";
 import type {
   AddressValues,
@@ -72,17 +73,17 @@ export function validateIdentity(v: RegistrationValues, today = new Date()): Fie
   else {
     const d = new Date(v.birthDate + "T00:00:00");
     if (Number.isNaN(d.getTime())) e.birthDate = "Tanggal lahir tidak valid.";
-    else if (d.getTime() > today.getTime()) e.birthDate = "Tanggal lahir tidak boleh di masa depan.";
+    else if (v.birthDate > todayIso(today)) e.birthDate = "Tanggal lahir tidak boleh di masa depan.";
   }
 
   if (!v.gender) e.gender = "Pilih jenis kelamin.";
 
   if (!required(v.whatsapp)) e.whatsapp = "Nomor WhatsApp wajib diisi.";
   else if (!isValidPhone(v.whatsapp))
-    e.whatsapp = "Format nomor tidak sesuai. Contoh: 081234567890 atau +6281234567890.";
+    e.whatsapp = "Format nomor tidak sesuai. Misalnya: 081234567890 atau +6281234567890.";
 
   if (!required(v.email)) e.email = "Email wajib diisi.";
-  else if (!isValidEmail(v.email)) e.email = "Format email tidak valid. Contoh: nama@email.com.";
+  else if (!isValidEmail(v.email)) e.email = "Format email tidak valid. Misalnya: nama@email.com.";
 
   return e;
 }

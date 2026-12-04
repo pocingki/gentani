@@ -16,7 +16,7 @@ export function LandMapCanvas({ data, label, height = 420, fit = true, onReady }
   const mapRef = useRef<any>(null); // eslint-disable-line @typescript-eslint/no-explicit-any
   const readyRef = useRef(false);
   const latest = useRef({ data, fit });
-  latest.current = { data, fit };
+  useEffect(() => { latest.current = { data, fit }; }); // ref diperbarui setelah commit (tidak menulis ref saat render)
   const [error, setError] = useState<string | null>(null);
   const [sat, setSat] = useState(false);
   const styleUrl = sat && MAP_SATELLITE_STYLE_URL ? MAP_SATELLITE_STYLE_URL : MAP_STYLE_URL;
@@ -27,7 +27,7 @@ export function LandMapCanvas({ data, label, height = 420, fit = true, onReady }
     readyRef.current = false;
     (async () => {
       try {
-        const ml = (await import("maplibre-gl")).default;
+        const ml = await import("maplibre-gl"); // maplibre-gl 6.x: ESM, named export saja (tanpa default)
         if (cancelled || !box.current) return;
         map = new ml.Map({ container: box.current, style: styleUrl, center: [118, -2], zoom: 3.5, attributionControl: { compact: true } });
         mapRef.current = map;

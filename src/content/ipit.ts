@@ -1,11 +1,8 @@
 import {
   Activity,
-  Coins,
   Database,
-  GraduationCap,
-  HandHelping,
   MapPinned,
-  ShoppingBasket,
+  ShieldCheck,
   Store,
   ClipboardList,
   type LucideIcon,
@@ -54,7 +51,7 @@ export const facilities: {
   },
   {
     title: "Pemetaan Lahan",
-    text: "Menandai lokasi dan lahan usaha petani pada peta.",
+    text: "Mengukur batas lahan dengan GPS ponsel dan melampirkan foto survei.",
     icon: MapPinned,
     visual: "map",
   },
@@ -66,39 +63,21 @@ export const facilities: {
   },
   {
     title: "Laporan Aktivitas",
-    text: "Melaporkan kegiatan pendampingan yang sudah Anda lakukan.",
+    text: "Melaporkan kegiatan pendampingan beserta dokumentasi foto; draf tetap tersimpan di ponsel saat tidak ada sinyal.",
     icon: ClipboardList,
     visual: "list",
   },
   {
-    title: "Monitoring Produksi",
-    text: "Memantau perkembangan produksi dan hasil usaha petani.",
+    title: "Siklus Produksi",
+    text: "Mencatat komoditas dan siklus produksi tiap unit usaha, dari tanam hingga panen.",
     icon: Activity,
     visual: "bars",
   },
   {
-    title: "Kebutuhan dan Bantuan",
-    text: "Mencatat kebutuhan dan permasalahan petani, lalu menghubungkannya dengan layanan yang tersedia.",
-    icon: HandHelping,
+    title: "Tinjauan dan Verifikasi",
+    text: "Laporan dan pengukuran lahan ditinjau peninjau lain; setiap keputusan tercatat di jejak audit.",
+    icon: ShieldCheck,
     visual: "list",
-  },
-  {
-    title: "Insentif dan Penarikan",
-    text: "Melihat insentif sesuai ketentuan program dan mengajukan penarikan.",
-    icon: Coins,
-    visual: "rows",
-  },
-  {
-    title: "AGRI Market",
-    text: "Memenuhi kebutuhan petani melalui marketplace GENTANI.",
-    icon: ShoppingBasket,
-    visual: "tiles",
-  },
-  {
-    title: "Academy",
-    text: "Wadah belajar untuk meningkatkan kapasitas pemuda pendamping.",
-    icon: GraduationCap,
-    visual: "bars",
   },
 ];
 

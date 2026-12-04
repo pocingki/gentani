@@ -4,7 +4,7 @@ import { resolveAccess } from "../../src/features/ipit/dashboard/access";
 import type { SessionResult } from "../../src/features/ipit/dashboard/types";
 
 const ok = (accountStatus: string): SessionResult =>
-  ({ kind: "ok", user: { name: "X", accountStatus: accountStatus as never, role: "pemuda-pendamping", demo: false } });
+  ({ kind: "ok", user: { name: "X", accountStatus: accountStatus as never, role: "pemuda-pendamping" } });
 
 test("hanya akun aktif yang diizinkan", () => {
   assert.equal(resolveAccess(ok("aktif")).allowed, true);

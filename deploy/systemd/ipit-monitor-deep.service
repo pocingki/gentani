@@ -1,0 +1,7 @@
+[Unit]
+Description=IPIT staging — pemantauan mendalam (verifikasi jangkar audit)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/ipit/deploy/scripts/monitor.sh --deep

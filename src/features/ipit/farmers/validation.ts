@@ -1,3 +1,4 @@
+import { todayIso } from "@/lib/field-date";
 import { consentEvidence } from "@/config/farmers";
 import { isValidEmail, isValidPhone, NIK_PATTERN, validateResidence } from "@/features/ipit/validation";
 import type { FieldErrors } from "@/features/ipit/types";
@@ -31,15 +32,15 @@ export function validateFarmerIdentity(v: FarmerFormValues, opts: { withNik: boo
   else {
     const d = new Date(v.birthDate + "T00:00:00");
     if (Number.isNaN(d.getTime())) e.birthDate = "Tanggal lahir tidak valid.";
-    else if (d.getTime() > today.getTime()) e.birthDate = "Tanggal lahir tidak boleh di masa depan.";
+    else if (v.birthDate > todayIso(today)) e.birthDate = "Tanggal lahir tidak boleh di masa depan.";
   }
 
   if (!v.gender) e.gender = "Pilih jenis kelamin.";
 
   if (!filled(v.phone)) e.phone = "Nomor telepon wajib diisi.";
-  else if (!isValidPhone(v.phone)) e.phone = "Format nomor tidak sesuai. Contoh: 081234567890 atau +6281234567890.";
+  else if (!isValidPhone(v.phone)) e.phone = "Format nomor tidak sesuai. Misalnya: 081234567890 atau +6281234567890.";
 
-  if (filled(v.email) && !isValidEmail(v.email)) e.email = "Format email tidak valid. Contoh: nama@email.com.";
+  if (filled(v.email) && !isValidEmail(v.email)) e.email = "Format email tidak valid. Misalnya: nama@email.com.";
   return e;
 }
 
@@ -51,7 +52,7 @@ export function validateFarmerConsent(v: FarmerFormValues, today = new Date()): 
   else {
     const d = new Date(v.consentDate + "T00:00:00");
     if (Number.isNaN(d.getTime())) e.consentDate = "Tanggal persetujuan tidak valid.";
-    else if (d.getTime() > today.getTime()) e.consentDate = "Tanggal persetujuan tidak boleh di masa depan.";
+    else if (v.consentDate > todayIso(today)) e.consentDate = "Tanggal persetujuan tidak boleh di masa depan.";
   }
   if (!v.consentMethod) e.consentMethod = "Pilih cara persetujuan diperoleh.";
   else if (v.consentMethod === "lainnya" && !filled(v.consentMethodNote))

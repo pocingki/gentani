@@ -1,0 +1,9 @@
+[Unit]
+Description=IPIT staging — pemantauan dasar (readiness, TLS, kontainer, disk, umur backup, galat)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/ipit/deploy/scripts/monitor.sh
+# exit 1 = warn, 2 = critical → unit "failed" agar terlihat di `systemctl --failed` / alarm node exporter.
+SuccessExitStatus=0

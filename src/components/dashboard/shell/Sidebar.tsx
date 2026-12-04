@@ -5,7 +5,8 @@ import { usePathname } from "next/navigation";
 import { X } from "lucide-react";
 import { Logo } from "@/components/ui/Logo";
 import { cn } from "@/lib/cn";
-import { dashboardNav, isActive } from "@/content/dashboard-nav";
+import { adminNav, dashboardNav, fieldTestNav, governanceNav, isActive, navVisible, operationsNav } from "@/content/dashboard-nav";
+import { useSession } from "./SessionContext";
 
 export type RailState = "auto" | "collapsed" | "expanded";
 
@@ -39,6 +40,11 @@ export function Sidebar({
 }) {
   const pathname = usePathname() ?? "";
   const label = railLabel[rail];
+  const user = useSession().user;
+  // Menu tinjauan/operasi/tata kelola hanya muncul bila backend memberi peran IPIT (atau penunjukan approver) yang berhak.
+  const groups = [...dashboardNav.slice(0, -1), ...operationsNav, ...governanceNav, ...fieldTestNav, ...adminNav, ...dashboardNav.slice(-1)]
+    .map((g) => ({ ...g, items: g.items.filter((i) => navVisible(i, user)) }))
+    .filter((g) => g.items.length > 0);
 
   return (
     <aside
@@ -66,7 +72,7 @@ export function Sidebar({
       </div>
 
       <nav aria-label="Navigasi dashboard" className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4">
-        {dashboardNav.map((group, gi) => (
+        {groups.map((group, gi) => (
           <div key={group.id} role="group" aria-labelledby={`nav-${group.id}`} className={cn(gi > 0 && "mt-5")}>
             <p
               id={`nav-${group.id}`}

@@ -1,12 +1,11 @@
 import Link from "next/link";
-import { ClipboardPlus, MapPinned, Store, UserPlus } from "lucide-react";
+import { ClipboardPlus, MapPinned, UserPlus } from "lucide-react";
 import { Section } from "./Section";
 
 const ACTIONS = [
-  { label: "Tambah Petani", href: "/ipit/dashboard/petani", icon: UserPlus },
-  { label: "Buat Laporan", href: "/ipit/dashboard/laporan", icon: ClipboardPlus },
+  { label: "Tambah Petani", href: "/ipit/dashboard/petani/tambah", icon: UserPlus },
+  { label: "Buat Laporan", href: "/ipit/dashboard/laporan/tambah", icon: ClipboardPlus },
   { label: "Lihat Pemetaan", href: "/ipit/dashboard/lahan", icon: MapPinned },
-  { label: "Buka AGRI Market", href: "/ipit/dashboard/market", icon: Store },
 ];
 
 export function QuickActions() {
@@ -22,7 +21,6 @@ export function QuickActions() {
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-xs text-muted">Modul tujuan masih dalam pengembangan; tautan membuka halaman modul.</p>
     </Section>
   );
 }

@@ -2,7 +2,7 @@ import { ClipboardList, Map, Sprout, Users, Wallet } from "lucide-react";
 import type { DashboardSummary } from "@/features/ipit/dashboard/types";
 import { formatHectare, formatIdr, formatNumber } from "@/features/ipit/dashboard/format";
 
-export function SummaryCards({ s, demo }: { s: DashboardSummary; demo: boolean }) {
+export function SummaryCards({ s }: { s: DashboardSummary }) {
   const items = [
     { label: "Petani Aktif", value: formatNumber(s.activeFarmers), note: undefined, icon: Users },
     { label: "Unit Usaha", value: formatNumber(s.businessUnits), note: undefined, icon: Sprout },
@@ -29,7 +29,6 @@ export function SummaryCards({ s, demo }: { s: DashboardSummary; demo: boolean }
           </li>
         ))}
       </ul>
-      {demo && <p className="mt-2 text-xs text-muted">Angka di atas adalah contoh demo, bukan data nyata.</p>}
     </section>
   );
 }

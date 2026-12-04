@@ -1,6 +1,6 @@
 import { collaboration } from "@/content/landing";
 import { images } from "@/content/images";
-import { links } from "@/lib/site";
+import { contactHref } from "@/lib/site";
 import { Container } from "@/components/ui/Container";
 import { Button } from "@/components/ui/Button";
 import { PhotoSlot } from "@/components/ui/PhotoSlot";
@@ -47,9 +47,11 @@ export function Collaboration() {
               ))}
             </ul>
 
-            <div className="mt-10">
-              <Button href={links.kontak}>Bangun Kolaborasi Bersama Kami</Button>
-            </div>
+            {contactHref && (
+              <div className="mt-10">
+                <Button href={contactHref}>Bangun Kolaborasi Bersama Kami</Button>
+              </div>
+            )}
           </Reveal>
         </div>
       </Container>

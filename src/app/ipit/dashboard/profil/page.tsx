@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { ModulePlaceholder } from "@/components/dashboard/shell/ModulePlaceholder";
-import { DASHBOARD_BASE } from "@/content/dashboard-nav";
+import { ProfileView } from "@/components/dashboard/account/ProfileView";
 
 export const metadata: Metadata = { title: "Profil dan Pengaturan — Dashboard IPIT" };
 
 export default function Page() {
-  return <ModulePlaceholder href={`${DASHBOARD_BASE}/profil`} />;
+  return <ProfileView />;
 }

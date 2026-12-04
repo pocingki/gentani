@@ -4,15 +4,14 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, CircleX, Clock3, LoaderCircle, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { links } from "@/lib/site";
+import { contactHref, links } from "@/lib/site";
+import { ContactAdmin } from "@/components/portal/ContactAdmin";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge } from "@/components/portal/StatusBadge";
-import { DemoBanner } from "@/components/portal/DemoBanner";
-import { ALL_STATUSES, STATUS_META, buildTimeline } from "@/features/ipit/status";
+import { ServiceConfigNotice } from "@/components/portal/ServiceConfigNotice";
+import { STATUS_META, buildTimeline } from "@/features/ipit/status";
 import type { ApplicationRecord, ApplicationStatus } from "@/features/ipit/types";
 import { getMyApplication, type ApplicationLookup } from "@/services/ipit/application.service";
-import { isMockMode } from "@/services/ipit/api-client";
-import { sampleApplication } from "@/services/ipit/mock/samples";
 
 function formatDate(iso: string | null) {
   if (!iso) return "Belum dikirim";
@@ -99,8 +98,8 @@ function RecordView({ record }: { record: ApplicationRecord }) {
           {record.status === "aktif" && <Button href={links.ipitLogin}>Login ke IPIT</Button>}
           {record.status === "menunggu-pengiriman" && <Button href={links.ipitDaftar}>Lanjutkan Pendaftaran</Button>}
           {record.status === "draft" && <Button href={links.ipitDaftar}>Lanjutkan Pendaftaran</Button>}
-          {record.status === "ditolak" && (
-            <Button href={links.kontak} variant="outline" arrow={false}>Hubungi Admin GENTANI</Button>
+          {record.status === "ditolak" && contactHref && (
+            <Button href={contactHref} variant="outline" arrow={false}>Hubungi Admin GENTANI</Button>
           )}
         </div>
       </section>
@@ -115,7 +114,6 @@ function RecordView({ record }: { record: ApplicationRecord }) {
 
 export function ApplicationStatusView() {
   const [lookup, setLookup] = useState<ApplicationLookup | null>(null);
-  const [preview, setPreview] = useState<ApplicationStatus | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -126,17 +124,11 @@ export function ApplicationStatusView() {
   }, []);
 
   const base = lookup?.kind === "found" ? lookup.record : null;
-  const shown: ApplicationRecord | null = preview
-    ? { ...sampleApplication(preview), ...(base ? { registrationNumber: base.registrationNumber, applicantName: base.applicantName } : {}) }
-    : base;
+  const shown: ApplicationRecord | null = base;
 
   return (
     <div className="space-y-6">
-      {isMockMode && (
-        <DemoBanner>
-          Status di bawah berasal dari data demo di browser ini, bukan dari server.
-        </DemoBanner>
-      )}
+      <ServiceConfigNotice />
 
       {!lookup && (
         <p role="status" className="flex items-center gap-2 text-muted">
@@ -168,26 +160,9 @@ export function ApplicationStatusView() {
 
       {shown && <RecordView record={shown} />}
 
-      {isMockMode && lookup && lookup.kind !== "unauthenticated" && (
-        <div className="rounded-2xl border border-dashed border-[#7d8d82] p-5">
-          <p className="text-sm font-semibold text-ink">Pratinjau tampilan setiap status (mode demo)</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {ALL_STATUSES.map((s) => (
-              <button key={s} type="button" aria-pressed={preview === s} onClick={() => setPreview(preview === s ? null : s)}
-                className={cn(
-                  "rounded-full border px-4 py-2 text-sm font-semibold",
-                  preview === s ? "border-leaf bg-leaf text-white" : "border-[#7d8d82] hover:border-leaf hover:text-leaf",
-                )}>
-                {STATUS_META[s].label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
 
       <p className="text-sm text-muted">
-        Butuh bantuan? Hubungi admin GENTANI melalui halaman{" "}
-        <Link href={links.kontak} className="font-semibold text-leaf underline">Kontak</Link>.
+        Butuh bantuan? Hubungi <ContactAdmin className="font-semibold text-leaf underline" />.
       </p>
     </div>
   );

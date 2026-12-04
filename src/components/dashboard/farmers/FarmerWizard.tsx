@@ -22,7 +22,7 @@ import { StepFarmerConsent, StepFarmerIdentity, StepFarmerReview, StepFarmerSect
 const LABELS = ["Identitas", "Alamat", "Persetujuan", "Sektor usaha", "Tinjau dan kirim"];
 const TITLES = ["Identitas petani", "Alamat petani", "Persetujuan petani", "Sektor usaha", "Tinjau dan kirim"];
 
-type Done = { farmer: Farmer; demo: boolean; persisted: boolean; evidenceWarning: string | null };
+type Done = { farmer: Farmer; evidenceWarning: string | null };
 
 export function FarmerWizard() {
   const { user } = useSession();
@@ -111,14 +111,14 @@ export function FarmerWizard() {
       return;
     }
     let evidenceWarning: string | null = null;
-    if (file && !res.demo) {
+    if (file) {
       const up = await farmerService.uploadConsentEvidence(res.data.id, file);
       if (up.kind !== "ok") evidenceWarning = "Pendaftaran terkirim, tetapi bukti persetujuan gagal diunggah. Unggah ulang dari halaman detail petani, tab Dokumen dan persetujuan.";
     }
     setSubmitting(false);
     // Kosongkan NIK dari state setelah terkirim
     setValues((v) => ({ ...v, nik: "" }));
-    setDone({ farmer: res.data, demo: res.demo, persisted: res.persisted, evidenceWarning });
+    setDone({ farmer: res.data, evidenceWarning });
   }
 
   if (done) return <Confirmation done={done} hasFile={!!file} />;
@@ -144,7 +144,6 @@ export function FarmerWizard() {
         {step === 4 && (
           <>
             {dupFailed && <p role="note" className="mb-4 rounded-xl border border-[#d9c978] bg-[#f6f0d3] px-4 py-3 text-sm text-[#5c4d0e]">Pemeriksaan duplikat awal tidak dapat dilakukan. Server tetap memeriksa saat pendaftaran dikirim.</p>}
-            {farmerService.isMock && <p role="note" className="mb-4 rounded-xl border border-[#d9c978] bg-[#f6f0d3] px-4 py-3 text-sm text-[#5c4d0e]"><strong>Mode demo.</strong> Pengiriman tidak menyimpan data secara permanen dan tidak menghasilkan ID Petani nasional.</p>}
             <StepFarmerReview values={values} file={file} onEdit={goTo} />
           </>
         )}
@@ -180,19 +179,16 @@ export function FarmerWizard() {
 }
 
 function Confirmation({ done, hasFile }: { done: Done; hasFile: boolean }) {
-  const { farmer, demo, persisted } = done;
+  const { farmer } = done;
   return (
     <section aria-labelledby="farmer-done-title" className="space-y-5 rounded-xl border border-mist bg-white p-6 sm:p-8">
       <h1 id="farmer-done-title" tabIndex={-1} className="font-display text-2xl font-extrabold text-forest outline-none">
-        {demo ? "Simulasi pendaftaran selesai (mode demo)" : "Pendaftaran petani diterima server"}
+        Pendaftaran petani diterima server
       </h1>
       <p className="text-[0.95rem]">
-        {persisted
-          ? `Data ${farmer.fullName} telah diterima server dengan status "Diajukan".`
-          : `Data ${farmer.fullName} hanya ada di memori halaman ini dan akan hilang saat dimuat ulang. Tidak ada yang tersimpan permanen atau terkirim ke server.`}
+        {`Data ${farmer.fullName} telah diterima server dengan status "Diajukan".`}
       </p>
       <p className="text-sm text-muted">ID Petani nasional belum diterbitkan. ID hanya diterbitkan setelah pendaftaran disetujui melalui proses yang berlaku.</p>
-      {hasFile && demo && <p className="text-sm text-muted">Bukti persetujuan tidak diunggah pada mode demo.</p>}
       {done.evidenceWarning && <p role="alert" className="text-sm font-medium text-[#a1301f]">{done.evidenceWarning}</p>}
       <div className="flex flex-wrap gap-3">
         <Link href={`/ipit/dashboard/petani/${encodeURIComponent(farmer.id)}`} className="rounded-full bg-leaf px-5 py-3 text-sm font-semibold text-white hover:bg-forest">Lihat detail petani</Link>

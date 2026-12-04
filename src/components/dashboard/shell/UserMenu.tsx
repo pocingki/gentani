@@ -9,6 +9,8 @@ import { links } from "@/lib/site";
 import { useSession } from "./SessionContext";
 
 /** Menu pengguna dengan pola disclosure: tombol + panel berisi tautan/tombol, Escape menutup. */
+const ROLE_LABEL: Record<string, string> = { super_admin: "Super Admin", provincial_admin: "Admin Provinsi", reviewer: "Peninjau", youth_companion: "Pemuda Pendamping" };
+
 export function UserMenu() {
   const { user, logout } = useSession();
   const router = useRouter();
@@ -71,7 +73,7 @@ export function UserMenu() {
         >
           <div className="px-3 py-2">
             <p className="truncate text-sm font-bold">{user.name}</p>
-            <p className="text-xs text-muted">{user.demo ? "Identitas demo, bukan akun nyata" : "Pemuda Pendamping"}</p>
+            <p className="text-xs text-muted">{ROLE_LABEL[user.ipitRole ?? "youth_companion"]}</p>
           </div>
           <hr className="my-1 border-mist" />
           <Link

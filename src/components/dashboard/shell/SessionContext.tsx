@@ -7,8 +7,8 @@ export type SessionContextValue = {
   user: SessionUser;
   /** null = belum dimuat / gagal dimuat (tidak ditampilkan sebagai 0). */
   unreadCount: number | null;
-  /** true = backend belum dikonfigurasi (mode demo). */
-  isDemo: boolean;
+  /** Memperbarui jumlah notifikasi belum dibaca (mis. setelah ditandai dibaca). */
+  setUnreadCount: (n: number | null) => void;
   logout: () => Promise<boolean>;
 };
 

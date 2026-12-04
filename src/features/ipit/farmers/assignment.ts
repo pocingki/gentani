@@ -2,7 +2,7 @@ import { DEFAULT_MAX_ACTIVE_FARMERS } from "@/config/farmers";
 import type { AssignmentRecord, CapacityRequestInput, CompanionCapacity, CompanionRef, MutationErrorCode } from "./types";
 
 /**
- * ATURAN PENUGASAN PENDAMPING (cermin untuk UX dan data demo).
+ * ATURAN PENUGASAN PENDAMPING (cermin untuk UX; server menegakkan).
  * Penegakan sebenarnya WAJIB di backend, dalam transaksi dengan kontrol konkurensi
  * (mis. kunci baris/versi pada pendamping dan petani) sehingga dua permintaan serentak tidak melampaui kapasitas.
  * Fungsi di sini bersifat murni dan tidak menjadi otoritas.

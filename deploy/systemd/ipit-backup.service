@@ -1,0 +1,12 @@
+[Unit]
+Description=IPIT staging — backup terenkripsi + verifikasi + salinan luar host
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# Sesuaikan path checkout repo di server.
+ExecStart=/opt/ipit/deploy/scripts/backup.sh --label daily
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

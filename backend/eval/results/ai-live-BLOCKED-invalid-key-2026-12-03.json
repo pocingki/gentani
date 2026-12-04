@@ -1,0 +1,14 @@
+{
+  "at": "2026-12-03T12:13:32.596Z",
+  "note": "Data SINTETIS. 429 pada L5 DISIMULASIKAN. Bukan ukuran kualitas/akurasi model.",
+  "status": "FAILED",
+  "reason": "models HTTP 401",
+  "checks": [
+    {
+      "id": "L0",
+      "name": "daftar model akun",
+      "status": "FAIL",
+      "detail": "HTTP 401"
+    }
+  ]
+}

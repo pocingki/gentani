@@ -28,7 +28,7 @@ export function LandDetail({ id }: { id: string }) {
   const { result, reload } = useAsyncResult(() => landService.get(id), [id]);
   if (result === null) return <LoadingNote>Memuat data lahan…</LoadingNote>;
   if (result.kind !== "ok") return <ServiceError result={result} onRetry={reload} subject="Data lahan" />;
-  return <Detail p={result.data} demo={result.demo} reload={reload} />;
+  return <Detail p={result.data} reload={reload} />;
 }
 
 function Sec({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
@@ -38,7 +38,7 @@ function Dl({ rows }: { rows: [string, React.ReactNode][] }) {
   return (<dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">{rows.map(([k, v]) => (<div key={k} className="contents"><dt className="text-muted">{k}</dt><dd>{v || <span className="text-muted">—</span>}</dd></div>))}</dl>);
 }
 
-function Detail({ p, demo, reload }: { p: LandParcel; demo: boolean; reload: () => void }) {
+function Detail({ p, reload }: { p: LandParcel; reload: () => void }) {
   const { user } = useSession();
   const isAdmin = user.role === "admin";
   const eid = encodeURIComponent(p.id);
@@ -60,7 +60,6 @@ function Detail({ p, demo, reload }: { p: LandParcel; demo: boolean; reload: () 
         </div>} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <span>ID Lahan: <LandIdText id={p.landId} /></span><LandStatusBadge status={p.status} /><VerificationBadge status={p.verification.status} />
-        {demo && <span className="rounded-full bg-[#f1ecd6] px-2.5 py-1 text-xs font-bold text-[#5c4d0e]">DEMO</span>}
       </div>
       {!p.landId && <p className="-mt-3 text-xs text-muted">ID Lahan diterbitkan oleh server; tidak dibuat oleh frontend.</p>}
 
@@ -162,7 +161,7 @@ function VerifyActions({ p, isAdmin, reload }: { p: LandParcel; isAdmin: boolean
     setBusy(true); setMsg(null);
     const r = await landService.requestVerification(p.id);
     setBusy(false);
-    if (r.kind === "ok") { toast.push(r.persisted ? "Pengajuan verifikasi dikirim." : "Mode demo: pengajuan hanya di memori."); reload(); } else setMsg(r.kind === "rejected" || r.kind === "error" || r.kind === "invalid" ? r.message : "Tidak diizinkan.");
+    if (r.kind === "ok") { toast.push("Pengajuan verifikasi dikirim."); reload(); } else setMsg(r.kind === "rejected" || r.kind === "error" || r.kind === "invalid" ? r.message : "Tidak diizinkan.");
   }
   async function review() {
     if (!dlg) return;

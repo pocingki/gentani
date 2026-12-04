@@ -1,0 +1,134 @@
+# GENTANI/IPIT — STAGING (data SINTETIS). Satu host Linux, Docker Engine + Compose v2.
+# Jalankan HANYA lewat deploy/scripts/*.sh (memuat --env-file deploy/env/compose.env). Runbook: docs/STAGING-DEPLOYMENT-RUNBOOK.md
+# Prinsip: hanya nginx yang membuka port publik (80/443); backend & frontend hanya di jaringan internal.
+# Tidak ada nilai rahasia di berkas ini: kunci dibaca dari berkas di IPIT_SECRETS_DIR (Docker secrets → /run/secrets/*).
+name: ipit-staging
+
+x-backend-common: &backend-common
+  image: ${IPIT_BACKEND_IMAGE:-ipit-backend}:${IPIT_RELEASE:?IPIT_RELEASE wajib (tag rilis)}
+  env_file:
+    - ${IPIT_BACKEND_ENV_FILE:?IPIT_BACKEND_ENV_FILE wajib (mis. /etc/ipit/staging.env)}
+  environment:
+    IPIT_RELEASE: ${IPIT_RELEASE}
+    NIK_ENC_KEY_FILE: /run/secrets/ipit_nik_enc_key
+    HMAC_KEY_FILE: /run/secrets/ipit_hmac_key
+    DATA_ENC_KEYS_FILE: /run/secrets/ipit_data_enc_keys
+    DATABASE_PATH: /srv/ipit/data/ipit.sqlite
+    DATA_DIR: /srv/ipit/files
+    EMERGENCY_STOP_FILE: /srv/ipit/run/EMERGENCY_STOP
+    AUDIT_ANCHOR_FILE: /srv/ipit/anchor/ipit-anchor.jsonl
+    AUDIT_ANCHOR_MIRROR_FILE: /srv/ipit/anchor-mirror/ipit-anchor.jsonl
+  secrets: [ipit_nik_enc_key, ipit_hmac_key, ipit_data_enc_keys]
+  volumes:
+    - ${IPIT_DATA_ROOT:?IPIT_DATA_ROOT wajib}/data:/srv/ipit/data
+    - ${IPIT_DATA_ROOT}/files:/srv/ipit/files
+    - ${IPIT_DATA_ROOT}/run:/srv/ipit/run
+    - ${IPIT_BACKUP_ROOT:?IPIT_BACKUP_ROOT wajib}:/srv/ipit/backups
+    - ${IPIT_ANCHOR_DIR:?IPIT_ANCHOR_DIR wajib (volume TERPISAH dari data)}:/srv/ipit/anchor
+    - ${IPIT_ANCHOR_MIRROR_DIR:?IPIT_ANCHOR_MIRROR_DIR wajib (lokasi kedua)}:/srv/ipit/anchor-mirror
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  networks: [internal]
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "10" }
+
+services:
+  backend:
+    <<: *backend-common
+    restart: unless-stopped
+    stop_signal: SIGTERM
+    stop_grace_period: 30s        # > SHUTDOWN_DRAIN_MS + SHUTDOWN_TIMEOUT_MS
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/ipit/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits: { memory: 1g }
+
+  # Satu-satunya cara menjalankan CLI pemeliharaan (backup, migrate, emergency-stop, preflight, ...) di staging:
+  #   docker compose ... run --rm ops <perintah>   (dibungkus deploy/scripts/lib.sh → ipit_cli)
+  ops:
+    <<: *backend-common
+    profiles: [ops]
+    restart: "no"
+    entrypoint: ["/usr/bin/tini", "--", "node", "--import", "tsx", "src/maintenance-cli.ts"]
+    command: ["--help"]
+    healthcheck: { disable: true }
+
+  frontend:
+    image: ${IPIT_FRONTEND_IMAGE:-ipit-frontend}:${IPIT_RELEASE}
+    restart: unless-stopped
+    environment:
+      IPIT_RELEASE: ${IPIT_RELEASE}
+    read_only: true
+    tmpfs: [/tmp, /app/.next/cache]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [internal]
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/ipit/login').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  nginx:
+    image: ${IPIT_NGINX_IMAGE:-nginx:1.27-alpine}
+    restart: unless-stopped
+    depends_on:
+      backend: { condition: service_healthy }
+      frontend: { condition: service_healthy }
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      IPIT_APP_DOMAIN: ${IPIT_APP_DOMAIN:?IPIT_APP_DOMAIN wajib (domain frontend staging)}
+      IPIT_API_DOMAIN: ${IPIT_API_DOMAIN:?IPIT_API_DOMAIN wajib (domain API staging)}
+      IPIT_CSP_CONNECT_EXTRA: ${IPIT_CSP_CONNECT_EXTRA:-}
+      NGINX_ENVSUBST_FILTER: "^IPIT_"
+    volumes:
+      - ./nginx/templates:/etc/nginx/templates:ro
+      - ./nginx/snippets:/etc/nginx/snippets:ro
+      - ${IPIT_TLS_DIR:?IPIT_TLS_DIR wajib (mis. /etc/letsencrypt)}:/etc/letsencrypt:ro
+      - ${IPIT_ACME_WEBROOT:?IPIT_ACME_WEBROOT wajib}:/var/www/acme:ro
+    networks: [internal, edge]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/nginx-health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "50m", max-file: "10" }
+
+  # Penerbitan/pembaruan sertifikat (Let's Encrypt, HTTP-01 webroot). Dijalankan oleh deploy/scripts/tls.sh, bukan selalu hidup.
+  certbot:
+    image: ${IPIT_CERTBOT_IMAGE:-certbot/certbot:latest}
+    profiles: [tls]
+    volumes:
+      - ${IPIT_TLS_DIR}:/etc/letsencrypt
+      - ${IPIT_ACME_WEBROOT}:/var/www/acme
+    networks: [edge]
+
+secrets:
+  ipit_nik_enc_key:
+    file: ${IPIT_SECRETS_DIR:?IPIT_SECRETS_DIR wajib (mis. /etc/ipit/secrets)}/nik_enc_key
+  ipit_hmac_key:
+    file: ${IPIT_SECRETS_DIR}/hmac_key
+  ipit_data_enc_keys:
+    file: ${IPIT_SECRETS_DIR}/data_enc_keys
+
+networks:
+  internal:
+    internal: true      # tanpa akses internet keluar; AI_PROVIDER=none (DEC-14 belum disetujui)
+  edge: {}

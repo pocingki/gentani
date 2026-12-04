@@ -22,12 +22,12 @@ export function NikField({ farmerId, masked }: { farmerId: string; masked: strin
   const [revealed, setRevealed] = useState<string | null>(null);
   const [left, setLeft] = useState(0);
 
+  // Hitung mundur: setiap detik kurangi sisa waktu; saat habis, NIK disembunyikan lagi (setState hanya di callback timer).
   useEffect(() => {
     if (!revealed) return;
-    const t = setInterval(() => setLeft((n) => n - 1), 1000);
-    return () => clearInterval(t);
-  }, [revealed]);
-  useEffect(() => { if (revealed && left <= 0) setRevealed(null); }, [revealed, left]);
+    const t = setTimeout(() => { if (left <= 1) setRevealed(null); setLeft(left - 1); }, 1000);
+    return () => clearTimeout(t);
+  }, [revealed, left]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

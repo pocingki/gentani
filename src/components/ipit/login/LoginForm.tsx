@@ -11,8 +11,9 @@ import { validateLogin } from "@/features/ipit/validation";
 import { routeForAccount } from "@/features/ipit/status";
 import type { AccountStatus, FieldErrors, LoginResult } from "@/features/ipit/types";
 import { login } from "@/services/ipit/auth.service";
-import { isMockMode } from "@/services/ipit/api-client";
-import { DemoBanner } from "@/components/portal/DemoBanner";
+import { isApiConfigured } from "@/services/ipit/api-client";
+import { ServiceConfigNotice } from "@/components/portal/ServiceConfigNotice";
+import { ContactAdmin } from "@/components/portal/ContactAdmin";
 
 export function LoginForm() {
   const router = useRouter();
@@ -33,7 +34,7 @@ export function LoginForm() {
     formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [focusTick]);
 
-  /** Mengarahkan sesuai status akun. Dipakai hasil login nyata maupun pratinjau demo. */
+  /** Mengarahkan sesuai status akun hasil login dari server. */
   function handleAccount(status: AccountStatus, note?: string) {
     const route = routeForAccount(status);
     if (route) router.push(route);
@@ -60,9 +61,9 @@ export function LoginForm() {
 
   return (
     <div>
-      <DemoBanner>Autentikasi belum terhubung ke server, sehingga login belum dapat memverifikasi akun.</DemoBanner>
+      <ServiceConfigNotice />
 
-      <form ref={formRef} onSubmit={onSubmit} noValidate className={cn("space-y-5", isMockMode && "mt-6")}>
+      <form ref={formRef} onSubmit={onSubmit} noValidate className={cn("space-y-5", !isApiConfigured && "mt-6")}>
         {formError && (
           <div role="alert" className="flex items-start gap-2.5 rounded-xl bg-[#f6dcd7] px-4 py-3 text-sm font-medium text-[#8a2a1c]">
             <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
@@ -74,8 +75,7 @@ export function LoginForm() {
           <div role="alert" className="rounded-xl border border-[#d9c978] bg-[#f6f0d3] px-4 py-4 text-sm leading-relaxed text-[#5c4d0e]">
             <p className="font-bold">Akun Anda sedang ditangguhkan.</p>
             <p className="mt-1">
-              Anda belum dapat masuk ke IPIT. {suspended.note ?? ""} Hubungi admin GENTANI melalui halaman{" "}
-              <Link href={links.kontak} className="font-semibold underline">Kontak</Link> untuk tindak lanjut.
+              Anda belum dapat masuk ke IPIT. {suspended.note ?? ""} Hubungi <ContactAdmin /> untuk tindak lanjut.
             </p>
           </div>
         )}
@@ -118,8 +118,8 @@ export function LoginForm() {
 
         {showForgot && (
           <p id="lupa-password" className="rounded-xl bg-paper px-4 py-3 text-sm text-muted">
-            Pemulihan password akan tersedia setelah layanan autentikasi terhubung. Untuk sementara,
-            hubungi admin GENTANI melalui halaman <Link href={links.kontak} className="font-semibold text-leaf underline">Kontak</Link>.
+            Pemulihan password mandiri tidak tersedia. Hubungi <ContactAdmin /> untuk verifikasi identitas
+            dan pengaturan ulang akun Anda.
           </p>
         )}
 
@@ -136,28 +136,6 @@ export function LoginForm() {
         </p>
       </form>
 
-      {isMockMode && (
-        <div className="mt-8 rounded-2xl border border-dashed border-[#7d8d82] p-4">
-          <p className="text-sm font-semibold text-ink">Pratinjau alur setelah login (mode demo)</p>
-          <p className="mt-1 text-sm text-muted">
-            Untuk menguji pengalihan halaman tanpa backend. Tidak memakai akun nyata.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {(
-              [
-                ["aktif", "Akun aktif"],
-                ["menunggu-verifikasi", "Menunggu verifikasi"],
-                ["ditangguhkan", "Ditangguhkan"],
-              ] as [AccountStatus, string][]
-            ).map(([s, label]) => (
-              <button key={s} type="button" onClick={() => handleAccount(s, "(Contoh catatan.)")}
-                className="rounded-full border border-[#7d8d82] px-4 py-2 text-sm font-semibold hover:border-leaf hover:text-leaf">
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

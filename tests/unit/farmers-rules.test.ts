@@ -13,9 +13,8 @@ import {
 } from "../../src/features/ipit/farmers/assignment";
 import { applyFarmerSearch } from "../../src/features/ipit/farmers/query";
 import { createKeyHolder } from "../../src/features/ipit/farmers/idempotency";
-import { toListItem } from "../../src/services/ipit/farmers/demo-store";
-import { createDemoStore, createFarmerService, DEMO_DUPLICATE_NIK } from "../../src/services/ipit/farmers";
-import type { FarmerFormValues, FarmerSearchParams, AssignmentRecord } from "../../src/features/ipit/farmers/types";
+import { createFarmerService } from "../../src/services/ipit/farmers";
+import type { FarmerFormValues, FarmerListItem, FarmerSearchParams, AssignmentRecord } from "../../src/features/ipit/farmers/types";
 
 const today = new Date("2026-12-01T00:00:00Z");
 const valid: FarmerFormValues = {
@@ -122,11 +121,17 @@ test("permintaan tambahan kapasitas", () => {
 const params = (o: Partial<FarmerSearchParams> = {}): FarmerSearchParams => ({
   query: "", province: "", registrationStatus: "", sector: "", assignment: "semua", sortKey: "name", sortDir: "asc", page: 1, pageSize: 5, ...o,
 });
-test("pencarian/filter/urut/paginasi pada data demo", () => {
-  const all = createDemoStore(() => today).all();
+/** Fikstur UJI (hanya di berkas tes; tidak pernah dimuat aplikasi). */
+const fx = (i: number, o: Partial<FarmerListItem> = {}): FarmerListItem => ({
+  id: `f${i}`, nationalFarmerId: i % 2 ? `PTN-${String(i).padStart(4, "0")}` : null, fullName: `Uji ${String.fromCharCode(64 + i)}`, nikMasked: "3201********0001", phone: "0812",
+  mainSector: "pertanian", sectors: i === 3 ? ["perikanan"] : ["pertanian"], domicileProvince: i < 4 ? "Jawa Barat" : "Jawa Tengah", domicileRegency: "K",
+  activeCompanion: i % 3 ? { id: "c1", name: "Pendamping" } : null, registeredAt: `2026-0${i}-01`, registrationStatus: i % 2 ? "disetujui" : "diajukan", completeness: 50, updatedAt: `2026-0${i}-02`, ...o,
+});
+test("pencarian/filter/urut/paginasi (fungsi referensi perilaku server)", () => {
+  const all = [1, 2, 3, 4, 5, 6, 7].map((i) => fx(i));
   assert.equal(all.length, 7);
-  assert.equal(applyFarmerSearch(all, params({ query: "contoh b" })).total, 1);
-  assert.equal(applyFarmerSearch(all, params({ query: "DEMO-0002" })).total, 1);
+  assert.equal(applyFarmerSearch(all, params({ query: "uji b" })).total, 1);
+  assert.equal(applyFarmerSearch(all, params({ query: "PTN-0003" })).total, 1);
   assert.equal(applyFarmerSearch(all, params({ query: "1234567890123456" })).total, 0);
   assert.equal(applyFarmerSearch(all, params({ registrationStatus: "disetujui" })).items.every((f) => f.registrationStatus === "disetujui"), true);
   assert.ok(applyFarmerSearch(all, params({ sector: "perikanan" })).items.every((f) => f.sectors.includes("perikanan")));
@@ -145,7 +150,7 @@ test("kunci idempotensi: sama untuk isi sama (retry), baru bila isi berubah", ()
   assert.equal(h("a"), "k1"); assert.equal(h("a"), "k1"); assert.equal(h("b"), "k2"); assert.equal(h("b"), "k2");
 });
 
-/* ── pemisahan demo/API ── */
+/* ── layanan API ── */
 const realFetch = globalThis.fetch;
 function stubFetch(handler: (url: string, init?: RequestInit) => Response | Promise<Response>) {
   const calls: { url: string; init?: RequestInit }[] = [];
@@ -155,63 +160,49 @@ function stubFetch(handler: (url: string, init?: RequestInit) => Response | Prom
 const json = (status: number, body: unknown = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const input = () => ({ ...(valid as FarmerFormValues) });
 
-test("mode demo: tanpa permintaan jaringan, berlabel demo, ID nasional tidak dibuat", async () => {
+test("tanpa alamat server: galat konfigurasi, tanpa permintaan jaringan, tanpa data pengganti", async () => {
   const calls = stubFetch(() => json(200));
   try {
-    const svc = createFarmerService("", createDemoStore(() => today));
+    const svc = createFarmerService("");
     const r = await svc.search(params());
-    assert.equal(r.kind, "ok"); if (r.kind === "ok") assert.equal(r.demo, true);
+    assert.equal(r.kind, "error"); if (r.kind === "error") assert.match(r.message, /belum dikonfigurasi/);
     const { buildCreateInput } = await import("../../src/features/ipit/farmers/payload");
-    const c = await svc.create(buildCreateInput(input()), "key-1");
-    assert.equal(c.kind, "ok");
-    if (c.kind === "ok") { assert.equal(c.data.nationalFarmerId, null); assert.equal(c.persisted, false); assert.equal(c.demo, true); }
-    const again = await svc.create(buildCreateInput(input()), "key-1");
-    assert.equal(again.kind, "ok"); // idempoten: kunci sama tidak membuat dobel
-    const list = await svc.search(params({ pageSize: 100 }));
-    if (list.kind === "ok") assert.equal(list.data.total, 8);
-    const rv = await svc.revealNik("demo-f1", "alasan cukup");
-    assert.equal(rv.kind, "rejected");
+    assert.equal((await svc.create(buildCreateInput(input()), "key-1")).kind, "error");
+    assert.equal((await svc.revealNik("f1", "alasan cukup panjang")).kind, "error");
     assert.equal(calls.length, 0);
   } finally { globalThis.fetch = realFetch; }
 });
-test("mode demo: NIK duplikat exact disimulasikan tanpa membocorkan data lain; kapasitas penuh menolak", async () => {
-  const svc = createFarmerService("", createDemoStore(() => today));
-  const d = await svc.checkDuplicate({ nik: DEMO_DUPLICATE_NIK, fullName: "X", birthDate: "1990-01-01" });
-  assert.equal(d.kind, "ok");
-  if (d.kind === "ok") { assert.equal(d.data.status, "exact"); assert.deepEqual(Object.keys(d.data).sort(), ["canRequestReview", "existingActive", "status"]); }
-  const { buildCreateInput } = await import("../../src/features/ipit/farmers/payload");
-  assert.equal((await svc.create(buildCreateInput(input()), "k1")).kind, "ok");
-  const full = await svc.create(buildCreateInput({ ...input(), nik: "3201010101010002" }), "k2");
-  assert.equal(full.kind, "rejected"); if (full.kind === "rejected") assert.equal(full.code, "CAPACITY_FULL");
+test("mode API: ubah data mengirim versi; 409 VERSION_CONFLICT → rejected; riwayat audit dipetakan", async () => {
+  try {
+    const svc = createFarmerService("https://api.test");
+    const c = stubFetch(() => json(409, { code: "VERSION_CONFLICT", message: "Data sudah berubah." }));
+    const u = await svc.update("f1", { changes: { occupation: "Baru" }, reason: "Koreksi data", expectedVersion: 3 });
+    assert.equal(u.kind, "rejected"); if (u.kind === "rejected") assert.equal(u.code, "VERSION_CONFLICT");
+    assert.equal(c[0].init?.method, "PATCH"); assert.equal(JSON.parse(String(c[0].init?.body)).expectedVersion, 3);
+    stubFetch(() => json(200, [{ id: "a1", at: "2026-12-01T00:00:00Z", by: "Admin", action: "farmer.update", detail: { reason: "Koreksi data", changes: [{ field: "occupation", previous: "Lama", next: "Baru" }] } }, { id: "a2", at: "2026-12-01T00:00:00Z", action: "tak.dikenal" }]));
+    const a = await svc.listAudit("f1");
+    assert.ok(a.kind === "ok" && a.data.length === 1 && a.data[0]!.reason === "Koreksi data" && a.data[0]!.changes[0]!.next === "Baru");
+    stubFetch(() => json(404, { code: "POLICY_NOT_SET", message: "-" }));
+    const cap = await svc.getMyCapacity(); assert.ok(cap.kind === "ok" && cap.data === null);
+  } finally { globalThis.fetch = realFetch; }
 });
-test("mode demo: ubah data → versi naik, konflik versi ditolak, audit mencatat alasan & nilai lama/baru", async () => {
-  const svc = createFarmerService("", createDemoStore(() => today));
-  const g = await svc.get("demo-f1"); assert.equal(g.kind, "ok"); if (g.kind !== "ok") return;
-  const u = await svc.update("demo-f1", { changes: { occupation: "Baru" }, reason: "Koreksi data", expectedVersion: g.data.version });
-  assert.equal(u.kind, "ok");
-  const stale = await svc.update("demo-f1", { changes: { occupation: "Lagi" }, reason: "Koreksi lagi", expectedVersion: g.data.version });
-  assert.equal(stale.kind, "rejected"); if (stale.kind === "rejected") assert.equal(stale.code, "VERSION_CONFLICT");
-  const audit = await svc.listAudit("demo-f1");
-  assert.equal(audit.kind, "ok");
-  if (audit.kind === "ok") { const e = audit.data.find((x) => x.reason === "Koreksi data")!; assert.ok(e && e.actor && e.changes.length > 0); assert.ok(audit.data.length >= 2); }
-});
-test("mode API: galat TIDAK jatuh ke data demo; 401/403/500/format salah dipetakan", async () => {
+test("mode API: galat tetap galat; 401/403/500/format salah dipetakan", async () => {
   try {
     for (const [status, kind] of [[401, "unauthenticated"], [403, "forbidden"], [500, "error"]] as const) {
       const calls = stubFetch(() => json(status));
-      const r = await createFarmerService("https://api.test", createDemoStore(() => today)).search(params());
+      const r = await createFarmerService("https://api.test").search(params());
       assert.equal(r.kind, kind); assert.equal(calls.length, 1);
     }
     stubFetch(() => json(200, { foo: 1 }));
-    assert.equal((await createFarmerService("https://api.test", createDemoStore(() => today)).search(params())).kind, "error");
+    assert.equal((await createFarmerService("https://api.test").search(params())).kind, "error");
     stubFetch(() => { throw new TypeError("network"); });
-    assert.equal((await createFarmerService("https://api.test", createDemoStore(() => today)).search(params())).kind, "error");
+    assert.equal((await createFarmerService("https://api.test").search(params())).kind, "error");
   } finally { globalThis.fetch = realFetch; }
 });
 test("mode API: pencarian lewat POST body (NIK tidak di URL); create memakai Idempotency-Key; 409 → rejected + kode", async () => {
   try {
     const calls = stubFetch(() => json(200, { items: [], total: 0, page: 1, pageSize: 5, facets: { provinces: [] } }));
-    const svc = createFarmerService("https://api.test", createDemoStore(() => today));
+    const svc = createFarmerService("https://api.test");
     await svc.search(params({ query: "3201010101010001" }));
     assert.equal(calls[0].init?.method, "POST"); assert.ok(!calls[0].url.includes("3201")); assert.ok(!calls[0].url.includes("?"));
     assert.equal(JSON.parse(String(calls[0].init?.body)).query, "3201010101010001");
@@ -240,9 +231,4 @@ test("kode petani: tanpa console.*, localStorage/sessionStorage, dan NIK di URL/
     assert.ok(!/(localStorage|sessionStorage)/.test(code), `${f}: storage`);
     assert.ok(!/(gtag|analytics|dataLayer)/i.test(code), `${f}: analytics`);
   }
-});
-test("toListItem tidak membawa NIK lengkap", () => {
-  const item = createDemoStore(() => today).all()[0];
-  assert.ok(!/\d{16}/.test(JSON.stringify(item)));
-  assert.equal(typeof toListItem, "function");
 });

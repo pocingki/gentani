@@ -18,7 +18,7 @@ export function NotificationList({ items }: { items: NotificationPreview[] }) {
             <li key={n.id} className="py-3 first:pt-0 last:pb-0">
               <p className="flex items-center gap-2 font-semibold">
                 {!n.read && <span aria-hidden className="size-2 shrink-0 rounded-full bg-leaf" />}
-                {n.title}
+                {n.link ? <Link href={n.link} className="hover:underline">{n.title}</Link> : n.title}
                 <span className="sr-only">{n.read ? " (sudah dibaca)" : " (belum dibaca)"}</span>
               </p>
               <p className="text-sm text-muted">{n.description}</p>

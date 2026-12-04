@@ -1,12 +1,10 @@
 import {
   Activity,
-  Coins,
   Database,
   GraduationCap,
   Handshake,
   MapPinned,
   Network,
-  ShoppingBasket,
   Smartphone,
   Sprout,
   Store,
@@ -123,43 +121,14 @@ export const ipit = {
   description:
     "IPIT merupakan platform digital dalam ekosistem GENTANI yang dirancang untuk mendukung kegiatan pendataan, pendampingan, dan pengembangan usaha petani secara terintegrasi.",
   features: [
-    { label: "Database Petani", icon: Database },
-    { label: "Pemetaan Lahan", icon: MapPinned },
-    { label: "Unit Usaha", icon: Store },
-    { label: "Laporan Aktivitas", icon: ClipboardList },
-    { label: "Monitoring", icon: Activity },
-    { label: "Insentif", icon: Coins },
-    { label: "AGRI Market", icon: ShoppingBasket },
-  ] as { label: string; icon: LucideIcon }[],
+    { label: "Database Petani", icon: Database, text: "Registri petani dengan persetujuan tercatat; NIK disimpan terenkripsi dan hanya ditampilkan tersamar." },
+    { label: "Pemetaan Lahan", icon: MapPinned, text: "Pengukuran poligon lahan dengan GPS, foto survei, dan verifikasi oleh peninjau." },
+    { label: "Unit Usaha", icon: Store, text: "Unit usaha petani, komoditas, dan siklus produksi." },
+    { label: "Laporan Aktivitas", icon: ClipboardList, text: "Laporan pendampingan dengan dokumentasi foto; dapat disimpan sebagai draf saat offline lalu disinkronkan." },
+    { label: "Monitoring", icon: Activity, text: "Tinjauan laporan oleh peninjau, jejak audit, dan ringkasan operasional dari data aktual." },
+  ] as { label: string; icon: LucideIcon; text: string }[],
 };
 
-export const agri = {
-  headline: "Menghubungkan Kebutuhan Pertanian dengan Peluang Usaha.",
-  description:
-    "AGRI Market merupakan marketplace dalam ekosistem GENTANI yang mempertemukan konsumen dengan pelaku usaha penyedia produk dan layanan sektor pertanian.",
-  segments: [
-    {
-      id: "konsumen",
-      title: "Konsumen",
-      points: [
-        "Menemukan produk dan layanan.",
-        "Mencari penyedia kebutuhan pertanian.",
-        "Melakukan pemesanan secara digital.",
-        "Memantau transaksi dan pesanan.",
-      ],
-    },
-    {
-      id: "pelaku-usaha",
-      title: "Pelaku Usaha",
-      points: [
-        "Mendaftarkan usaha.",
-        "Mengelola toko dan produk.",
-        "Menawarkan layanan.",
-        "Mengelola pesanan dan penjualan.",
-      ],
-    },
-  ],
-};
 
 export const howItWorks = {
   headline: "Satu Ekosistem, Berbagai Peluang Kolaborasi.",
@@ -206,55 +175,6 @@ export const collaboration = {
   networkIcon: Network,
 };
 
-export const newsHeadline = "Cerita, Gerakan, dan Perkembangan GENTANI.";
-export const newsCategories = [
-  "Berita GENTANI",
-  "Kegiatan Lapangan",
-  "Cerita Pemuda",
-  "Cerita Petani",
-  "Inovasi Pertanian",
-  "Informasi Program",
-] as const;
-export type NewsCategory = (typeof newsCategories)[number];
-
-/** Seluruh item adalah CONTOH tata letak, bukan berita atau kegiatan nyata. */
-export const newsItems: {
-  category: NewsCategory;
-  title: string;
-  excerpt: string;
-}[] = [
-  {
-    category: "Berita GENTANI",
-    title: "Judul berita contoh untuk menampilkan artikel utama",
-    excerpt:
-      "Teks contoh. Ganti dengan ringkasan berita resmi GENTANI ketika konten tersedia.",
-  },
-  {
-    category: "Kegiatan Lapangan",
-    title: "Judul contoh laporan kegiatan lapangan",
-    excerpt: "Teks contoh untuk ringkasan kegiatan lapangan.",
-  },
-  {
-    category: "Cerita Pemuda",
-    title: "Judul contoh cerita seorang pemuda pendamping",
-    excerpt: "Teks contoh untuk cerita pemuda.",
-  },
-  {
-    category: "Cerita Petani",
-    title: "Judul contoh cerita seorang petani",
-    excerpt: "Teks contoh untuk cerita petani.",
-  },
-  {
-    category: "Inovasi Pertanian",
-    title: "Judul contoh artikel inovasi pertanian",
-    excerpt: "Teks contoh untuk artikel inovasi.",
-  },
-  {
-    category: "Informasi Program",
-    title: "Judul contoh informasi program",
-    excerpt: "Teks contoh untuk informasi program.",
-  },
-];
 
 export const finalCta = {
   headline: "Saatnya Generasi Muda Mengambil Peran untuk Pertanian Indonesia.",

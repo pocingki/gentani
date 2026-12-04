@@ -79,7 +79,7 @@ export type ApplicationRecord = {
 };
 
 export type SubmitResult =
-  | { ok: true; registrationNumber: string; submittedAt: string; persisted: boolean }
+  | { ok: true; registrationNumber: string; submittedAt: string }
   | { ok: false; message: string; fieldErrors?: FieldErrors };
 
 export type AccountStatus = "aktif" | "menunggu-verifikasi" | "ditangguhkan";

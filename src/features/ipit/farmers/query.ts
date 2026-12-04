@@ -1,7 +1,7 @@
 import type { FarmerListItem, FarmerSearchParams, FarmerSearchResult } from "./types";
 
 /**
- * Pencarian/filter/urut/paginasi murni. Dipakai OLEH DATA DEMO dan sebagai referensi perilaku
+ * Pencarian/filter/urut/paginasi murni. Dipakai sebagai referensi perilaku
  * yang diharapkan dari API (API sungguhan melakukannya di server).
  * Pencarian cocok pada nama dan ID Petani. NIK lengkap tidak ada pada data klien, jadi pencarian
  * NIK hanya bermakna di server; di sini 16 digit angka tidak cocok dengan apa pun.

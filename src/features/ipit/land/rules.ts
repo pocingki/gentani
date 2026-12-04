@@ -1,7 +1,7 @@
 import type { LandParcel, LandStatus, LandVerification, ReviewDecision } from "./types";
 
 /**
- * Aturan transisi status (murni). Hanya untuk UX dan demo; BACKEND yang menegakkan transisi dan otorisasi.
+ * Aturan transisi status (murni). Hanya untuk UX; BACKEND yang menegakkan transisi dan otorisasi.
  * Prinsip: geometri valid TIDAK otomatis terverifikasi; verifikasi proses terpisah; poligon terverifikasi tidak ditimpa diam-diam.
  */
 type Lite = Pick<LandParcel, "status" | "geometry">;

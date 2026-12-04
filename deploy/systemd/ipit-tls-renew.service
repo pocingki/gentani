@@ -1,0 +1,7 @@
+[Unit]
+Description=IPIT staging — pembaruan sertifikat TLS (Let's Encrypt webroot)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/ipit/deploy/scripts/tls.sh renew

@@ -13,10 +13,10 @@ if (!poly.valid) throw new Error("fixture");
 const photo = (id: string): LocalPhoto => ({ id, category: "batas-1", description: "", fileName: id + ".jpg", mimeType: "image/jpeg", sizeBytes: 3, capturedAt: "2026-12-01T00:00:00Z", location: null, blob: new Blob(["abc"]), uploadStatus: "lokal" });
 const draft = (o: Partial<DraftRecord> = {}): DraftRecord => ({ draftId: "d1", parcelId: "p1", baseRevision: 0, vertices: verts, closed: true, reason: "", lowAccuracyAcknowledged: false, photos: [], createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z", ...o });
 const payloadOf = (d: DraftRecord) => buildSubmitPayload(d, poly.geometry, poly.areaM2, poly.centroid, new Date("2026-12-01T01:00:00Z"));
-const ok = (): LandMutationResult<unknown> => ({ kind: "ok", data: {}, demo: false, persisted: true });
+const ok = (): LandMutationResult<unknown> => ({ kind: "ok", data: {} });
 let n = 0;
 type Upload = (parcelId: string, photo: LocalPhoto) => Promise<LandMutationResult<null>>;
-const okUpload: Upload = async () => ({ kind: "ok", data: null, demo: false, persisted: true });
+const okUpload: Upload = async () => ({ kind: "ok", data: null });
 const mk = (submit: (p: SurveySubmitInput, k: string) => Promise<LandMutationResult<unknown>>, upload: Upload = okUpload) => {
   const store = createMemoryStore();
   return { store, engine: createSyncEngine({ store, submit, upload, newKey: () => `key-${++n}` }) };
@@ -80,7 +80,7 @@ test("konflik geometri: berhenti di 'conflict', tidak menimpa, tidak dikirim ula
   assert.ok(await store.getDraft("d1"));
 });
 test("konflik: rebase eksplisit → revisi dasar baru + kunci baru; discard menghapus eksplisit", async () => {
-  let rev = 0;
+  const rev = 0;
   const { store, engine } = mk(async (p) => (p.baseRevision === 4 ? ok() : { kind: "rejected", code: "GEOMETRY_CONFLICT", message: "x", serverRevision: 4 }));
   const d = draft(); await store.putDraft(d);
   const first = await engine.enqueue(d, payloadOf(d)); await engine.syncAll();
@@ -107,7 +107,7 @@ test("validasi ditolak/dilarang: tidak diulang otomatis (non-retryable)", async 
 });
 test("foto: survei diterima tetapi unggah foto gagal → retry hanya mengunggah foto yang gagal (tanpa kirim ulang survei)", async () => {
   let submits = 0; const uploads: string[] = []; let failB = true;
-  const e2 = mk(async () => { submits++; return ok(); }, async (_pid, ph) => { uploads.push(ph.id); return ph.id === "B" && failB ? { kind: "error", message: "net" } : { kind: "ok", data: null, demo: false, persisted: true }; });
+  const e2 = mk(async () => { submits++; return ok(); }, async (_pid, ph) => { uploads.push(ph.id); return ph.id === "B" && failB ? { kind: "error", message: "net" } : { kind: "ok", data: null }; });
   const d = draft({ photos: [photo("A"), photo("B")] }); await e2.store.putDraft(d); await e2.engine.enqueue(d, payloadOf(d));
   const [r1] = await e2.engine.syncAll();
   assert.equal(r1.state, "error"); assert.equal(r1.submitted, true); assert.deepEqual(uploads, ["A", "B"]); assert.match(r1.lastError ?? "", /1 foto/);

@@ -5,3 +5,12 @@ next-env.d.ts
 *.tsbuildinfo
 .env*.local
 .DS_Store
+
+# backend IPIT
+backend/data/*
+!backend/data/.gitkeep
+backend/.env
+.env
+
+# deploy staging: env terisi & state lokal (templat *.example tetap di-commit)
+deploy/env/*.env

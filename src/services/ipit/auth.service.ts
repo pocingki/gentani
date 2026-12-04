@@ -1,5 +1,5 @@
 import type { LoginInput, LoginResult } from "@/features/ipit/types";
-import { apiFetch, ApiError, IPIT_API_URL, delay, isMockMode } from "./api-client";
+import { apiFetch, ApiError, IPIT_API_URL } from "./api-client";
 
 /** Pesan umum yang TIDAK membocorkan apakah email/nomor terdaftar. */
 export const GENERIC_LOGIN_ERROR = "Email/nomor telepon atau password tidak sesuai.";
@@ -18,16 +18,6 @@ export const GENERIC_LOGIN_ERROR = "Email/nomor telepon atau password tidak sesu
  * Password tidak pernah disimpan atau dicatat di sisi klien.
  */
 export async function login(input: LoginInput): Promise<LoginResult> {
-  if (isMockMode) {
-    await delay(500);
-    return {
-      ok: false,
-      code: "NOT_CONNECTED",
-      message:
-        "Layanan login belum terhubung ke server (mode demo), sehingga tidak ada akun yang dapat diverifikasi.",
-    };
-  }
-
   try {
     const res = await apiFetch<{
       accountStatus: "aktif" | "menunggu-verifikasi" | "ditangguhkan";
@@ -51,6 +41,7 @@ export async function login(input: LoginInput): Promise<LoginResult> {
         };
       if (err.status === 400 || err.status === 401 || err.status === 404)
         return { ok: false, code: "INVALID", message: GENERIC_LOGIN_ERROR };
+      if (err.code === "UNCONFIGURED") return { ok: false, code: "NOT_CONNECTED", message: err.message };
     }
     return {
       ok: false,

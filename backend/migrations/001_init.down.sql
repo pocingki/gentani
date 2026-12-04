@@ -1,0 +1,22 @@
+-- Rollback 001_init: MENGHAPUS SEMUA DATA. Backup dahulu. Trigger ikut terhapus bersama tabelnya.
+DROP TABLE IF EXISTS audit_logs;
+DROP TABLE IF EXISTS review_decisions;
+DROP TABLE IF EXISTS reward_ledger;
+DROP TABLE IF EXISTS reward_eligibility;
+DROP TABLE IF EXISTS reward_rules;
+DROP TABLE IF EXISTS evidence_flags;
+DROP TABLE IF EXISTS evidence_assessments;
+DROP TABLE IF EXISTS ai_results;
+DROP TABLE IF EXISTS ai_jobs;
+DROP TABLE IF EXISTS idempotency_keys;
+DROP TABLE IF EXISTS activity_attachments;
+DROP TABLE IF EXISTS activity_report_versions;
+DROP TABLE IF EXISTS activity_reports;
+DROP TABLE IF EXISTS production_cycles;
+DROP TABLE IF EXISTS commodities;
+DROP TABLE IF EXISTS business_units;
+DROP TABLE IF EXISTS lands;
+DROP TABLE IF EXISTS farmer_assignments;
+DROP TABLE IF EXISTS farmers;
+DROP TABLE IF EXISTS sessions;
+DROP TABLE IF EXISTS users;

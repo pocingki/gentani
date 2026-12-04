@@ -146,7 +146,7 @@ function Shell({ user, children }: { user: import("@/features/ipit/dashboard/typ
 
   return (
     <SessionContext.Provider
-      value={{ user, unreadCount: unread, isDemo: user.demo, logout: () => sessionService.logout() }}
+      value={{ user, unreadCount: unread, setUnreadCount: setUnread, logout: () => sessionService.logout() }}
     >
       <ToastProvider>
       <Sidebar id={SIDEBAR_ID} rail={rail} mobileOpen={mobileOpen} onCloseMobile={closeMobile} />
@@ -162,11 +162,6 @@ function Shell({ user, children }: { user: import("@/features/ipit/dashboard/typ
           onToggleRail={toggleRail}
         />
         <main id="konten" tabIndex={-1} className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-          {user.demo && (
-            <div role="note" className="mb-6 rounded-xl border border-[#d9c978] bg-[#f6f0d3] px-4 py-3 text-sm leading-relaxed text-[#5c4d0e]">
-              <strong className="font-bold">Mode demo.</strong> Backend IPIT belum terhubung. Data yang tampil adalah contoh, tidak ada yang tersimpan, dan akses dashboard ini belum diamankan oleh sesi nyata.
-            </div>
-          )}
           {children}
         </main>
       </div>

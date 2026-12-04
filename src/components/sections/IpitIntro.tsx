@@ -3,7 +3,6 @@ import { links } from "@/lib/site";
 import { Container } from "@/components/ui/Container";
 import { Button } from "@/components/ui/Button";
 import { Reveal } from "@/components/ui/Reveal";
-import { IpitMockup } from "./IpitMockup";
 
 export function IpitIntro() {
   return (
@@ -49,7 +48,15 @@ export function IpitIntro() {
           </Reveal>
 
           <Reveal delay={100} className="lg:col-span-7">
-            <IpitMockup />
+            <ul className="grid gap-4 sm:grid-cols-2">
+              {ipit.features.map(({ label, text, icon: Icon }) => (
+                <li key={label} className="rounded-2xl border border-white/15 bg-white/5 p-5">
+                  <Icon aria-hidden className="size-6 text-sprout" />
+                  <p className="mt-3 font-display text-lg font-bold">{label}</p>
+                  <p className="mt-1 text-sm leading-relaxed text-white/80">{text}</p>
+                </li>
+              ))}
+            </ul>
           </Reveal>
         </div>
       </Container>

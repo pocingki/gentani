@@ -183,11 +183,12 @@ export type MutationErrorCode =
   | "VERSION_CONFLICT"
   | "REASON_REQUIRED"
   | "SAME_COMPANION"
-  | "NOT_AVAILABLE_IN_DEMO"
+  | "NOT_IMPLEMENTED"
+ 
   | "OTHER";
 
 export type MutationResult<T> =
-  | { kind: "ok"; data: T; demo: boolean; /** false = tidak tersimpan permanen (demo) */ persisted: boolean }
+  | { kind: "ok"; data: T }
   | { kind: "invalid"; message: string; fieldErrors?: Record<string, string> }
   | { kind: "rejected"; code: MutationErrorCode; message: string }
   | { kind: "unauthenticated" }

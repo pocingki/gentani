@@ -212,10 +212,10 @@ export type GeometryRevision = {
 };
 
 export type LandErrorCode =
-  | "GEOMETRY_CONFLICT" | "VERSION_CONFLICT" | "OVERLAP_BLOCKED" | "INVALID_GEOMETRY" | "REASON_REQUIRED" | "NOT_AVAILABLE_IN_DEMO" | "OTHER";
+  | "GEOMETRY_CONFLICT" | "VERSION_CONFLICT" | "OVERLAP_BLOCKED" | "INVALID_GEOMETRY" | "REASON_REQUIRED" | "OTHER";
 
 export type LandMutationResult<T> =
-  | { kind: "ok"; data: T; demo: boolean; persisted: boolean }
+  | { kind: "ok"; data: T }
   | { kind: "invalid"; message: string; fieldErrors?: Record<string, string> }
   | { kind: "rejected"; code: LandErrorCode; message: string; serverRevision?: number }
   | { kind: "unauthenticated" }

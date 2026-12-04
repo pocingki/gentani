@@ -1,0 +1,146 @@
+{
+  "generatedAt": "2026-12-03T12:13:52.276Z",
+  "datasetPath": "C:\\Users\\AMNAN\\Downloads\\GENTANI-IPIT-AI-FIELD-OPERATIONS-MVP-EXTERNAL-VALIDATED\\backend\\eval\\dataset.example.json",
+  "harness": "ipit-ai-eval/1",
+  "transportSuite": [
+    {
+      "name": "respons valid",
+      "pass": true,
+      "detail": "jobs=consistency:succeeded,photo:succeeded,report:succeeded,reward:succeeded panggilan=4"
+    },
+    {
+      "name": "JSON model rusak",
+      "pass": true,
+      "detail": "jobs=photo:failed,report:failed panggilan=4"
+    },
+    {
+      "name": "badan respons bukan JSON",
+      "pass": true,
+      "detail": "jobs=photo:failed,report:failed panggilan=4"
+    },
+    {
+      "name": "keluaran melanggar skema (properti ekstra)",
+      "pass": true,
+      "detail": "jobs=photo:failed,report:failed panggilan=4"
+    },
+    {
+      "name": "keluaran melanggar skema (tipe/enum salah)",
+      "pass": true,
+      "detail": "jobs=photo:failed,report:failed panggilan=4"
+    },
+    {
+      "name": "penolakan model (refusal)",
+      "pass": true,
+      "detail": "jobs=photo:failed,report:failed panggilan=2"
+    },
+    {
+      "name": "timeout",
+      "pass": true,
+      "detail": "jobs=photo:failed,report:failed panggilan=4"
+    },
+    {
+      "name": "HTTP 429 sekali lalu berhasil (Retry-After dihormati)",
+      "pass": true,
+      "detail": "jobs=consistency:succeeded,photo:succeeded,report:succeeded,reward:succeeded panggilan=5"
+    },
+    {
+      "name": "HTTP 429 terus-menerus",
+      "pass": true,
+      "detail": "jobs=photo:failed,report:failed panggilan=6"
+    },
+    {
+      "name": "HTTP 5xx terus-menerus",
+      "pass": true,
+      "detail": "jobs=photo:failed,report:failed panggilan=6"
+    },
+    {
+      "name": "HTTP 401 (tidak diulang)",
+      "pass": true,
+      "detail": "jobs=photo:failed,report:failed panggilan=2"
+    },
+    {
+      "name": "kesalahan jaringan",
+      "pass": true,
+      "detail": "jobs=photo:failed,report:failed panggilan=6"
+    },
+    {
+      "name": "tidak terkonfigurasi (tanpa kunci)",
+      "pass": true,
+      "detail": "jobs=photo:unavailable,report:unavailable panggilan=0"
+    }
+  ],
+  "evidencePipeline": [
+    {
+      "sampleId": "S-001",
+      "evidenceScore": 88,
+      "riskScore": 3,
+      "riskLevel": "low",
+      "flags": [
+        "AI_UNAVAILABLE"
+      ],
+      "expectedRiskCategory": "low",
+      "labelSource": "fixture-author"
+    },
+    {
+      "sampleId": "S-002",
+      "evidenceScore": 72,
+      "riskScore": 33,
+      "riskLevel": "medium",
+      "flags": [
+        "REUSED_PHOTO",
+        "AI_UNAVAILABLE"
+      ],
+      "expectedRiskCategory": "high",
+      "labelSource": "fixture-author"
+    },
+    {
+      "sampleId": "S-003",
+      "evidenceScore": 71,
+      "riskScore": 6,
+      "riskLevel": "low",
+      "flags": [
+        "AI_UNAVAILABLE",
+        "MISSING_LOCATION"
+      ],
+      "expectedRiskCategory": "medium",
+      "labelSource": "fixture-author"
+    },
+    {
+      "sampleId": "S-004",
+      "evidenceScore": 74,
+      "riskScore": 18,
+      "riskLevel": "low",
+      "flags": [
+        "SUSPICIOUS_LOCATION",
+        "AI_UNAVAILABLE"
+      ],
+      "expectedRiskCategory": "medium",
+      "labelSource": "fixture-author"
+    },
+    {
+      "sampleId": "S-005",
+      "evidenceScore": 88,
+      "riskScore": 3,
+      "riskLevel": "low",
+      "flags": [
+        "AI_UNAVAILABLE"
+      ],
+      "expectedRiskCategory": "low",
+      "labelSource": "fixture-author"
+    },
+    {
+      "sampleId": "S-006",
+      "evidenceScore": 88,
+      "riskScore": 3,
+      "riskLevel": "low",
+      "flags": [
+        "AI_UNAVAILABLE"
+      ],
+      "expectedRiskCategory": null,
+      "labelSource": "fixture-author"
+    }
+  ],
+  "live": {
+    "status": "SKIPPED"
+  }
+}

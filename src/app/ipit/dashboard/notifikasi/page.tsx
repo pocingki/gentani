@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { ModulePlaceholder } from "@/components/dashboard/shell/ModulePlaceholder";
-import { DASHBOARD_BASE } from "@/content/dashboard-nav";
+import { NotificationsView } from "@/components/dashboard/account/NotificationsView";
 
 export const metadata: Metadata = { title: "Notifikasi — Dashboard IPIT" };
 
 export default function Page() {
-  return <ModulePlaceholder href={`${DASHBOARD_BASE}/notifikasi`} />;
+  return <NotificationsView />;
 }

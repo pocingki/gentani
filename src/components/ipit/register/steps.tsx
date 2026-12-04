@@ -1,5 +1,6 @@
 "use client";
 
+import { todayIso } from "@/lib/field-date";
 import { useEffect, useMemo, useState } from "react";
 import { FileText, RefreshCw, Trash2, Upload } from "lucide-react";
 import { Field, FieldError, inputClass } from "@/components/ui/form";
@@ -28,7 +29,7 @@ export type StepProps = {
 
 /* ───────────── Step 1 — Identitas ───────────── */
 export function StepIdentity({ values, errors, set }: StepProps) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   return (
     <div className="grid gap-5 sm:grid-cols-2">
       <Field id="fullName" label="Nama lengkap sesuai identitas" required error={errors.fullName} className="sm:col-span-2">
@@ -73,14 +74,14 @@ export function StepIdentity({ values, errors, set }: StepProps) {
       </Field>
 
       <Field id="whatsapp" label="Nomor WhatsApp aktif" required error={errors.whatsapp}
-        hint="Contoh: 081234567890">
+        hint="Misalnya: 081234567890">
         {(p) => (
           <input {...p} className={inputClass} type="tel" inputMode="tel" autoComplete="tel" value={values.whatsapp}
             onChange={(e) => set("whatsapp", e.target.value)} />
         )}
       </Field>
 
-      <Field id="email" label="Email aktif" required error={errors.email} hint="Contoh: nama@email.com">
+      <Field id="email" label="Email aktif" required error={errors.email} hint="Misalnya: nama@email.com">
         {(p) => (
           <input {...p} className={inputClass} type="email" autoComplete="email" value={values.email}
             onChange={(e) => set("email", e.target.value)} />
@@ -104,20 +105,17 @@ function RegionSelect({
   onPick: (o: RegionOption | null) => void;
   onFail: () => void;
 }) {
-  const [options, setOptions] = useState<RegionOption[]>([]);
-  const [loading, setLoading] = useState(false);
+  // Opsi disimpan bersama parentKey-nya; opsi/loading diturunkan saat render (tidak ada setState sinkron di effect).
+  const [loaded, setLoaded] = useState<{ key: string; options: RegionOption[] } | null>(null);
+  const options = !disabled && loaded?.key === parentKey ? loaded.options : [];
+  const loading = !disabled && loaded?.key !== parentKey;
 
   useEffect(() => {
-    if (disabled) {
-      setOptions([]);
-      return;
-    }
+    if (disabled) return;
     let cancelled = false;
-    setLoading(true);
     load()
-      .then((o) => !cancelled && setOptions(o))
-      .catch(() => !cancelled && onFail())
-      .finally(() => !cancelled && setLoading(false));
+      .then((o) => { if (!cancelled) setLoaded({ key: parentKey, options: o }); })
+      .catch(() => { if (!cancelled) { setLoaded({ key: parentKey, options: [] }); onFail(); } });
     return () => {
       cancelled = true;
     };

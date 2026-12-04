@@ -1,0 +1,1662 @@
+openapi: 3.0.3
+info:
+  title: IPIT AI Field Operations API
+  version: 0.1.0
+  description: |
+    Mode darurat (EMERGENCY_STOP_FILE ada): semua permintaan pengubah data — kecuali login/logout, */search, */duplicate-check — dijawab
+    503 { code: "EMERGENCY_STOP" }; aman dicoba ulang dengan Idempotency-Key yang sama. /ipit/health memuat field emergencyStop.
+    API backend MVP (Node/TypeScript + SQLite). Semua rute (kecuali yang bertanda publik) memerlukan sesi: cookie HttpOnly `ipit_session` atau `Authorization: Bearer`.
+    Mutasi berbasis cookie wajib menyertakan header `X-IPIT-CSRF: 1`. Otorisasi (RBAC + cakupan provinsi/penugasan) ditegakkan di server.
+    Nilai uang adalah catatan ledger; tidak ada pembayaran. Nominal aturan bertanda demo bukan kebijakan resmi.
+servers:
+  - url: http://localhost:4000
+components:
+  securitySchemes:
+    cookieAuth: { type: apiKey, in: cookie, name: ipit_session }
+    bearerAuth: { type: http, scheme: bearer }
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, example: VERSION_CONFLICT }
+        message: { type: string }
+        fieldErrors: { type: object, additionalProperties: { type: string } }
+        serverVersion: { type: integer }
+  responses:
+    Err: { description: Galat, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string } }
+    Idem: { name: Idempotency-Key, in: header, required: true, schema: { type: string }, description: "Permintaan ulang dengan kunci sama mengembalikan hasil asli (header Idempotent-Replayed: true)." }
+paths:
+  /ipit/health:
+    get:
+      tags: [Sistem]
+      summary: "Kesehatan layanan, status AI & emergencyStop"
+      security: []
+      responses:
+        "200": { description: "OK — { status, time, database, ai, storage, env, emergencyStop }" }
+  /ipit/ready:
+    get:
+      tags: [Sistem]
+      summary: "Readiness untuk proxy/orkestrator/pemantau. 200 bila database, migrasi, penyimpanan, kunci sehat dan tidak sedang berhenti (draining); 503 selain itu. emergencyStop dilaporkan tetapi TIDAK membuat not-ready (mode hanya-baca)."
+      security: []
+      responses:
+        "200": { description: "{ ready: true, checks: { database, migrations, storage, keys, accepting }, emergencyStop, env, release, time }" }
+        "503": { description: "{ ready: false, checks: {...} } — tanpa path atau pesan galat internal" }
+  /ipit/openapi.yaml:
+    get:
+      tags: [Sistem]
+      summary: "Dokumen OpenAPI ini"
+      security: []
+      responses:
+        "200": { description: OK }
+  /ipit/auth/login:
+    post:
+      tags: [Auth]
+      summary: "Login (cookie HttpOnly)"
+      security: []
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/auth/token:
+    post:
+      tags: [Auth]
+      summary: "Login klien non-browser (Bearer)"
+      security: []
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/auth/session:
+    get:
+      tags: [Auth]
+      summary: "Sesi saat ini"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/auth/logout:
+    post:
+      tags: [Auth]
+      summary: "Logout"
+      security: []
+      responses:
+        "204": { description: Sesi diakhiri }
+  /ipit/auth/password:
+    post:
+      tags: [Auth]
+      summary: "Ganti kata sandi sendiri. Body: currentPassword, newPassword (10–200, berbeda). Kata sandi salah dihitung ke penguncian akun (422 fieldErrors.currentPassword). Sesi lain dicabut; sesi ini tetap. Rate-limit 5/15 menit."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "429": { $ref: "#/components/responses/Err" }
+  /ipit/auth/mfa:
+    get:
+      tags: [Auth]
+      summary: "Status MFA (TOTP) akun saat ini: enrolled, pending, lockedUntil, recoveryCodesRemaining, isApprover, holdUntil. Tidak pernah memuat rahasia."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+  /ipit/auth/mfa/enroll:
+    post:
+      tags: [Auth]
+      summary: "Mulai pendaftaran TOTP. Body: password. Mengembalikan { secret, otpauthUri, qrCodeDataUri (SVG data URI dari otpauthUri yang sama), expiresAt } SEKALI, Cache-Control no-store; tidak ada endpoint untuk mengambilnya lagi. Daftar ulang saat pending = rahasia baru. 409 MFA_ALREADY_ACTIVE"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "429": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /ipit/auth/mfa/activate:
+    post:
+      tags: [Auth]
+      summary: "Aktifkan TOTP dengan kode pertama. Body: code. Mengembalikan 10 kode pemulihan SEKALI (hanya SHA-256 disimpan). 5 kode salah → 429 MFA_LOCKED"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "429": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /ipit/auth/mfa/recover:
+    post:
+      tags: [Auth]
+      summary: "Pemulihan: password + recoveryCode → faktor DIHAPUS, sesi lain dicabut, masa tahan governance MFA_RECOVERY_HOLD_HOURS; wajib daftar ulang"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "429": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /ipit/auth/mfa/disable:
+    post:
+      tags: [Auth]
+      summary: "Nonaktifkan MFA: password + code. Approver governance aktif → 409 MFA_REQUIRED_FOR_APPROVER"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "429": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /ipit/admin/users:
+    post:
+      tags: [Admin]
+      summary: "Buat pengguna (super_admin)"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+    get:
+      tags: [Admin]
+      summary: "Daftar pengguna (super_admin)"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/admin/users/{id}:
+    patch:
+      tags: [Admin]
+      summary: "Ubah/nonaktifkan pengguna (super_admin)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/admin/users/{id}/password-reset:
+    post:
+      tags: [Admin]
+      summary: "Atur ulang kata sandi pengguna lain (super_admin). Body: password (≥10), reason (≥10). Semua sesi pengguna dicabut; diaudit user.password_reset. 409 SELF_RESET untuk akun sendiri."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/farmers:
+    post:
+      tags: [Petani]
+      summary: "Daftarkan petani (Idempotency-Key; deteksi duplikat; NIK dienkripsi)"
+      parameters: [{ $ref: "#/components/parameters/Idem" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+    get:
+      tags: [Petani]
+      summary: "Cari petani (dalam cakupan peran)"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/farmers/{id}:
+    get:
+      tags: [Petani]
+      summary: "Detail petani (NIK tersamar)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+    patch:
+      tags: [Petani]
+      summary: "Ubah data petani (expectedVersion; perubahan identitas butuh alasan)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/farmers/{id}/verification:
+    post:
+      tags: [Petani]
+      summary: "Set status verifikasi (alasan wajib)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/farmers/{id}/history:
+    get:
+      tags: [Petani]
+      summary: "Riwayat perubahan petani"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/farmers/{id}/reveal-nik:
+    post:
+      tags: [Petani]
+      summary: "Tampilkan NIK penuh (alasan wajib; diaudit)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/governance/decisions:
+    get:
+      tags: [Governance]
+      summary: "Register DEC-01..18 dengan status EFEKTIF terverifikasi (Super Admin atau approver yang ditunjuk)"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /ipit/governance/decisions/{id}:
+    get:
+      tags: [Governance]
+      summary: "Detail keputusan: histori append-only, proposal, persetujuan"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: "^DEC-[0-9]{2}$" } }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /ipit/governance/decisions/{id}/proposals:
+    post:
+      tags: [Governance]
+      summary: "Ajukan proposal keputusan (Super Admin). multipart: payload (JSON value/summary/decidedOn/evidenceRef) + file (dokumen; SHA-256 dihitung server)"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: "^DEC-[0-9]{2}$" } }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { multipart/form-data: { schema: { type: object, required: [payload, file], properties: { payload: { type: string }, file: { type: string, format: binary } } } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /ipit/pilot/workflow:
+    get:
+      tags: [Pilot]
+      summary: "Workflow Controlled Pilot (10 tahap, status NOT STARTED/BLOCKED/READY/IN PROGRESS/PASS/FAIL/NOT VERIFIED) DIHITUNG dari evidence append-only; keputusan DEC dibaca dari register governance; area sign-off. Semua peran IPIT"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/pilot/tests/{id}:
+    get:
+      tags: [Pilot]
+      summary: "Definisi uji (S-xx, RA-xx, Dx, F-xx, INF-xx, OPS-xx, OPR-xx), status terhitung, riwayat evidence + verifikasi"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /ipit/pilot/attachments:
+    post:
+      tags: [Pilot]
+      summary: "Unggah lampiran evidence (multipart 'file'; PDF/PNG/JPEG/JSON/teks; jenis dari isi). Teks/JSON yang memuat kredensial, rahasia/QR MFA, kode pemulihan, NIK, atau kunci ditolak 422 PILOT_SENSITIVE_DATA. Laporan Diagnostik Perangkat diringkas (Android/webdriver/GPS/kamera/IndexedDB). Append-only; ikut backup & cek integritas"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { multipart/form-data: { schema: { type: object, properties: { file: { type: string, format: binary } } } } } }
+      responses:
+        "201": { description: "id, sha256, mime, size, diagnostic" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "413": { $ref: "#/components/responses/Err" }
+        "415": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /ipit/pilot/attachments/{id}:
+    get:
+      tags: [Pilot]
+      summary: "Unduh lampiran evidence (verifikator super admin/admin provinsi atau pengunggah). SHA-256 diverifikasi sebelum dikirim (X-Content-SHA256); CSP sandbox"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: "Isi lampiran" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "500": { $ref: "#/components/responses/Err" }
+  /ipit/pilot/evidence:
+    post:
+      tags: [Pilot]
+      summary: "Catat evidence uji (append-only, berantai hash). Body: testId, environment (staging|field|local|ci), target, operator, executedAt (UTC Z), actual, result (PASS|FAIL|BLOCKED), reason (wajib FAIL/BLOCKED), appVersion, device{model,os,browser}, authenticator{app,version}, attachments[id], references[{label,sha256}]. Expected/deskripsi diisi server dari rencana. PASS hanya dihitung bila lingkungan nyata + syarat bukti + verifikasi pihak kedua"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "201": { description: "id, hash, status uji terhitung" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /ipit/pilot/evidence/{id}/review:
+    post:
+      tags: [Pilot]
+      summary: "Verifikasi evidence oleh pihak kedua (super admin / admin provinsi, BUKAN pencatat; ditegakkan trigger DB). Body: decision accept|reject, note (wajib saat reject)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /ipit/pilot/signoffs:
+    post:
+      tags: [Pilot]
+      summary: "Sign-off area pilot (Super Admin atau approver governance aktif). Body: area, decision approve|reject, note, password (re-autentikasi), otp (MFA governance). approve ditolak 409 PILOT_AREA_NOT_PASS bila hasil aktual area belum PASS; sign-off terikat potret hasil (kedaluwarsa bila evidence berubah). Kuorum = GOVERNANCE_REQUIRED_APPROVALS"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "201": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "429": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /ipit/pilot/integrity:
+    get:
+      tags: [Pilot]
+      summary: "Verifikasi rantai hash evidence + hash lampiran di penyimpanan (super admin / admin provinsi)"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/pilot/report:
+    get:
+      tags: [Pilot]
+      summary: "Laporan pilot (super admin / admin provinsi): JSON (bawaan) atau Markdown (?format=md, unduhan). Tahapan, keputusan DEC, sign-off, seluruh evidence + hash, status reward produksi. Tercatat di audit"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      parameters: [{ name: format, in: query, required: false, schema: { type: string, enum: [json, md] } }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/governance/me:
+    get:
+      tags: [Governance]
+      summary: "Konteks UI pengguna: canRead, canPropose (super_admin), isApprover + cakupan penunjukan, requiredApprovals, mfaRequired. HANYA untuk tampilan; setiap aksi diotorisasi ulang"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+  /ipit/governance/proposals/{id}/evidence:
+    get:
+      tags: [Governance]
+      summary: "Dokumen bukti proposal (Super Admin / approver aktif). SHA-256 diverifikasi server sebelum dikirim (header X-Content-SHA256); PDF/PNG/JPEG inline dengan CSP sandbox, lainnya attachment. Tercatat di audit"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: "Isi dokumen" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "500": { $ref: "#/components/responses/Err" }
+  /ipit/governance/proposals/{id}/approve:
+    post:
+      tags: [Governance]
+      summary: "Setujui proposal (HANYA akun approver yang ditunjuk; bukan pengusul). Body: contentSha256, password (re-autentikasi), otp (TOTP; wajib bila GOVERNANCE_MFA_REQUIRED, selalu di produksi), confirmOwnerApproved=true. Kuorum = GOVERNANCE_REQUIRED_APPROVALS"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /ipit/governance/proposals/{id}/reject:
+    post:
+      tags: [Governance]
+      summary: "Tolak proposal (approver yang ditunjuk; reason, password, otp)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /ipit/governance/proposals/{id}/withdraw:
+    post:
+      tags: [Governance]
+      summary: "Tarik proposal (hanya pengusul; reason)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /ipit/governance/decisions/{id}/revoke:
+    post:
+      tags: [Governance]
+      summary: "Cabut keputusan APPROVED (satu approver yang ditunjuk; reason, password, otp)"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: "^DEC-[0-9]{2}$" } }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /ipit/reward-policies:
+    get:
+      tags: [Reward]
+      summary: "Kebijakan reward (berversi; DRAFT sampai persetujuan pemilik dicatat)"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+    post:
+      tags: [Reward]
+      summary: "Buat draf kebijakan (tanpa nominal resmi)"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "201": { description: Dibuat }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/reward-policies/{id}/approve:
+    post:
+      tags: [Reward]
+      summary: "Catat persetujuan pemilik program (rujukan dokumen; empat mata)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/reward-policies/{id}/retire:
+    post:
+      tags: [Reward]
+      summary: "Pensiunkan kebijakan (aturan dinonaktifkan)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/review-reason-codes:
+    get:
+      tags: [Tinjauan]
+      summary: "Kode alasan keputusan (DRAFT)"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/appeals:
+    get:
+      tags: [Banding]
+      summary: "Daftar banding dalam cakupan"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+    post:
+      tags: [Banding]
+      summary: "Ajukan banding (keputusan laporan, keputusan reward, nominal reward)"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "201": { description: Dibuat }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/appeals/{id}/start:
+    post:
+      tags: [Banding]
+      summary: "Mulai tangani banding (peninjau independen)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/appeals/{id}/resolve:
+    post:
+      tags: [Banding]
+      summary: "Putuskan banding: upheld | overturned (penyesuaian ledger sebagai entri baru)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/appeals/{id}/withdraw:
+    post:
+      tags: [Banding]
+      summary: "Tarik banding (pengaju)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/benchmark/datasets:
+    get:
+      tags: [Benchmark]
+      summary: "Dataset benchmark berlabel manusia"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+    post:
+      tags: [Benchmark]
+      summary: "Impor laporan ke dataset baru (source: synthetic | field)"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "201": { description: Dibuat }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/benchmark/datasets/{id}/tasks:
+    get:
+      tags: [Benchmark]
+      summary: "Tugas pelabelan BUTA untuk pengguna ini"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /ipit/benchmark/datasets/{id}/freeze:
+    post:
+      tags: [Benchmark]
+      summary: "Bekukan dataset (semua item berlabel final; hash isi dicatat)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/benchmark/datasets/{id}/versions:
+    post:
+      tags: [Benchmark]
+      summary: "Versi baru dari dataset beku"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/benchmark/datasets/{id}/runs:
+    post:
+      tags: [Benchmark]
+      summary: "Jalankan evaluasi (akurasi, presisi, recall, FP/FN, matriks kebingungan, kappa)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/benchmark/items/{id}/labels:
+    post:
+      tags: [Benchmark]
+      summary: "Tambah label (primary → secondary independen → adjudication)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "201": { description: Dibuat }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/farmers/{id}/consents:
+    get:
+      tags: [Petani]
+      summary: "Riwayat & status persetujuan (pengumpulan data, pemrosesan AI)"
+      description: "Append-only. Sistem hanya MENCATAT persetujuan; teks pemberitahuan dan dasar hukum ditetapkan pemilik program (DRAFT)."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+    post:
+      tags: [Petani]
+      summary: "Catat persetujuan / pencabutan / penolakan"
+      description: "Body: {purpose: data_collection|ai_processing, status: granted|withdrawn|refused, method: tertulis|lisan-direkam|digital|lainnya, methodNote?, noticeVersion, givenOn (wajib bila granted), evidenceRef?, reason (wajib bila withdrawn)}. Tanpa persetujuan data_collection yang berlaku: laporan/unggahan baru ditolak 409 CONSENT_REQUIRED. Tanpa ai_processing: tidak ada data yang dikirim ke penyedia AI."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/farmers/{id}/assignments:
+    get:
+      tags: [Petani]
+      summary: "Riwayat penugasan pendamping (AssignmentRecord[])"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+    post:
+      tags: [Petani]
+      summary: "Tugaskan pendamping"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/farmers/{id}/master:
+    get:
+      tags: [Data induk]
+      summary: "Lahan, unit usaha, komoditas, siklus petani"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/farmers/{id}/lands:
+    post:
+      tags: [Data induk]
+      summary: "Tambah lahan (LEGACY data induk minimal; UI memakai POST /ipit/land)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/farmers/{id}/business-units:
+    get:
+      tags: [Unit usaha]
+      summary: "Unit usaha milik petani (BusinessListItem[])"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+    post:
+      tags: [Data induk]
+      summary: "Tambah unit usaha (LEGACY data induk minimal; UI memakai POST /ipit/business-units)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/business-units/{id}/commodities:
+    post:
+      tags: [Data induk]
+      summary: "Tambah komoditas (kontrak 03D: mengembalikan unit usaha lengkap)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/commodities/{id}/cycles:
+    post:
+      tags: [Data induk]
+      summary: "Tambah siklus (LEGACY; UI memakai POST /ipit/business-units/{id}/production-cycles)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/farmers/{id}/activity-reports:
+    get:
+      tags: [Laporan]
+      summary: "Laporan per petani"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/companions/me/activity-reports:
+    get:
+      tags: [Laporan]
+      summary: "Laporan milik pendamping saat ini"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/activity-reports/search:
+    post:
+      tags: [Laporan]
+      summary: "Cari laporan"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/activity-reports/summary:
+    get:
+      tags: [Laporan]
+      summary: "Ringkasan laporan"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/activity-reports/validate:
+    post:
+      tags: [Laporan]
+      summary: "Validasi relasi tanpa menyimpan"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/activity-reports:
+    post:
+      tags: [Laporan]
+      summary: "Buat laporan/draf (Idempotency-Key)"
+      parameters: [{ $ref: "#/components/parameters/Idem" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/activity-reports/{id}:
+    get:
+      tags: [Laporan]
+      summary: "Detail laporan"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+    patch:
+      tags: [Laporan]
+      summary: "Ubah draf (expectedVersion)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/activity-reports/{id}/history:
+    get:
+      tags: [Laporan]
+      summary: "Riwayat versi laporan"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/activity-reports/{id}/submit:
+    post:
+      tags: [Laporan]
+      summary: "Kirim laporan (Idempotency-Key; memicu pipeline AI & penilaian bukti)"
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Idem" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/activity-reports/{id}/corrections:
+    post:
+      tags: [Laporan]
+      summary: "Koreksi laporan terkirim (alasan; versi lama dipertahankan)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/activity-reports/{id}/needs-correction:
+    post:
+      tags: [Laporan]
+      summary: "Tandai perlu koreksi"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/activity-reports/{id}/archive:
+    post:
+      tags: [Laporan]
+      summary: "Arsipkan (bukan hapus)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/activity-reports/{id}/attachments:
+    post:
+      tags: [Laporan]
+      summary: "Unggah lampiran (multipart; Idempotency-Key = id lampiran)"
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Idem" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { multipart/form-data: { schema: { type: object, properties: { file: { type: string, format: binary } } } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/files/{id}:
+    get:
+      tags: [Berkas]
+      summary: "Unduh berkas: wajib sesi + URL bertanda tangan (exp & sig) + cakupan baca laporan; integritas SHA-256 diperiksa dan unduhan diaudit"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { description: Tanpa sesi }
+        "403": { description: Tanda tangan tidak valid atau kedaluwarsa }
+        "404": { description: Berkas tidak ada atau di luar cakupan peran }
+        "500": { description: "FILE_INTEGRITY — hash berkas tidak cocok" }
+  /ipit/review/queue:
+    get:
+      tags: [Tinjauan]
+      summary: "Antrean tinjauan"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/review/reports/{id}:
+    get:
+      tags: [Tinjauan]
+      summary: "Detail tinjauan: bukti, penilaian, AI, kelayakan, ledger, keputusan"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/review/reports/{id}/decision:
+    post:
+      tags: [Tinjauan]
+      summary: "Keputusan laporan: approve | request-correction | reject | escalate"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/review/ai-jobs/{id}/retry:
+    post:
+      tags: [Tinjauan]
+      summary: "Ulang tugas AI gagal"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/rewards/ledger:
+    get:
+      tags: [Reward]
+      summary: "Ledger reward"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/rewards/{id}/decision:
+    post:
+      tags: [Reward]
+      summary: "Keputusan reward: approve | reject | hold"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/rewards/{id}/reverse:
+    post:
+      tags: [Reward]
+      summary: "Pembalikan reward (entri baru)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/rewards/{id}/adjust:
+    post:
+      tags: [Reward]
+      summary: "Penyesuaian reward (entri baru)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/reward-rules:
+    get:
+      tags: [Reward]
+      summary: "Daftar aturan reward"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+    post:
+      tags: [Reward]
+      summary: "Buat versi aturan reward"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/reward-rules/{id}/active:
+    post:
+      tags: [Reward]
+      summary: "Aktif/nonaktifkan aturan"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "400": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/dashboard/operations:
+    get:
+      tags: [Operasi]
+      summary: "Dasbor operasi (agregasi DB sesuai cakupan)"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/audit:
+    get:
+      tags: [Operasi]
+      summary: "Jejak audit"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/audit/verify:
+    get:
+      tags: [Operasi]
+      summary: "Verifikasi rantai hash audit (super_admin)"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/farmers/search:
+    post:
+      tags: [Petani]
+      summary: "Cari petani (kontrak 03B)"
+      description: "Body FarmerSearchParams → FarmerSearchResult. POST agar kata kunci (bisa NIK) tidak masuk URL/log. 16 digit = NIK, dicocokkan via indeks buta HMAC; NIK tidak pernah ada di respons. Cakupan dari sesi."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/farmers/duplicate-check:
+    post:
+      tags: [Petani]
+      summary: "Cek duplikat sebelum pendaftaran"
+      description: "Body {nik, fullName, birthDate} → {status: none|possible|exact}. Tanpa data pribadi petani lain. Dibatasi 30/menit per pengguna; tercatat di audit (tanpa NIK)."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "429": { $ref: "#/components/responses/Err" }
+  /ipit/companions/me/capacity:
+    get:
+      tags: [Petani]
+      summary: "Kapasitas pendampingan saya"
+      description: "Hanya pendamping. 404 POLICY_NOT_SET bila COMPANION_MAX_ACTIVE_FARMERS belum ditetapkan pemilik program (DRAFT)."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /ipit/farmers/{id}/consent-evidence:
+    post:
+      tags: [Petani]
+      summary: "Unggah bukti persetujuan"
+      description: "Multipart 'file' (JPG/PNG/PDF, ≤5 MB, diperiksa dari isi). Disimpan terenkripsi; tidak ada URL yang dikembalikan."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { multipart/form-data: { schema: { type: object } } } }
+      responses:
+        "204": { description: Tanpa isi }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/land/search:
+    post:
+      tags: [Lahan]
+      summary: "Cari lahan (kontrak 03C)"
+      description: "Body LandSearchParams → LandSearchResult. Cakupan = cakupan petani pemilik."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/land/validate-geometry:
+    post:
+      tags: [Lahan]
+      summary: "Validasi geometri (otoritatif)"
+      description: "Body {geometry: GeoJSON Polygon EPSG:4326} → GeometryCheck (luas geodesik dihitung server)."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/land:
+    post:
+      tags: [Lahan]
+      summary: "Daftarkan lahan"
+      description: "Header Idempotency-Key. Body LandCreateInput → LandParcel. Pendamping hanya untuk petani dampingannya; wajib persetujuan data_collection."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/land/{id}:
+    get:
+      tags: [Lahan]
+      summary: "Detail lahan"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+    patch:
+      tags: [Lahan]
+      summary: "Ubah informasi lahan (bukan geometri)"
+      description: "Body {changes, reason, expectedVersion}; 409 VERSION_CONFLICT."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/land/{id}/geometry-history:
+    get:
+      tags: [Lahan]
+      summary: "Riwayat revisi geometri (append-only)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /ipit/land/{id}/survey/start:
+    post:
+      tags: [Lahan]
+      summary: "Mulai pengukuran"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/land/{id}/survey-draft:
+    put:
+      tags: [Lahan]
+      summary: "Simpan draf survei (per pengguna)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/land/{id}/survey/submit:
+    post:
+      tags: [Lahan]
+      summary: "Kirim hasil survei"
+      description: "Header Idempotency-Key. Server memvalidasi ulang geometri & menghitung ulang luas; 409 GEOMETRY_CONFLICT {serverRevision} bila baseRevision berbeda; survei ulang atas poligon terverifikasi menjadi revisi tertunda."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/land/{id}/photos:
+    post:
+      tags: [Lahan]
+      summary: "Unggah foto lahan"
+      description: "Multipart: file + metadata (JSON). Jenis diperiksa dari isi; disimpan terenkripsi; tanpa URL publik; idempoten per metadata.id."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { multipart/form-data: { schema: { type: object } } } }
+      responses:
+        "204": { description: Tanpa isi }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/land/{id}/overlap-check:
+    post:
+      tags: [Lahan]
+      summary: "Cek tumpang-tindih"
+      description: "Terhadap semua lahan bergeometri; referensi lahan di luar cakupan disembunyikan (parcel null)."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/land/{id}/verification-requests:
+    post:
+      tags: [Lahan]
+      summary: "Ajukan ulang verifikasi"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/land/{id}/review:
+    post:
+      tags: [Lahan]
+      summary: "Tinjau pengukuran lahan"
+      description: "Hanya Super Admin/Admin Provinsi/Reviewer dalam cakupan; pengukur tidak dapat memverifikasi pengukurannya sendiri (403 SELF_REVIEW). ID Lahan diterbitkan saat verifikasi pertama."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/business-units/search:
+    post:
+      tags: [Unit usaha]
+      summary: "Cari unit usaha (kontrak 03D)"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/business-units:
+    post:
+      tags: [Unit usaha]
+      summary: "Daftarkan unit usaha"
+      description: "Header Idempotency-Key. Lahan harus milik petani yang sama (409 LAND_INVALID); 409 DUPLICATE_NAME / FARMER_INVALID."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/business-units/{id}:
+    get:
+      tags: [Unit usaha]
+      summary: "Detail unit usaha"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+    patch:
+      tags: [Unit usaha]
+      summary: "Ubah profil unit usaha"
+      description: "Body {changes, reason (min 5), expectedVersion}."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/business-units/{id}/history:
+    get:
+      tags: [Unit usaha]
+      summary: "Riwayat unit usaha (dari jejak audit)"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /ipit/business-units/{id}/commodities/{cid}:
+    patch:
+      tags: [Unit usaha]
+      summary: "Ubah komoditas"
+      parameters: [{ $ref: "#/components/parameters/Id" }, { name: cid, in: path, required: true, schema: { type: string } }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+    delete:
+      tags: [Unit usaha]
+      summary: "Hapus komoditas (lunak)"
+      description: "409 COMMODITY_HAS_CYCLES bila memiliki siklus."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { name: cid, in: path, required: true, schema: { type: string } }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/business-units/{id}/production-cycles:
+    post:
+      tags: [Unit usaha]
+      summary: "Tambah siklus produksi"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "201": { description: Dibuat }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/business-units/{id}/production-cycles/{cid}:
+    patch:
+      tags: [Unit usaha]
+      summary: "Ubah siklus produksi"
+      parameters: [{ $ref: "#/components/parameters/Id" }, { name: cid, in: path, required: true, schema: { type: string } }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/business-units/{id}/production-cycles/{cid}/status:
+    post:
+      tags: [Unit usaha]
+      summary: "Ubah status siklus"
+      description: "Transisi: perencanaan→berjalan/dibatalkan; berjalan→selesai/gagal/dibatalkan. 409 INVALID_TRANSITION."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { name: cid, in: path, required: true, schema: { type: string } }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/business-units/{id}/lands:
+    post:
+      tags: [Unit usaha]
+      summary: "Hubungkan lahan"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/business-units/{id}/lands/{landId}:
+    delete:
+      tags: [Unit usaha]
+      summary: "Lepas hubungan lahan (data lahan tidak berubah)"
+      parameters: [{ $ref: "#/components/parameters/Id" }, { name: landId, in: path, required: true, schema: { type: string } }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/dashboard/overview:
+    get:
+      tags: [Dashboard]
+      summary: "Ringkasan dashboard (DashboardOverview)"
+      description: "Dihitung dari data dalam cakupan sesi. notifications selalu [] (backend belum memiliki modul notifikasi)."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/notifications/unread-count:
+    get:
+      tags: [Dashboard]
+      summary: "Jumlah notifikasi belum dibaca milik sesi ini (tabel notifications)"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/notifications:
+    get:
+      tags: [Dashboard]
+      summary: "Notifikasi milik sesi ini, berhalaman. Query: page, pageSize (≤50), unread=1. Respons { items:[{id,kind,title,description,link,date,read}], total, page, pageSize, unread }. Notifikasi dibuat server di transaksi peristiwa sumber (keputusan tinjauan, permintaan koreksi, tinjauan lahan, usulan keputusan governance)."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+  /ipit/notifications/read-all:
+    post:
+      tags: [Dashboard]
+      summary: "Tandai semua notifikasi milik sesi ini sebagai dibaca. Respons { unread: 0 }"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+  /ipit/notifications/{id}/read:
+    post:
+      tags: [Dashboard]
+      summary: "Tandai satu notifikasi dibaca (hanya pemilik; selain itu 404). Hanya read_at yang dapat diubah (trigger DB). Respons { unread }"
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /ipit/registrations:
+    post:
+      tags: [Pendaftaran]
+      summary: "Kirim pendaftaran pemuda pendamping (publik)"
+      description: "Multipart: field RegistrationValues + dokumen (profilePhoto, idPhoto wajib). Dibatasi 5 per 10 menit per IP. Data pribadi & dokumen disimpan terenkripsi. 409 DUPLICATE_REGISTRATION."
+      security: []
+      requestBody: { content: { multipart/form-data: { schema: { type: object } } } }
+      responses:
+        "201": { description: Dibuat }
+        "409": { $ref: "#/components/responses/Err" }
+        "413": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "429": { $ref: "#/components/responses/Err" }
+    get:
+      tags: [Pendaftaran]
+      summary: "Daftar pendaftaran (Super Admin)"
+      description: "Tanpa NIK lengkap/kontak. Alur peninjauan pendaftaran belum ada (keputusan pemilik program)."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/applications/me:
+    get:
+      tags: [Pendaftaran]
+      summary: "Status pendaftaran akun yang login"
+      description: "Dicocokkan dengan email akun (HMAC). 404 bila tidak ada."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /ipit/activity-reports/{id}/attachments/{attId}:
+    delete:
+      tags: [Laporan]
+      summary: "Hapus dokumentasi dari laporan DRAF"
+      description: "Hanya pendamping pemilik laporan dan hanya selama laporan masih draf; laporan terkirim → 409 ATTACHMENT_LOCKED. (Rute lama; baru terdokumentasi setelah tes OpenAPI mencakup DELETE.)"
+      parameters: [{ $ref: "#/components/parameters/Id" }, { name: attId, in: path, required: true, schema: { type: string } }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }

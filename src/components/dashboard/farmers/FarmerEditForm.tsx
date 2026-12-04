@@ -57,7 +57,7 @@ function Form({ farmer, onReload }: { farmer: Farmer; onReload: () => void }) {
     const res = await farmerService.update(farmer.id, { changes: diff.input, reason: reason.trim(), expectedVersion: farmer.version });
     setBusy(false);
     if (res.kind === "ok") {
-      toast.push(res.persisted ? "Perubahan data petani disimpan." : "Mode demo: perubahan hanya ada di memori halaman ini dan hilang saat dimuat ulang.");
+      toast.push("Perubahan data petani disimpan.");
       router.push(`/ipit/dashboard/petani/${encodeURIComponent(farmer.id)}`);
     } else if (res.kind === "rejected") setError({ message: res.message, conflict: res.code === "VERSION_CONFLICT" });
     else if (res.kind === "invalid") { setError({ message: res.message }); if (res.fieldErrors) setErrors(res.fieldErrors); }

@@ -1,5 +1,6 @@
 "use client";
 
+import { todayIso } from "@/lib/field-date";
 import { useRef } from "react";
 import { FileText, Trash2, Upload } from "lucide-react";
 import { consentDraft, consentEvidence, consentMethodOptions, sectorOptions } from "@/config/farmers";
@@ -19,7 +20,7 @@ export type FarmerStepProps = {
 
 /* ───── Langkah 1: identitas ───── */
 export function StepFarmerIdentity({ values, errors, set, nikEditable = true }: FarmerStepProps & { nikEditable?: boolean }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   return (
     <div className="grid gap-5 sm:grid-cols-2">
       <Field id="fullName" label="Nama lengkap sesuai identitas" required error={errors.fullName} className="sm:col-span-2">
@@ -42,7 +43,7 @@ export function StepFarmerIdentity({ values, errors, set, nikEditable = true }: 
       <Field id="birthDate" label="Tanggal lahir" required error={errors.birthDate}>
         {(p) => <input {...p} className={inputClass} type="date" max={today} autoComplete="off" value={values.birthDate} onChange={(e) => set("birthDate", e.target.value)} />}
       </Field>
-      <Field id="phone" label="Nomor telepon" required error={errors.phone} hint="Contoh: 081234567890">
+      <Field id="phone" label="Nomor telepon" required error={errors.phone} hint="Misalnya: 081234567890">
         {(p) => <input {...p} className={inputClass} type="tel" inputMode="tel" autoComplete="off" value={values.phone} onChange={(e) => set("phone", e.target.value)} />}
       </Field>
       <Field id="email" label="Email" optional error={errors.email}>
@@ -59,7 +60,7 @@ export function StepFarmerIdentity({ values, errors, set, nikEditable = true }: 
 export function StepFarmerConsent({
   values, errors, set, file, fileError, onFile, onRemoveFile,
 }: FarmerStepProps & { file: File | null; fileError?: string; onFile: (f: File) => void; onRemoveFile: () => void }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className="space-y-6">

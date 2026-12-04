@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { ModulePlaceholder } from "@/components/dashboard/shell/ModulePlaceholder";
-import { DASHBOARD_BASE } from "@/content/dashboard-nav";
+import { BusinessList } from "@/components/dashboard/business/BusinessList";
 
 export const metadata: Metadata = { title: "Unit Usaha — Dashboard IPIT" };
 
 export default function Page() {
-  return <ModulePlaceholder href={`${DASHBOARD_BASE}/unit-usaha`} />;
+  return <BusinessList />;
 }

@@ -15,6 +15,8 @@ import { PageHeader } from "../shell/PageHeader";
 import { useSession } from "../shell/SessionContext";
 import { CompletenessMeter, FarmerIdText, RegistrationBadge, SectorChips } from "./badges";
 import { FarmerLandPanel } from "../land/FarmerLandPanel";
+import { FarmerActivityPanel } from "../activity/FarmerActivityPanel";
+import { FarmerBusinessPanel } from "../business/FarmerBusinessPanel";
 import { NikField } from "./NikField";
 import { LoadingNote, ServiceError } from "./ServiceStates";
 import { useAsyncResult } from "./useAsync";
@@ -77,7 +79,7 @@ export function FarmerDetail({ id }: { id: string }) {
         {tab === "identitas" && <IdentityTab f={f} />}
         {tab === "sektor" && <SectorsTab f={f} />}
         {tab === "lahan" && <FarmerLandPanel farmerId={f.id} />}
-        {tab === "aktivitas" && <Future title="Riwayat aktivitas" text="Riwayat aktivitas pendampingan belum terintegrasi dan akan dibangun pada fase berikutnya." />}
+        {tab === "aktivitas" && <FarmerActivityPanel farmerId={f.id} />}
         {tab === "pendamping" && <AssignmentsTab f={f} />}
         {tab === "dokumen" && <ConsentTab f={f} onChanged={reload} />}
         {tab === "audit" && <AuditTab id={f.id} />}
@@ -150,22 +152,17 @@ function IdentityTab({ f }: { f: Farmer }) {
 }
 
 function SectorsTab({ f }: { f: Farmer }) {
-  if (f.sectors.length === 0) return <p className="text-muted">Sektor usaha belum diisi.</p>;
   return (
-    <ul className="space-y-2 text-sm">
-      {f.sectors.map((s) => (
-        <li key={s} className="flex items-center gap-2"><Check aria-hidden className="size-4 text-leaf" /> {SECTOR_LABEL[s]}{f.mainSector === s && f.sectors.length > 1 && <span className="rounded-full bg-moss px-2 py-0.5 text-xs font-bold text-forest">Utama</span>}</li>
-      ))}
-    </ul>
-  );
-}
-
-function Future({ title, text }: { title: string; text: string }) {
-  return (
-    <section aria-labelledby="future-title" className="rounded-lg border border-dashed border-leaf/40 p-6">
-      <h2 id="future-title" className="font-display text-lg font-bold text-forest">{title}: belum terintegrasi</h2>
-      <p className="mt-2 max-w-prose text-sm text-muted">{text}</p>
-    </section>
+    <div className="space-y-8">
+      {f.sectors.length === 0 ? <p className="text-muted">Sektor usaha belum diisi.</p> : (
+        <ul className="space-y-2 text-sm">
+          {f.sectors.map((s) => (
+            <li key={s} className="flex items-center gap-2"><Check aria-hidden className="size-4 text-leaf" /> {SECTOR_LABEL[s]}{f.mainSector === s && f.sectors.length > 1 && <span className="rounded-full bg-moss px-2 py-0.5 text-xs font-bold text-forest">Utama</span>}</li>
+          ))}
+        </ul>
+      )}
+      <FarmerBusinessPanel farmerId={f.id} />
+    </div>
   );
 }
 
@@ -216,8 +213,7 @@ function ConsentTab({ f, onChanged }: { f: Farmer; onChanged: () => void }) {
     const r = await farmerService.uploadConsentEvidence(f.id, file);
     setBusy(false);
     if (r.kind === "ok") {
-      if (r.demo) toast.push("Mode demo: berkas tidak diunggah dan tidak disimpan.");
-      else { toast.push("Bukti persetujuan diunggah."); onChanged(); }
+      toast.push("Bukti persetujuan diunggah."); onChanged();
     } else setError(r.kind === "error" || r.kind === "invalid" || r.kind === "rejected" ? r.message : "Akun Anda tidak dapat mengunggah bukti ini.");
   }
 

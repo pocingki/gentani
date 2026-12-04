@@ -18,7 +18,7 @@ export function LandBasicsFields({ values, errors, set }: P) {
   };
   return (
     <div className="grid gap-5 sm:grid-cols-2">
-      <Field id="name" label="Nama atau label lahan" required error={errors.name} hint="Contoh: Lahan belakang rumah, Sawah dekat sungai." className="sm:col-span-2">
+      <Field id="name" label="Nama atau label lahan" required error={errors.name} hint="Misalnya: Lahan belakang rumah, Sawah dekat sungai." className="sm:col-span-2">
         {(p) => <input {...p} className={inputClass} type="text" maxLength={80} value={values.name} onChange={(e) => set("name", e.target.value)} />}
       </Field>
       <fieldset className="sm:col-span-2" aria-describedby={errors.usages ? "usages-error" : undefined}>

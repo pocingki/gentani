@@ -12,7 +12,7 @@ import {
 } from "@/features/ipit/validation";
 import type { DocumentFiles, FieldErrors, RegistrationValues } from "@/features/ipit/types";
 import { submitRegistration } from "@/services/ipit/registration.service";
-import { DemoBanner } from "@/components/portal/DemoBanner";
+import { ServiceConfigNotice } from "@/components/portal/ServiceConfigNotice";
 import { FieldError } from "@/components/ui/form";
 import { STEP_LABELS, Stepper } from "./Stepper";
 import { StepDocuments, StepEducation, StepIdentity, StepResidence } from "./steps";
@@ -34,7 +34,7 @@ export function RegisterWizard({ revision = false }: { revision?: boolean }) {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ registrationNumber: string; persisted: boolean } | null>(null);
+  const [done, setDone] = useState<{ registrationNumber: string } | null>(null);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -121,7 +121,7 @@ export function RegisterWizard({ revision = false }: { revision?: boolean }) {
     const res = await submitRegistration(values, files);
     setSubmitting(false);
     if (res.ok) {
-      setDone({ registrationNumber: res.registrationNumber, persisted: res.persisted });
+      setDone({ registrationNumber: res.registrationNumber });
     } else {
       setSubmitError(res.message);
       if (res.fieldErrors) setErrors(res.fieldErrors);
@@ -129,20 +129,18 @@ export function RegisterWizard({ revision = false }: { revision?: boolean }) {
   }
 
   if (done) {
-    return <Confirmation registrationNumber={done.registrationNumber} persisted={done.persisted} />;
+    return <Confirmation registrationNumber={done.registrationNumber} />;
   }
 
   const isLast = step === STEP_COUNT - 1;
 
   return (
     <div className="space-y-8">
-      <DemoBanner>
-        Backend IPIT belum terhubung. Data yang Anda isi tidak dikirim ke server dan tidak tersimpan.
-      </DemoBanner>
+      <ServiceConfigNotice />
       {revision && (
         <p role="note" className="rounded-xl border border-mist bg-white px-4 py-3 text-sm text-muted">
-          Mode perbaikan data memerlukan backend untuk memuat data pendaftaran Anda. Sementara ini, formulir
-          dimulai dari awal.
+          Data pendaftaran sebelumnya tidak dimuat otomatis ke formulir. Isi ulang formulir lengkap
+          sesuai catatan perbaikan dari admin, lalu kirim kembali.
         </p>
       )}
 

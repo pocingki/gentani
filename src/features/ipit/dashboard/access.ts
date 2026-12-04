@@ -1,5 +1,5 @@
 import { STATUS_ROUTE } from "@/features/ipit/status";
-import { links } from "@/lib/site";
+import { contactHref, links } from "@/lib/site";
 import type { SessionResult, SessionUser } from "./types";
 
 /**
@@ -61,7 +61,7 @@ export function resolveAccess(session: SessionResult): AccessDecision {
           reason: "suspended",
           title: "Akun Anda sedang ditangguhkan",
           message: "Anda belum dapat membuka dashboard. Hubungi admin GENTANI untuk tindak lanjut.",
-          action: { label: "Hubungi Admin GENTANI", href: links.kontak },
+          ...(contactHref ? { action: { label: "Hubungi Admin GENTANI", href: contactHref } } : {}),
         };
       if (status === "ditolak")
         return {

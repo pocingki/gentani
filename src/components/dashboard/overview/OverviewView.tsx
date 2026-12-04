@@ -10,7 +10,7 @@ import { useSession } from "../shell/SessionContext";
 import { WelcomeSection } from "./WelcomeSection";
 import { SummaryCards } from "./SummaryCards";
 import { FarmerOverview } from "./FarmerOverview";
-import { ActivityOverview } from "./ActivityOverview";
+import { ActivitySummary } from "../activity/ActivitySummary";
 import { LandOverview } from "./LandOverview";
 import { NotificationList } from "./NotificationList";
 import { QuickActions } from "./QuickActions";
@@ -43,7 +43,7 @@ export function OverviewView() {
           : result.message;
     return (
       <div className="space-y-6">
-        <WelcomeSection name={user.name} demo={user.demo} now={now} />
+        <WelcomeSection name={user.name} now={now} />
         <section role="alert" aria-labelledby="ov-err" className="rounded-xl border border-[#e3b3ab] bg-[#fbeeeb] p-6">
           <h2 id="ov-err" className="flex items-center gap-2 font-display text-lg font-bold text-[#7d2217]">
             <TriangleAlert aria-hidden className="size-5" /> Data dashboard tidak dapat ditampilkan
@@ -67,15 +67,15 @@ export function OverviewView() {
     );
   }
 
-  const { data, demo } = result;
+  const { data } = result;
   return (
     <div className="space-y-6">
-      <WelcomeSection name={user.name} demo={user.demo} now={now} />
-      <SummaryCards s={data.summary} demo={demo} />
+      <WelcomeSection name={user.name} now={now} />
+      <SummaryCards s={data.summary} />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <FarmerOverview farmers={data.recentFarmers} />
-          <ActivityOverview items={data.recentActivities} />
+          <ActivitySummary />
           <LandOverview land={data.landMap} />
         </div>
         <div className="space-y-6">

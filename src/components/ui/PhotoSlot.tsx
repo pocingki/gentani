@@ -1,27 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import { Camera } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { ImageSlot } from "@/content/images";
 
 /**
  * Menampilkan foto bila `slot.src` tersedia dan berhasil dimuat.
- * Jika tidak, tampil placeholder bermerek (dengan keterangan foto yang dibutuhkan)
- * sehingga layout tetap utuh dan mudah diganti.
+ * Jika tidak, tampil latar pola bermerek yang murni dekoratif (tanpa teks, aria-hidden) sehingga layout tetap utuh.
+ * Tidak ada foto stok atau foto kegiatan yang dikarang.
  */
 export function PhotoSlot({
   slot,
   className,
   priority = false,
   tone = "dark",
-  captionTop = false,
 }: {
   slot: ImageSlot;
   className?: string;
   priority?: boolean;
   tone?: "dark" | "light";
-  /** Pindahkan keterangan placeholder ke atas (mis. bila bagian bawah tertutup elemen lain) */
+  /** Tidak dipakai lagi (dipertahankan agar pemanggil lama tetap valid). */
   captionTop?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
@@ -50,23 +48,8 @@ export function PhotoSlot({
           className="absolute inset-0 size-full object-cover"
         />
       ) : (
-        <div role="img" aria-label={slot.alt} className="absolute inset-0">
-          <div
-            className={cn(
-              "absolute inset-0",
-              tone === "dark" ? "pattern-rows" : "pattern-rows-dark",
-            )}
-          />
-          <div
-            className={cn(
-              "absolute left-3 right-3 flex items-center gap-2 text-xs font-medium sm:left-4",
-              captionTop ? "top-3 sm:top-4" : "bottom-3 sm:bottom-4",
-              tone === "dark" ? "text-white/80" : "text-forest/80",
-            )}
-          >
-            <Camera aria-hidden className="size-3.5 shrink-0" />
-            <span className="truncate">Foto: {slot.need}</span>
-          </div>
+        <div aria-hidden className="absolute inset-0">
+          <div className={cn("absolute inset-0", tone === "dark" ? "pattern-rows" : "pattern-rows-dark")} />
         </div>
       )}
     </div>

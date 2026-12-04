@@ -3,14 +3,13 @@
  *
  * Semua nilai sengaja `null` agar tidak ada URL aset yang dikarang.
  * Untuk mengganti: taruh file di /public/images lalu isi path-nya,
- * contoh: hero: "/images/hero.jpg".
- * Selama `null` (atau gambar gagal dimuat), tampil placeholder bermerek
- * yang menjelaskan foto apa yang dibutuhkan.
+ * mis. hero: "/images/hero.jpg" — hanya foto resmi GENTANI yang sah dipublikasikan.
+ * Selama `null` (atau gambar gagal dimuat), tampil latar pola dekoratif tanpa teks.
  */
 export type ImageSlot = {
   src: string | null;
   alt: string;
-  /** Deskripsi foto yang dibutuhkan — tampil di placeholder */
+  /** Deskripsi foto yang dibutuhkan (untuk pengelola konten; tidak tampil di situs) */
   need: string;
 };
 
@@ -69,10 +68,5 @@ export const images = {
     src: null,
     alt: "Pemuda pendamping mencatat data bersama petani",
     need: "Pemuda mencatat data bersama petani",
-  },
-  news: {
-    src: null,
-    alt: "Foto kegiatan (contoh)",
-    need: "Dokumentasi kegiatan GENTANI",
   },
 } satisfies Record<string, ImageSlot>;

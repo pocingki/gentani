@@ -1,7 +1,7 @@
 /**
- * Konfigurasi situs & tautan.
- * Semua tautan placeholder dipusatkan di sini supaya mudah diganti
- * ketika fase IPIT / AGRI Market dikerjakan.
+ * Konfigurasi situs & tautan. Hanya tautan ke halaman yang benar-benar ada.
+ * Kontak resmi diisi lewat environment (NEXT_PUBLIC_CONTACT_EMAIL); bila kosong, tautan kontak tidak ditampilkan
+ * (tidak ada alamat yang dikarang).
  */
 export const site = {
   name: "GENTANI",
@@ -9,31 +9,27 @@ export const site = {
   title: "GENTANI — Generasi Tani Indonesia",
   description:
     "GENTANI (Generasi Tani Indonesia) adalah gerakan pemberdayaan generasi muda untuk mengambil peran dalam pembangunan sektor pertanian, peternakan, perikanan, dan pengolahan hasil Indonesia.",
-  // Ganti dengan domain resmi saat sudah tersedia.
+  // Domain resmi diisi lewat NEXT_PUBLIC_SITE_URL pada deployment.
   url: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
 };
 
+const CONTACT_EMAIL = (process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "").trim();
+/** mailto: kontak resmi GENTANI, atau null bila belum dikonfigurasi. */
+export const contactHref: string | null = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(CONTACT_EMAIL) ? `mailto:${CONTACT_EMAIL}` : null;
+export const contactEmail: string | null = contactHref ? CONTACT_EMAIL : null;
+
 export const links = {
-  // Tautan dalam halaman (aktif sekarang)
+  // Tautan dalam halaman
   beranda: "#beranda",
   tentang: "#tentang",
   program: "#program",
-  kegiatan: "#kegiatan",
   bergabung: "#bergabung",
   ipitSection: "#ipit",
-  agriSection: "#agri-market",
 
-  // IPIT Access Portal (Phase 02)
+  // Portal IPIT
   ipit: "/ipit",
   ipitLogin: "/ipit/login",
   ipitDaftar: "/ipit/register",
   ipitStatus: "/ipit/application-status",
-  ipitDashboard: "/ipit/dashboard", // PLACEHOLDER — dibangun pada tahap dashboard
-
-  // PLACEHOLDER — halaman belum dibangun
-  agriMarket: "/agri-market",
-  agriMitra: "/agri-market",
-  kontak: "/kontak",
-  privasi: "/kebijakan-privasi",
-  syarat: "/syarat-dan-ketentuan",
+  ipitDashboard: "/ipit/dashboard",
 };

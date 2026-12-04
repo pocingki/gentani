@@ -1,0 +1,41 @@
+import type { AuditItem, LedgerPage, OpsDashboard, Paged, QueueItem, ReviewDetail, ReviewResult } from "@/features/ipit/review/types";
+import { ApiError, apiFetch, IPIT_API_URL } from "../api-client";
+
+/**
+ * Layanan tinjauan, ledger reward, audit, dan dasbor operasi. SEMUA data berasal dari backend IPIT.
+ * Tanpa NEXT_PUBLIC_IPIT_API_URL layanan ini mengembalikan { kind: "unconfigured" } — tidak ada data pengganti.
+ * Otorisasi ada di server; UI hanya menyembunyikan aksi.
+ */
+function fail<T>(e: unknown): ReviewResult<T> {
+  if (e instanceof ApiError) {
+    if (e.status === 401) return { kind: "unauthenticated" };
+    if (e.status === 403) return { kind: "forbidden", message: e.message };
+    if (e.status === 409 || e.status === 400 || e.status === 422 || e.status === 404) return { kind: "rejected", code: e.code ?? "REJECTED", message: e.message };
+    return { kind: "error", message: "Terjadi kesalahan pada server. Coba lagi nanti." };
+  }
+  return { kind: "error", message: "Tidak dapat terhubung ke server. Periksa koneksi Anda lalu coba lagi." };
+}
+const qs = (o: Record<string, string | number | undefined>) => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== "") p.set(k, String(v)); const s = p.toString(); return s ? `?${s}` : ""; };
+
+export function createReviewService(apiUrl: string) {
+  const configured = apiUrl !== "";
+  async function call<T>(path: string, init: Parameters<typeof apiFetch>[2] = {}): Promise<ReviewResult<T>> {
+    if (!configured) return { kind: "unconfigured" };
+    try { return { kind: "ok", data: await apiFetch<T>(apiUrl, path, init) }; } catch (e) { return fail<T>(e); }
+  }
+  const post = <T,>(path: string, json: unknown) => call<T>(path, { method: "POST", json });
+  return {
+    configured,
+    queue: (p: { status?: string; risk?: string; page?: number }) => call<Paged<QueueItem>>(`/ipit/review/queue${qs(p)}`),
+    detail: (id: string) => call<ReviewDetail>(`/ipit/review/reports/${encodeURIComponent(id)}`),
+    decideReport: (id: string, action: "approve" | "request-correction" | "reject" | "escalate", reason: string, expectedVersion: number) => post<unknown>(`/ipit/review/reports/${encodeURIComponent(id)}/decision`, { action, reason, expectedVersion }),
+    retryAiJob: (jobId: string) => post<unknown>(`/ipit/review/ai-jobs/${encodeURIComponent(jobId)}/retry`, {}),
+    ledger: (p: { status?: string; period?: string; page?: number }) => call<LedgerPage>(`/ipit/rewards/ledger${qs(p)}`),
+    decideReward: (id: string, action: "approve" | "reject" | "hold", reason: string) => post<unknown>(`/ipit/rewards/${encodeURIComponent(id)}/decision`, { action, reason }),
+    reverseReward: (id: string, reason: string) => post<unknown>(`/ipit/rewards/${encodeURIComponent(id)}/reverse`, { reason }),
+    dashboard: () => call<OpsDashboard>("/ipit/dashboard/operations"),
+    audit: (p: { entityType?: string; entityId?: string; action?: string; page?: number }) => call<Paged<AuditItem>>(`/ipit/audit${qs(p)}`),
+    verifyAudit: () => call<{ intact: boolean; firstBrokenSeq: number | null; checkedAt: string }>("/ipit/audit/verify"),
+  };
+}
+export const reviewService = createReviewService(IPIT_API_URL);

@@ -1,7 +1,7 @@
 import { BadgeCheck } from "lucide-react";
 import { formatLongDate, greetingFor } from "@/features/ipit/dashboard/format";
 
-export function WelcomeSection({ name, demo, now }: { name: string; demo: boolean; now: Date }) {
+export function WelcomeSection({ name, now }: { name: string; now: Date }) {
   return (
     <section aria-labelledby="welcome-title" className="rounded-xl bg-forest px-6 py-7 text-white sm:px-8">
       <p className="text-sm text-white/80">{formatLongDate(now)}</p>
@@ -13,7 +13,7 @@ export function WelcomeSection({ name, demo, now }: { name: string; demo: boolea
       </p>
       <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-white/12 px-3 py-1.5 text-sm font-semibold">
         <BadgeCheck aria-hidden className="size-4 text-sprout" />
-        Akun aktif{demo ? " (identitas demo)" : ""}
+        Akun aktif
       </p>
     </section>
   );

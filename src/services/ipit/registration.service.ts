@@ -1,7 +1,6 @@
 import type { DocumentFiles, RegistrationValues, SubmitResult } from "@/features/ipit/types";
 import { documentRequirements } from "@/config/ipit";
-import { apiFetch, ApiError, IPIT_API_URL, delay, isMockMode } from "./api-client";
-import { saveDemoSummary } from "./mock/samples";
+import { apiFetch, ApiError, IPIT_API_URL } from "./api-client";
 
 /**
  * Mengirim pendaftaran pemuda.
@@ -20,15 +19,6 @@ export async function submitRegistration(
   values: RegistrationValues,
   files: DocumentFiles,
 ): Promise<SubmitResult> {
-  if (isMockMode) {
-    await delay(900);
-    const registrationNumber = "DEMO-" + Math.random().toString(36).slice(2, 8).toUpperCase();
-    const submittedAt = new Date().toISOString();
-    // Hanya ringkasan non-sensitif; NIK, kontak, dan dokumen TIDAK disimpan.
-    saveDemoSummary({ registrationNumber, applicantName: values.fullName.trim(), submittedAt });
-    return { ok: true, registrationNumber, submittedAt, persisted: false };
-  }
-
   const body = new FormData();
   const { consentTruth, consentData, consentProgram, ...data } = values;
   void consentTruth;
@@ -46,7 +36,7 @@ export async function submitRegistration(
       "/ipit/registrations",
       { method: "POST", body },
     );
-    return { ok: true, ...res, persisted: true };
+    return { ok: true, ...res };
   } catch (err) {
     if (err instanceof ApiError) {
       return { ok: false, message: err.message, fieldErrors: err.fieldErrors };

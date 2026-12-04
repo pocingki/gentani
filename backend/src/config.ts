@@ -1,0 +1,146 @@
+/** Konfigurasi dari environment. Tidak ada kunci/rahasia di kode; produksi gagal-cepat bila rahasia wajib tidak ada. */
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { KeyRing, parseKeyList, readSecret } from "./keys";
+
+export type AiTask = "report" | "photo" | "consistency" | "reward";
+export type Config = {
+  env: "production" | "development" | "test";
+  port: number;
+  databasePath: string;
+  dataDir: string;
+  /** Kunci v1 lama untuk NIK (AES-GCM tanpa AAD). Data baru memakai keyring (v2). */
+  nikEncKey: Buffer;
+  hmacKey: Buffer;
+  /** Kunci data-at-rest (field sensitif, berkas bukti, backup). Rotasi: tambah kunci baru, jadikan aktif, jalankan keys:rotate. */
+  keyring: KeyRing;
+  /** true bila keyring berasal dari kunci sementara per proses (dev/test tanpa DATA_ENC_KEYS). */
+  ephemeralDataKey: boolean;
+  sessionTtlHours: number;
+  corsOrigins: string[];
+  cookieSecure: boolean;
+  /** true = percaya entri TERAKHIR X-Forwarded-For (hanya bila di belakang reverse proxy tepercaya yang menambahkannya). */
+  trustProxy: boolean;
+  signedUrlTtlSec: number;
+  /** apiPerMin = anonim per IP; perUserPerMin = per pengguna bersesi; ipCeilingPerMin = plafon per IP untuk SEMUA trafik (NAT bersama). */
+  /** Berkas penanda darurat: bila ADA, semua permintaan pengubah data ditolak 503 (baca & login tetap jalan). null = tidak dikonfigurasi. */
+  emergencyStopFile: string | null;
+  rateLimit: { loginPerMin: number; apiPerMin: number; perUserPerMin: number; ipCeilingPerMin: number };
+  /** Jumlah approver berbeda (yang ditunjuk) untuk menyetujui keputusan pemilik program. Default 2; produksi minimal 2. */
+  governance: { requiredApprovals: number; mfaRequired: boolean; mfaRecoveryHoldHours: number };
+  ai: {
+    provider: "openai" | "fake" | "none";
+    apiKey: string | null;
+    baseUrl: string;
+    models: Record<AiTask, string | null>;
+    timeoutMs: number;
+    maxRetries: number;
+    /** Tarif USD per 1 juta token (input/output) per task. Kosong = biaya tidak dihitung (NULL), tidak dikarang. */
+    pricing: Partial<Record<AiTask, { inPerM: number; outPerM: number }>>;
+    sendImages: boolean;
+  };
+  /** Retensi dalam hari. null = tidak ada penghapusan otomatis untuk kategori itu. */
+  retentionDays: { aiResults: number | null; attachments: number | null; sessions: number | null; idempotency: number | null };
+  consent: { required: boolean; noticeVersion: string | null };
+  anchor: { file: string | null; mirrorFile: string | null; intervalMin: number; maxAgeMin: number | null };
+  /** Atestasi OPERATOR bahwa volume DB/berkas/backup terenkripsi di tingkat disk. Tidak diverifikasi perangkat lunak. */
+  volumeEncryptionAttested: boolean;
+  reward: { requireApprovedPolicy: boolean };
+  /** Batas petani aktif per pendamping (aturan brief 03B, DRAFT). null = tidak dikonfigurasi → tidak ditegakkan, UI menyembunyikan kapasitas. */
+  companionMaxActiveFarmers: number | null;
+};
+
+const num = (v: string | undefined, d: number) => { const n = Number(v); return v !== undefined && v !== "" && Number.isFinite(n) ? n : d; };
+const days = (v: string | undefined, name: string): number | null => {
+  if (v === undefined || v.trim() === "") return null;
+  const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new Error(`${name} harus bilangan bulat >= 1 (hari) atau kosong`);
+  return n;
+};
+const key = (v: string | undefined, name: string, env: Config["env"]): Buffer => {
+  if (v) { const b = Buffer.from(v, "base64"); if (b.length < 32) throw new Error(`${name} harus base64 dari minimal 32 byte`); return b.subarray(0, 32); }
+  if (env === "production") throw new Error(`${name} wajib diisi di produksi`);
+  // Hanya dev/test: kunci acak per proses (data terenkripsi tidak terbaca setelah restart). Tidak dipakai di produksi.
+  return randomBytes(32);
+};
+
+export function loadConfig(e: Record<string, string | undefined> = process.env, readFile: (p: string) => string = (p) => readFileSync(p, "utf8")): Config {
+  const env = (e.NODE_ENV === "production" ? "production" : e.NODE_ENV === "test" ? "test" : "development") as Config["env"];
+  const prod = env === "production";
+  const provider = (e.AI_PROVIDER ?? "none") as Config["ai"]["provider"];
+  if (!["openai", "fake", "none"].includes(provider)) throw new Error("AI_PROVIDER harus openai | none");
+  if (provider === "fake" && prod) throw new Error("AI_PROVIDER=fake dilarang di produksi");
+  const apiKey = readSecret(e, "OPENAI_API_KEY", readFile) ?? null;
+  const pricing: Config["ai"]["pricing"] = {};
+  for (const t of ["report", "photo", "consistency", "reward"] as AiTask[]) {
+    const i = e[`AI_PRICE_${t.toUpperCase()}_IN_PER_M`], o = e[`AI_PRICE_${t.toUpperCase()}_OUT_PER_M`];
+    if (i !== undefined && o !== undefined && i !== "" && o !== "") pricing[t] = { inPerM: Number(i), outPerM: Number(o) };
+  }
+  const m = (t: string) => e[`AI_MODEL_${t}`]?.trim() || null;
+
+  const nikEncKey = key(readSecret(e, "NIK_ENC_KEY", readFile), "NIK_ENC_KEY", env);
+  const hmacKey = key(readSecret(e, "HMAC_KEY", readFile), "HMAC_KEY", env);
+  const keyList = readSecret(e, "DATA_ENC_KEYS", readFile);
+  let keyring: KeyRing; let ephemeralDataKey = false;
+  if (keyList) {
+    const map = parseKeyList(keyList);
+    const active = e.DATA_ENC_ACTIVE_KID?.trim() || (map.size === 1 ? [...map.keys()][0]! : "");
+    if (!active) throw new Error("DATA_ENC_ACTIVE_KID wajib bila DATA_ENC_KEYS berisi lebih dari satu kunci");
+    keyring = new KeyRing(map, active, nikEncKey);
+  } else {
+    if (prod) throw new Error("DATA_ENC_KEYS wajib diisi di produksi (enkripsi data-at-rest)");
+    keyring = new KeyRing(new Map([["ephemeral", randomBytes(32)]]), "ephemeral", nikEncKey); ephemeralDataKey = true;
+  }
+  if (keyring.activeKid === "ephemeral" && keyList) throw new Error('ID kunci "ephemeral" dicadangkan untuk dev');
+
+  const requiredApprovals = e.GOVERNANCE_REQUIRED_APPROVALS?.trim() ? Math.trunc(Number(e.GOVERNANCE_REQUIRED_APPROVALS)) : 2;
+  if (!Number.isInteger(requiredApprovals) || requiredApprovals < 1 || requiredApprovals > 5) throw new Error("GOVERNANCE_REQUIRED_APPROVALS harus bilangan bulat 1..5");
+  if (prod && requiredApprovals < 2) throw new Error("GOVERNANCE_REQUIRED_APPROVALS minimal 2 di produksi (persetujuan dua orang untuk keputusan pemilik program).");
+  // MFA (TOTP) wajib untuk tindakan approver governance. Default AMAN (wajib); hanya dapat dimatikan di luar produksi.
+  const mfaRequired = e.GOVERNANCE_MFA_REQUIRED?.trim() ? e.GOVERNANCE_MFA_REQUIRED.trim() !== "false" : true;
+  if (prod && !mfaRequired) throw new Error("GOVERNANCE_MFA_REQUIRED=false tidak diizinkan di produksi (persetujuan keputusan pemilik program wajib MFA).");
+  const mfaRecoveryHoldHours = e.MFA_RECOVERY_HOLD_HOURS?.trim() ? Number(e.MFA_RECOVERY_HOLD_HOURS) : 24;
+  if (!Number.isFinite(mfaRecoveryHoldHours) || mfaRecoveryHoldHours < 0 || mfaRecoveryHoldHours > 720) throw new Error("MFA_RECOVERY_HOLD_HOURS harus 0..720");
+  if (prod && mfaRecoveryHoldHours < 1) throw new Error("MFA_RECOVERY_HOLD_HOURS minimal 1 di produksi (masa tahan setelah pemulihan MFA).");
+  const volumeEncryptionAttested = e.VOLUME_ENCRYPTION_ATTESTED === "true";
+  if (prod && e.REQUIRE_CONSENT === "false") throw new Error("REQUIRE_CONSENT=false tidak diizinkan di produksi (persetujuan selalu wajib).");
+  if (prod && !volumeEncryptionAttested) throw new Error("Produksi memerlukan VOLUME_ENCRYPTION_ATTESTED=true: operator menyatakan volume DB/berkas/backup terenkripsi di tingkat disk (lihat docs/DATA-PROTECTION-IMPLEMENTATION.md).");
+
+  const anchorFile = e.AUDIT_ANCHOR_FILE?.trim() || null; const mirror = e.AUDIT_ANCHOR_MIRROR_FILE?.trim() || null;
+  const intervalMin = num(e.AUDIT_ANCHOR_INTERVAL_MIN, 0);
+  if (intervalMin > 0 && !anchorFile) throw new Error("AUDIT_ANCHOR_INTERVAL_MIN > 0 memerlukan AUDIT_ANCHOR_FILE");
+  const maxAge = e.AUDIT_ANCHOR_MAX_AGE_MIN?.trim() ? num(e.AUDIT_ANCHOR_MAX_AGE_MIN, 0) : intervalMin > 0 ? intervalMin * 3 : null;
+
+  return {
+    env,
+    port: num(e.PORT, 4000),
+    databasePath: e.DATABASE_PATH ?? "./data/ipit.sqlite",
+    dataDir: e.DATA_DIR ?? "./data/files",
+    nikEncKey, hmacKey, keyring, ephemeralDataKey,
+    sessionTtlHours: num(e.SESSION_TTL_HOURS, 12),
+    corsOrigins: (e.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+    cookieSecure: prod,
+    trustProxy: e.TRUST_PROXY === "true",
+    signedUrlTtlSec: num(e.SIGNED_URL_TTL_SEC, 300),
+    emergencyStopFile: e.EMERGENCY_STOP_FILE?.trim() || null,
+    governance: { requiredApprovals, mfaRequired, mfaRecoveryHoldHours },
+    rateLimit: ((api: number) => ({ loginPerMin: num(e.RATE_LOGIN_PER_MIN, 10), apiPerMin: api, perUserPerMin: num(e.RATE_API_PER_USER_PER_MIN, 300),
+      ipCeilingPerMin: Math.max(api, num(e.RATE_API_PER_IP_CEILING_PER_MIN, 3000)) }))(num(e.RATE_API_PER_MIN, 300)),
+    ai: {
+      provider, apiKey, baseUrl: (e.OPENAI_BASE_URL ?? "https://api.openai.com/v1").replace(/\/$/, ""),
+      models: { report: m("REPORT"), photo: m("PHOTO"), consistency: m("CONSISTENCY"), reward: m("REWARD") },
+      timeoutMs: num(e.AI_TIMEOUT_MS, 60000), maxRetries: num(e.AI_MAX_RETRIES, 2), pricing,
+      sendImages: (e.AI_SEND_IMAGES ?? "true") !== "false",
+    },
+    retentionDays: {
+      aiResults: days(e.RETENTION_AI_RESULTS_DAYS, "RETENTION_AI_RESULTS_DAYS"), attachments: days(e.RETENTION_ATTACHMENTS_DAYS, "RETENTION_ATTACHMENTS_DAYS"),
+      sessions: days(e.RETENTION_SESSIONS_DAYS, "RETENTION_SESSIONS_DAYS"), idempotency: days(e.RETENTION_IDEMPOTENCY_DAYS, "RETENTION_IDEMPOTENCY_DAYS"),
+    },
+    // Default AMAN: persetujuan wajib. Hanya dapat dimatikan di luar produksi (mis. tes lama yang tidak menguji persetujuan).
+    consent: { required: prod ? true : e.REQUIRE_CONSENT !== "false", noticeVersion: e.CONSENT_NOTICE_VERSION?.trim() || null },
+    anchor: { file: anchorFile, mirrorFile: mirror, intervalMin, maxAgeMin: maxAge },
+    volumeEncryptionAttested,
+    // Produksi: reward hanya dari aturan di bawah kebijakan yang persetujuan pemilik programnya tercatat. Tidak dapat dimatikan di produksi.
+    reward: { requireApprovedPolicy: prod ? true : e.REWARD_REQUIRE_APPROVED_POLICY === "true" },
+    companionMaxActiveFarmers: e.COMPANION_MAX_ACTIVE_FARMERS?.trim() ? Math.max(1, Math.trunc(Number(e.COMPANION_MAX_ACTIVE_FARMERS)) || 1) : null,
+  };
+}

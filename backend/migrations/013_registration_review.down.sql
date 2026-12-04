@@ -1,0 +1,15 @@
+ALTER TABLE users DROP COLUMN must_change_password;
+ALTER TABLE youth_registration_documents DROP COLUMN replaced_at;
+DROP TRIGGER trg_youth_reg_decisions_no_delete;
+DROP TRIGGER trg_youth_reg_decisions_no_update;
+DROP TABLE youth_registration_decisions;
+DROP TRIGGER trg_youth_reg_approved_final;
+DROP TRIGGER trg_youth_reg_status_valid;
+DROP INDEX idx_youth_reg_province;
+DROP INDEX idx_youth_reg_status;
+ALTER TABLE youth_registrations DROP COLUMN updated_at;
+ALTER TABLE youth_registrations DROP COLUMN account_user_id;
+ALTER TABLE youth_registrations DROP COLUMN decided_at;
+ALTER TABLE youth_registrations DROP COLUMN decided_by;
+ALTER TABLE youth_registrations DROP COLUMN revision_count;
+ALTER TABLE youth_registrations DROP COLUMN revision_fields_json;

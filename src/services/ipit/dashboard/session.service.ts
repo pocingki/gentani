@@ -16,7 +16,7 @@ export function createSessionService(apiUrl: string) {
 
     async getSession(): Promise<SessionResult> {
       try {
-        const res = await apiFetch<{ name?: unknown; email?: unknown; province?: unknown; accountStatus?: unknown; role?: unknown; ipitRole?: unknown; governanceApprover?: unknown }>(
+        const res = await apiFetch<{ name?: unknown; email?: unknown; province?: unknown; accountStatus?: unknown; role?: unknown; ipitRole?: unknown; governanceApprover?: unknown; mustChangePassword?: unknown }>(
           apiUrl,
           "/ipit/auth/session",
         );
@@ -33,6 +33,7 @@ export function createSessionService(apiUrl: string) {
             role: res.role === "admin" ? "admin" : "pemuda-pendamping",
             ipitRole: (["super_admin", "provincial_admin", "youth_companion", "reviewer"] as const).find((r) => r === res.ipitRole),
             governanceApprover: res.governanceApprover === true,
+            mustChangePassword: res.mustChangePassword === true,
           },
         };
       } catch (err) {

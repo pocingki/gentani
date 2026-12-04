@@ -24,6 +24,8 @@ export type SessionUser = {
   ipitRole?: "super_admin" | "provincial_admin" | "youth_companion" | "reviewer";
   /** true bila backend menyatakan akun ini approver governance aktif (hanya untuk menampilkan menu; setiap aksi diotorisasi ulang di server). */
   governanceApprover?: boolean;
+  /** true bila akun memakai kata sandi sementara (akun dari pendaftaran yang disetujui): server hanya melayani ganti sandi sampai diganti. */
+  mustChangePassword?: boolean;
 };
 
 export type SessionResult =

@@ -6,9 +6,9 @@ import { audit } from "./audit";
 import { HttpError, forbidden } from "./http";
 
 export type Role = "super_admin" | "provincial_admin" | "youth_companion" | "reviewer";
-export type User = { id: string; email: string; name: string; role: Role; province: string | null; reviewLimitIdr: number | null };
-type Row = { id: string; email: string; name: string; password_hash: string; role: Role; province: string | null; review_limit_idr: number | null; active: number; failed_logins: number; locked_until: string | null };
-const toUser = (r: Row): User => ({ id: r.id, email: r.email, name: r.name, role: r.role, province: r.province, reviewLimitIdr: r.review_limit_idr });
+export type User = { id: string; email: string; name: string; role: Role; province: string | null; reviewLimitIdr: number | null; /** Kata sandi sementara: wajib diganti sebelum memakai IPIT (ditegakkan router). */ mustChangePassword?: boolean };
+type Row = { id: string; email: string; name: string; password_hash: string; role: Role; province: string | null; review_limit_idr: number | null; active: number; failed_logins: number; locked_until: string | null; must_change_password?: number };
+const toUser = (r: Row): User => ({ id: r.id, email: r.email, name: r.name, role: r.role, province: r.province, reviewLimitIdr: r.review_limit_idr, ...(r.must_change_password ? { mustChangePassword: true } : {}) });
 
 /**
  * Matriks izin (ditegakkan di SERVER). Frontend hanya menyembunyikan tombol.
@@ -28,6 +28,7 @@ export const PERMISSIONS = {
   "rules:manage": ["super_admin"],
   "rules:read": ["super_admin", "provincial_admin", "reviewer"],
   "users:manage": ["super_admin"],
+  "registration:review": ["super_admin", "provincial_admin"],
   "audit:read:all": ["super_admin"],
   "dashboard:read": ["super_admin", "provincial_admin", "youth_companion", "reviewer"],
   "reward:read:own": ["youth_companion"],
@@ -100,7 +101,7 @@ export async function changePassword(db: Db, user: User | null, token: string | 
     throw new HttpError(422, "VALIDATION", "Kata sandi saat ini tidak sesuai.", { currentPassword: "Kata sandi saat ini tidak sesuai." });
   }
   const keep = token ? sha256(token) : "";
-  q.run(db, "UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?", await hashPassword(next), r.id);
+  q.run(db, "UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL, must_change_password = 0 WHERE id = ?", await hashPassword(next), r.id);
   const revoked = q.run(db, "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND token_hash <> ?", now.toISOString(), r.id, keep);
   audit(db, { id: r.id, role: r.role }, "auth.password_change", "user", r.id, { otherSessionsRevoked: Number(revoked.changes) }, now);
   return { changed: true };

@@ -43,6 +43,7 @@ export const lifecycle = { draining: false };
 const REQ_ID = /^[A-Za-z0-9._-]{8,64}$/;
 const accessLogOn = () => (process.env.LOG_ACCESS ?? (process.env.NODE_ENV === "production" ? "true" : "false")) === "true";
 const COOKIE = "ipit_session";
+const PASSWORD_CHANGE_ALLOWED = new Set(["GET /ipit/auth/session", "POST /ipit/auth/password", "GET /ipit/notifications/unread-count", "GET /ipit/notifications", "GET /ipit/applications/me"]);
 const obj = (b: unknown): Record<string, unknown> => (b && typeof b === "object" && !Array.isArray(b) ? (b as Record<string, unknown>) : {});
 const clientIp = (req: IncomingMessage, trustProxy: boolean) => {
   if (trustProxy) { const x = req.headers["x-forwarded-for"]; const last = (Array.isArray(x) ? x.join(",") : x ?? "").split(",").map((v) => v.trim()).filter(Boolean).pop(); if (last) return last; }
@@ -70,7 +71,7 @@ export function buildRouter(d: Deps) {
   const sessionView = (u: User) => ({
     id: u.id, name: u.name, email: u.email, accountStatus: "aktif",
     role: u.role === "youth_companion" ? "pemuda-pendamping" : "admin", // kompatibel dengan frontend lama
-    ipitRole: u.role, province: u.province, reviewLimitIdr: u.reviewLimitIdr,
+    ipitRole: u.role, province: u.province, reviewLimitIdr: u.reviewLimitIdr, mustChangePassword: !!u.mustChangePassword,
     // Hanya untuk menampilkan menu governance; setiap aksi diotorisasi ulang di server.
     governanceApprover: !!q.one(d.db, "SELECT 1 FROM governance_approvers WHERE user_id = ? AND revoked_at IS NULL", u.id),
   });
@@ -333,7 +334,29 @@ export function buildRouter(d: Deps) {
     const files = parts.filter((p) => p.filename !== undefined && p.data.length).map((p) => ({ field: p.name, data: p.data, name: p.filename ?? p.name }));
     return { status: 201, json: await REG.submitRegistration(d, fields, files) };
   }, { public: true });
-  r.get("/ipit/registrations", (c) => ({ json: REG.listRegistrations(d, c.user, { page: num(c.query.get("page")), pageSize: num(c.query.get("pageSize")) }) }));
+  r.get("/ipit/registrations", (c) => ({ json: REG.listRegistrations(d, c.user, { page: num(c.query.get("page")), pageSize: num(c.query.get("pageSize")), status: c.query.get("status") ?? undefined, q: c.query.get("q") ?? undefined }) }));
+  // Publik: cek status & perbaikan oleh pendaftar (nomor pendaftaran + tanggal lahir). Dibatasi per IP DAN per nomor (cegah tebak tanggal lahir).
+  const applicantLimit = (c: Ctx, kind: string, perIp: number, number: unknown) => {
+    const n = typeof number === "string" ? number.trim().toUpperCase().slice(0, 40) : "";
+    if (!limiter.allow(`${kind}:ip:${c.ip}`, perIp, 10 * 60_000) || (n && !limiter.allow(`${kind}:num:${n}`, 10, 60 * 60_000)))
+      throw new HttpError(429, "RATE_LIMITED", "Terlalu banyak percobaan. Coba lagi nanti.");
+  };
+  r.post("/ipit/registrations/status", (c) => { const b = obj(c.body); applicantLimit(c, "regstatus", 20, b.registrationNumber); return { json: REG.lookupRegistrationStatus(d, b) }; }, { public: true });
+  r.post("/ipit/registrations/resubmit", async (c) => {
+    if (!c.contentType.startsWith("multipart/form-data") || !c.raw) throw bad("Gunakan multipart/form-data.");
+    const parts = parseMultipart(c.raw, c.contentType); const fields: Record<string, string> = {};
+    for (const p of parts) if (p.filename === undefined) fields[p.name] = p.data.toString("utf8");
+    applicantLimit(c, "regresubmit", 5, fields.registrationNumber);
+    const files = parts.filter((p) => p.filename !== undefined && p.data.length).map((p) => ({ field: p.name, data: p.data, name: p.filename ?? p.name }));
+    return { json: await REG.resubmitRegistration(d, fields, files) };
+  }, { public: true });
+  r.get("/ipit/registrations/:id", (c) => ({ json: REG.getRegistration(d, c.user, c.params.id!) }));
+  r.get("/ipit/registrations/:id/documents/:docId", async (c) => {
+    const f = await REG.getRegistrationDocument(d, c.user, c.params.id!, c.params.docId!);
+    const inline = f.mime === "application/pdf" || f.mime === "image/png" || f.mime === "image/jpeg";
+    return { raw: f.data, contentType: f.mime, headers: { "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${f.fileName}"`, "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src none; sandbox", "X-Content-SHA256": f.sha256 } };
+  });
+  r.post("/ipit/registrations/:id/decision", async (c) => ({ json: await REG.decideRegistration(d, c.user, c.params.id!, obj(c.body)) }));
   r.get("/ipit/applications/me", (c) => ({ json: REG.myApplication(d, c.user) }));
   r.get("/ipit/audit", (c) => ({ json: R.auditList(d, c.user, { entityType: c.query.get("entityType") ?? undefined, entityId: c.query.get("entityId") ?? undefined, actorId: c.query.get("actorId") ?? undefined, action: c.query.get("action") ?? undefined, page: num(c.query.get("page")), pageSize: num(c.query.get("pageSize")) }) }));
   r.get("/ipit/audit/verify", (c) => ({ json: R.auditVerify(d, c.user) }));
@@ -396,6 +419,9 @@ export function createHandler(d: Deps) {
       if (!["GET", "HEAD"].includes(req.method ?? "") && !bearer && parseCookies(req.headers.cookie)[COOKIE] && req.headers["x-ipit-csrf"] !== "1")
         throw new HttpError(403, "CSRF", "Permintaan ditolak (CSRF).");
       if (!m.route.public && !user) throw new HttpError(401, "UNAUTHENTICATED", "Sesi Anda telah berakhir. Silakan login kembali.");
+      // Kata sandi sementara (akun dari pendaftaran yang disetujui): hanya sesi, ganti sandi, keluar, dan notifikasi yang dilayani sampai sandi diganti.
+      if (user?.mustChangePassword && !m.route.public && !PASSWORD_CHANGE_ALLOWED.has(`${m.route.method} ${m.route.path}`))
+        throw new HttpError(403, "PASSWORD_CHANGE_REQUIRED", "Ganti kata sandi sementara Anda terlebih dahulu di menu Profil dan Pengaturan.");
       const contentType = req.headers["content-type"] ?? ""; let body: unknown = undefined; let raw: Buffer | null = null;
       if (!["GET", "HEAD", "DELETE"].includes(req.method ?? "")) {
         if (contentType.startsWith("multipart/form-data")) raw = await readBody(req, MAX_UPLOAD);

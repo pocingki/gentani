@@ -12,6 +12,10 @@ import { ServiceConfigNotice } from "@/components/portal/ServiceConfigNotice";
 import { STATUS_META, buildTimeline } from "@/features/ipit/status";
 import type { ApplicationRecord, ApplicationStatus } from "@/features/ipit/types";
 import { getMyApplication, type ApplicationLookup } from "@/services/ipit/application.service";
+import { registrationStatusService } from "@/services/ipit/registration-status.service";
+import { revisableLabel } from "@/features/ipit/registration-review";
+import { Field, inputClass } from "@/components/ui/form";
+import { RevisionForm } from "./RevisionForm";
 
 function formatDate(iso: string | null) {
   if (!iso) return "Belum dikirim";
@@ -84,6 +88,13 @@ function RecordView({ record }: { record: ApplicationRecord }) {
           </div>
         </dl>
 
+        {record.status === "perlu-perbaikan" && record.revisionFields && record.revisionFields.length > 0 && (
+          <div className="mt-6 rounded-2xl border border-[#f0c9a8] bg-[#fdf3ea] p-5">
+            <p className="text-sm font-bold text-[#7a3a0b]">Bagian yang perlu diperbaiki</p>
+            <p className="mt-1.5 text-[0.98rem]">{record.revisionFields.map(revisableLabel).join(", ")}</p>
+          </div>
+        )}
+
         {record.publicNote && (
           <div className="mt-6 rounded-2xl bg-paper p-5">
             <p className="text-sm font-bold text-forest">Catatan dari admin</p>
@@ -92,9 +103,6 @@ function RecordView({ record }: { record: ApplicationRecord }) {
         )}
 
         <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-          {record.status === "perlu-perbaikan" && (
-            <Button href={`${links.ipitDaftar}?perbaikan=1`}>Perbaiki Data</Button>
-          )}
           {record.status === "aktif" && <Button href={links.ipitLogin}>Login ke IPIT</Button>}
           {record.status === "menunggu-pengiriman" && <Button href={links.ipitDaftar}>Lanjutkan Pendaftaran</Button>}
           {record.status === "draft" && <Button href={links.ipitDaftar}>Lanjutkan Pendaftaran</Button>}
@@ -108,6 +116,60 @@ function RecordView({ record }: { record: ApplicationRecord }) {
         <h2 id="timeline-title" className="mb-3 font-display text-lg font-bold text-forest">Proses pendaftaran</h2>
         <Timeline status={record.status} />
       </section>
+    </div>
+  );
+}
+
+/**
+ * Cek status tanpa akun: nomor pendaftaran + tanggal lahir (POST /ipit/registrations/status). Bila diminta perbaikan,
+ * formulir perbaikan tampil di bawah ringkasan. Server membatasi percobaan per IP dan per nomor.
+ */
+function LookupByNumber() {
+  const [number, setNumber] = useState(""); const [birth, setBirth] = useState("");
+  const [creds, setCreds] = useState<{ number: string; birth: string } | null>(null);
+  const [record, setRecord] = useState<ApplicationRecord | null>(null);
+  const [error, setError] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [sent, setSent] = useState(false);
+
+  async function load(n: string, b: string) {
+    setBusy(true); setError(null);
+    const r = await registrationStatusService.lookup(n, b);
+    setBusy(false);
+    if (r.kind === "found") { setRecord(r.record); setCreds({ number: n, birth: b }); } else { setRecord(null); setCreds(null); setError(r.message); }
+  }
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setSent(false);
+    if (!number.trim() || !birth) { setError("Isi nomor pendaftaran dan tanggal lahir."); return; }
+    await load(number, birth);
+  }
+
+  return (
+    <div className="space-y-6">
+      {!record && (
+        <section aria-labelledby="cek-title" className="rounded-3xl border border-mist bg-white p-6 sm:p-8">
+          <h2 id="cek-title" className="text-2xl font-extrabold text-forest">Cek status pendaftaran</h2>
+          <p className="mt-2 max-w-xl text-muted">Masukkan nomor pendaftaran (REG-…) yang Anda terima setelah mendaftar dan tanggal lahir sesuai formulir.</p>
+          <form onSubmit={submit} noValidate className="mt-6 grid max-w-xl gap-4 sm:grid-cols-2">
+            <Field id="cek-number" label="Nomor pendaftaran" required>
+              {(p) => <input {...p} value={number} onChange={(e) => setNumber(e.target.value)} autoComplete="off" placeholder="REG-2026-…" className={inputClass} />}
+            </Field>
+            <Field id="cek-birth" label="Tanggal lahir" required>
+              {(p) => <input {...p} type="date" value={birth} onChange={(e) => setBirth(e.target.value)} className={inputClass} />}
+            </Field>
+            {error && <p role="alert" className="rounded-xl bg-[#f6dcd7] px-4 py-3 text-sm font-medium text-[#8a2a1c] sm:col-span-2">{error}</p>}
+            <div className="sm:col-span-2">
+              <button type="submit" disabled={busy} className="inline-flex items-center justify-center rounded-full bg-leaf px-6 py-3.5 text-[0.95rem] font-semibold text-white transition-colors hover:bg-forest disabled:opacity-60">{busy ? "Memeriksa…" : "Cek Status"}</button>
+            </div>
+          </form>
+          <p className="mt-6 text-sm text-muted">Sudah punya akun pendamping? <Link href={links.ipitLogin} className="font-semibold text-leaf underline">Login ke IPIT</Link>.</p>
+        </section>
+      )}
+      {sent && <p role="status" className="rounded-xl bg-moss px-4 py-3 text-sm font-semibold text-forest">Perbaikan terkirim. Pendaftaran Anda kembali menunggu verifikasi admin.</p>}
+      {record && <RecordView record={record} />}
+      {record && creds && record.status === "perlu-perbaikan" && (
+        <RevisionForm key={record.revisionCount ?? 0} registrationNumber={creds.number} birthDate={creds.birth} fields={record.revisionFields ?? []}
+          onDone={(b) => { setSent(true); void load(creds.number, b); }} />
+      )}
+      {record && <button type="button" onClick={() => { setRecord(null); setCreds(null); setSent(false); }} className="text-sm font-semibold text-leaf underline">Cek nomor pendaftaran lain</button>}
     </div>
   );
 }
@@ -136,13 +198,7 @@ export function ApplicationStatusView() {
         </p>
       )}
 
-      {lookup?.kind === "unauthenticated" && (
-        <div className="rounded-3xl border border-mist bg-white p-8">
-          <h2 className="text-2xl font-extrabold text-forest">Masuk untuk melihat status</h2>
-          <p className="mt-2 text-muted">Silakan login untuk melihat status pendaftaran Anda.</p>
-          <div className="mt-6"><Button href={links.ipitLogin}>Login Pemuda</Button></div>
-        </div>
-      )}
+      {lookup?.kind === "unauthenticated" && <LookupByNumber />}
 
       {lookup?.kind === "error" && (
         <p role="alert" className="rounded-xl bg-[#f6dcd7] px-4 py-3 text-sm font-medium text-[#8a2a1c]">{lookup.message}</p>

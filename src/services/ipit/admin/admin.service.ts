@@ -1,9 +1,17 @@
 import type { ReviewResult } from "@/features/ipit/review/types";
 import { ApiError, apiFetch, IPIT_API_URL, serverMessage } from "../api-client";
+import type { RegistrationDecision } from "@/features/ipit/registration-review";
 
 /** Administrasi akun & pendaftaran (Super Admin). Semua dari backend: /ipit/admin/users*, /ipit/registrations. Otorisasi di server. */
 export type AdminUser = { id: string; email: string; name: string; role: "super_admin" | "provincial_admin" | "youth_companion" | "reviewer"; province: string | null; reviewLimitIdr: number | null; active: boolean; createdAt: string };
-export type RegistrationItem = { id: string; registrationNumber: string; fullName: string; nikMasked: string; provinceName: string; regencyName: string; status: string; submittedAt: string; documents: string[] };
+export type RegistrationItem = { id: string; registrationNumber: string; fullName: string; nikMasked: string; provinceName: string; regencyName: string; status: string; submittedAt: string; updatedAt?: string | null; revisionCount?: number; documents: string[] };
+export type RegistrationDocument = { id: string; docType: string; mime: string; sizeBytes: number; fileName: string; uploadedAt: string };
+export type RegistrationHistory = { id: string; action: string; fromStatus: string; toStatus: string; note: string | null; fields: string[]; actorName: string; at: string };
+export type RegistrationDetail = { id: string; registrationNumber: string; fullName: string; nikMasked: string; provinceName: string; regencyName: string; status: "menunggu-verifikasi" | "perlu-perbaikan" | "disetujui" | "ditolak";
+  publicNote: string | null; revisionFields: string[]; revisionCount: number; submittedAt: string; updatedAt: string | null; decidedAt: string | null; accountUserId: string | null;
+  profile: Record<string, string>; documents: RegistrationDocument[]; allowedDecisions: RegistrationDecision[]; history: RegistrationHistory[] };
+export type DecisionInput = { decision: RegistrationDecision; note: string; fields?: string[]; expectedStatus?: string };
+export type DecisionResult = { id: string; status: string; account?: { userId: string; email: string; temporaryPassword: string } };
 export type RegistrationPage = { items: RegistrationItem[]; total: number; page: number; pageSize: number };
 export type UserCreateInput = { email: string; name: string; role: AdminUser["role"]; province: string | null; password: string; reviewLimitIdr: number | null };
 export type UserUpdateInput = Partial<Pick<AdminUser, "active" | "role" | "province" | "reviewLimitIdr">>;
@@ -42,7 +50,14 @@ export function createAdminService(apiUrl: string) {
     createUser: (input: UserCreateInput) => call<AdminUser>("/ipit/admin/users", { method: "POST", json: input }),
     updateUser: (userId: string, input: UserUpdateInput) => call<AdminUser>(`/ipit/admin/users/${id(userId)}`, { method: "PATCH", json: input }),
     resetPassword: (userId: string, password: string, reason: string) => call<{ reset: true }>(`/ipit/admin/users/${id(userId)}/password-reset`, { method: "POST", json: { password, reason } }),
-    registrations: (page: number) => call<RegistrationPage>(`/ipit/registrations?page=${page}&pageSize=20`),
+    registrations: (page: number, filter: { status?: string; q?: string } = {}) => {
+      const p = new URLSearchParams({ page: String(page), pageSize: "20" }); if (filter.status) p.set("status", filter.status); if (filter.q?.trim()) p.set("q", filter.q.trim());
+      return call<RegistrationPage>(`/ipit/registrations?${p}`);
+    },
+    registration: (regId: string) => call<RegistrationDetail>(`/ipit/registrations/${id(regId)}`),
+    decide: (regId: string, input: DecisionInput) => call<DecisionResult>(`/ipit/registrations/${id(regId)}/decision`, { method: "POST", json: input }),
+    /** URL dokumen (dibuka di tab baru; cookie sesi ikut karena satu situs). */
+    documentUrl: (regId: string, docId: string) => `${apiUrl}/ipit/registrations/${id(regId)}/documents/${id(docId)}`,
   };
 }
 export const adminService = createAdminService(IPIT_API_URL);

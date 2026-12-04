@@ -1630,13 +1630,75 @@ paths:
         "429": { $ref: "#/components/responses/Err" }
     get:
       tags: [Pendaftaran]
-      summary: "Daftar pendaftaran (Super Admin)"
-      description: "Tanpa NIK lengkap/kontak. Alur peninjauan pendaftaran belum ada (keputusan pemilik program)."
+      summary: "Daftar pendaftaran (Super Admin: semua; Admin Provinsi: provinsinya)"
+      description: "Tanpa NIK lengkap/kontak. Query: page, pageSize (≤50), status (menunggu-verifikasi|perlu-perbaikan|disetujui|ditolak), q (nama/nomor)."
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       responses:
         "200": { description: OK }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+  /ipit/registrations/status:
+    post:
+      tags: [Pendaftaran]
+      summary: "Cek status pendaftaran oleh pendaftar (publik)"
+      description: "{ registrationNumber, birthDate }. Nomor/tanggal lahir tidak cocok → 404 generik. Dibatasi per IP (20/10 menit) dan per nomor (10/jam). Respons: status, publicNote, revisionFields (bila perlu perbaikan); tanpa data pribadi selain nama."
+      security: []
+      responses:
+        "200": { description: OK }
+        "404": { $ref: "#/components/responses/Err" }
+        "429": { $ref: "#/components/responses/Err" }
+  /ipit/registrations/resubmit:
+    post:
+      tags: [Pendaftaran]
+      summary: "Kirim perbaikan pendaftaran (publik)"
+      description: "Multipart: registrationNumber, birthDate (saat ini), value.<isian> untuk isian yang diminta, file.<dokumen> untuk dokumen yang diminta. Hanya isian yang diminta admin yang diterima; data gabungan divalidasi ulang. 409 NOT_REVISABLE. Dibatasi per IP (5/10 menit) dan per nomor."
+      security: []
+      requestBody: { content: { multipart/form-data: { schema: { type: object } } } }
+      responses:
+        "200": { description: OK }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "413": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "429": { $ref: "#/components/responses/Err" }
+  /ipit/registrations/{id}:
+    get:
+      tags: [Pendaftaran]
+      summary: "Detail pendaftaran untuk verifikator (profil didekripsi tanpa NIK lengkap, dokumen aktif, riwayat keputusan). Akses diaudit."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /ipit/registrations/{id}/documents/{docId}:
+    get:
+      tags: [Pendaftaran]
+      summary: "Isi dokumen pendaftaran (hash diverifikasi; akses diaudit)"
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { name: docId, in: path, required: true, schema: { type: string } }
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: Berkas }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /ipit/registrations/{id}/decision:
+    post:
+      tags: [Pendaftaran]
+      summary: "Keputusan verifikator: approve | revise | reject | reopen"
+      description: "{ decision, note, fields?, expectedStatus? }. Catatan wajib (≥10) kecuali approve; revise/reopen wajib fields (isian yang diperbaiki). approve membuat akun pendamping (email/nama/provinsi dari formulir) dan mengembalikan account.temporaryPassword SEKALI (tidak disimpan); akun wajib ganti sandi (403 PASSWORD_CHANGE_REQUIRED sampai diganti). 409 STATUS_CHANGED | DECISION_NOT_ALLOWED | EMAIL_IN_USE."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
   /ipit/applications/me:
     get:
       tags: [Pendaftaran]

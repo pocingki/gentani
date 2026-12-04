@@ -38,7 +38,8 @@ export function ProfileView() {
   );
 }
 
-function PasswordForm() {
+/** Formulir ganti kata sandi. `onDone` dipanggil setelah berhasil (dipakai gerbang kata sandi sementara). */
+export function PasswordForm({ onDone, title = "Ganti kata sandi" }: { onDone?: () => void; title?: string } = {}) {
   const toast = useToast();
   const [current, setCurrent] = useState(""); const [next, setNext] = useState(""); const [confirm, setConfirm] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({}); const [formError, setFormError] = useState<string | null>(null); const [busy, setBusy] = useState(false);
@@ -54,7 +55,7 @@ function PasswordForm() {
     setBusy(true);
     const r = await sessionService.changePassword({ currentPassword: current, newPassword: next });
     setBusy(false);
-    if (r.kind === "ok") { setCurrent(""); setNext(""); setConfirm(""); toast.push("Kata sandi diganti. Sesi di perangkat lain telah dikeluarkan."); return; }
+    if (r.kind === "ok") { setCurrent(""); setNext(""); setConfirm(""); toast.push("Kata sandi diganti. Sesi di perangkat lain telah dikeluarkan."); onDone?.(); return; }
     setCurrent("");
     if (r.kind === "invalid") { setFormError(r.message); setErrors(r.fieldErrors ?? {}); }
     else if (r.kind === "unauthenticated") setFormError("Sesi Anda telah berakhir. Silakan login kembali.");
@@ -63,7 +64,7 @@ function PasswordForm() {
 
   return (
     <section aria-labelledby="pw-h" className="rounded-xl border border-mist bg-white p-6">
-      <h2 id="pw-h" className="font-display text-lg font-bold text-forest">Ganti kata sandi</h2>
+      <h2 id="pw-h" className="font-display text-lg font-bold text-forest">{title}</h2>
       <form onSubmit={submit} noValidate className="mt-4 max-w-md space-y-4">
         <Field id="pw-current" label="Kata sandi saat ini" required error={errors.currentPassword}>
           {(p) => <input {...p} type="password" autoComplete="current-password" className={inputClass} value={current} onChange={(e) => setCurrent(e.target.value)} />}

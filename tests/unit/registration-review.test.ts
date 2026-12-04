@@ -1,0 +1,72 @@
+import { test, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { createAdminService } from "../../src/services/ipit/admin/admin.service";
+import { createRegistrationStatusService } from "../../src/services/ipit/registration-status.service";
+import { createSessionService } from "../../src/services/ipit/dashboard/session.service";
+import { ALLOWED_DECISIONS, REVISABLE_FIELDS, isRevisableField } from "../../src/features/ipit/registration-review";
+import { adminNav, crumbsFor, navVisible } from "../../src/content/dashboard-nav";
+
+const realFetch = globalThis.fetch;
+afterEach(() => { globalThis.fetch = realFetch; });
+type Call = { method: string; url: string; body: unknown };
+function stub(status: number, body: unknown, calls: Call[] = []) {
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    calls.push({ method: init?.method ?? "GET", url: String(url), body: init?.body });
+    return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+  return calls;
+}
+
+test("aturan keputusan: transisi sah, NIK & persetujuan tidak dapat diminta diperbaiki", () => {
+  assert.deepEqual(ALLOWED_DECISIONS["menunggu-verifikasi"], ["approve", "revise", "reject"]);
+  assert.deepEqual(ALLOWED_DECISIONS.ditolak, ["reopen"]);
+  assert.deepEqual(ALLOWED_DECISIONS.disetujui, []);
+  for (const f of ["nik", "consentData", "provinceId"]) assert.equal(isRevisableField(f), false, f);
+  assert.ok(REVISABLE_FIELDS.includes("email") && REVISABLE_FIELDS.includes("idPhoto"));
+});
+
+test("admin: daftar dengan filter, detail, keputusan dikirim ke endpoint kontrak", async () => {
+  const calls = stub(200, { items: [], total: 0, page: 1, pageSize: 20 });
+  const svc = createAdminService("https://api.test");
+  await svc.registrations(2, { status: "perlu-perbaikan", q: " Sri " });
+  assert.equal(calls[0]!.url, "https://api.test/ipit/registrations?page=2&pageSize=20&status=perlu-perbaikan&q=Sri");
+  stub(200, { id: "r1", status: "disetujui", account: { userId: "u1", email: "a@b.id", temporaryPassword: "X" } }, calls);
+  const r = await svc.decide("r 1", { decision: "approve", note: "", expectedStatus: "menunggu-verifikasi" });
+  assert.equal(r.kind, "ok"); if (r.kind === "ok") assert.equal(r.data.account?.temporaryPassword, "X");
+  assert.equal(calls[1]!.method, "POST"); assert.equal(calls[1]!.url, "https://api.test/ipit/registrations/r%201/decision");
+  assert.deepEqual(JSON.parse(String(calls[1]!.body)), { decision: "approve", note: "", expectedStatus: "menunggu-verifikasi" });
+  stub(409, { code: "EMAIL_IN_USE", message: "Email pendaftar sudah dipakai akun lain." });
+  const c = await svc.decide("r1", { decision: "approve", note: "" });
+  assert.equal(c.kind, "rejected"); if (c.kind === "rejected") assert.equal(c.code, "EMAIL_IN_USE");
+  assert.equal(svc.documentUrl("r1", "d/1"), "https://api.test/ipit/registrations/r1/documents/d%2F1");
+});
+
+test("pendaftar: cek status (404 generik) dan kirim perbaikan multipart value.*/file.*", async () => {
+  const svc = createRegistrationStatusService("https://api.test");
+  stub(404, { code: "NOT_FOUND", message: "Nomor pendaftaran atau tanggal lahir tidak cocok." });
+  const nf = await svc.lookup("REG-2026-AAAA2222", "2001-02-03");
+  assert.equal(nf.kind, "not-found");
+  const calls = stub(200, { registrationNumber: "REG-2026-AAAA2222", applicantName: "A", submittedAt: null, status: "perlu-perbaikan", revisionFields: ["email"] });
+  const ok = await svc.lookup(" REG-2026-AAAA2222 ", "2001-02-03");
+  assert.equal(ok.kind, "found"); assert.deepEqual(JSON.parse(String(calls[0]!.body)), { registrationNumber: "REG-2026-AAAA2222", birthDate: "2001-02-03" });
+  const c2 = stub(200, { registrationNumber: "REG-2026-AAAA2222", status: "menunggu-verifikasi", revisionCount: 1 });
+  const file = new File([new Uint8Array([1, 2, 3])], "ktp.jpg", { type: "image/jpeg" });
+  const res = await svc.resubmit("REG-2026-AAAA2222", "2001-02-03", { email: "baru@contoh.invalid" }, { idPhoto: file });
+  assert.deepEqual(res, { kind: "ok", revisionCount: 1 });
+  const form = c2[0]!.body as FormData;
+  assert.equal(form.get("value.email"), "baru@contoh.invalid"); assert.ok(form.get("file.idPhoto") instanceof File); assert.equal(form.get("registrationNumber"), "REG-2026-AAAA2222");
+  stub(422, { code: "VALIDATION", message: "Perbaikan belum valid.", fieldErrors: { "value.email": "Format email tidak valid." } });
+  const inv = await svc.resubmit("REG-2026-AAAA2222", "2001-02-03", { email: "x" }, {});
+  assert.equal(inv.kind, "invalid"); if (inv.kind === "invalid") assert.equal(inv.fieldErrors["value.email"], "Format email tidak valid.");
+  assert.equal((await createRegistrationStatusService("").lookup("REG-2026-AAAA2222", "2001-02-03")).kind, "error");
+});
+
+test("sesi: mustChangePassword diteruskan; menu Pendaftaran tampil untuk Admin Provinsi", async () => {
+  stub(200, { name: "P", email: "p@t.id", accountStatus: "aktif", role: "pemuda-pendamping", ipitRole: "youth_companion", mustChangePassword: true });
+  const s = await createSessionService("https://api.test").getSession();
+  assert.equal(s.kind, "ok"); if (s.kind === "ok") assert.equal(s.user.mustChangePassword, true);
+  const labels = (role: "provincial_admin" | "reviewer") => adminNav.flatMap((g) => g.items).filter((i) => navVisible(i, { ipitRole: role })).map((i) => i.label);
+  assert.ok(labels("provincial_admin").includes("Pendaftaran Pemuda"));
+  assert.ok(!labels("reviewer").includes("Pendaftaran Pemuda"));
+  assert.deepEqual(crumbsFor("/ipit/dashboard/pendaftaran/abc").map((c) => c.label), ["Pendaftaran Pemuda", "Detail"]);
+});

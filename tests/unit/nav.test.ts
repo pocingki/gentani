@@ -9,7 +9,9 @@ test("grup dan label sesuai spesifikasi", () => {
   // modul tanpa backend (AGRI Market, Academy, Kebutuhan, Insentif) tidak ditampilkan
   for (const gone of ["AGRI Market", "Academy", "Kebutuhan dan Bantuan", "Insentif dan Penarikan"]) assert.ok(!allNavItems.some((i) => i.label === gone), gone);
   assert.deepEqual(adminNav.flatMap((g) => g.items).map((i) => i.label), ["Pengguna", "Pendaftaran Pemuda"]);
-  assert.ok(adminNav.flatMap((g) => g.items).every((i) => i.roles?.length === 1 && i.roles[0] === "super_admin"));
+  // Pengguna: Super Admin saja. Pendaftaran Pemuda: Super Admin + Admin Provinsi (keputusan pemilik 2026-12-04; cakupan provinsi ditegakkan server).
+  const roles = Object.fromEntries(adminNav.flatMap((g) => g.items).map((i) => [i.label, i.roles]));
+  assert.deepEqual(roles, { Pengguna: ["super_admin"], "Pendaftaran Pemuda": ["super_admin", "provincial_admin"] });
   for (const i of adminNav.flatMap((g) => g.items)) assert.ok(existsSync(`src/app${i.href}/page.tsx`), i.href);
 });
 test("setiap item punya halaman", () => {

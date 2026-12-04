@@ -11,6 +11,7 @@ import { Sidebar, contentOffset, type RailState } from "./Sidebar";
 import { SessionContext } from "./SessionContext";
 import { cn } from "@/lib/cn";
 import { ToastProvider } from "@/components/ui/Toast";
+import { PasswordForm } from "../account/ProfileView";
 
 const SIDEBAR_ID = "dashboard-sidebar";
 
@@ -40,7 +41,27 @@ export function DashboardRoot({ children }: { children: React.ReactNode }) {
   if (session === null) return <GateLoading />;
   const decision = resolveAccess(session);
   if (!decision.allowed) return <GateDenied decision={decision} onRetry={retry} />;
+  if (decision.user.mustChangePassword) return <ForcedPasswordChange name={decision.user.name} onDone={retry} />;
   return <Shell user={decision.user}>{children}</Shell>;
+}
+
+/** Akun dengan kata sandi sementara: server menolak fitur lain (403 PASSWORD_CHANGE_REQUIRED) sampai kata sandi diganti. */
+function ForcedPasswordChange({ name, onDone }: { name: string; onDone: () => void }) {
+  return (
+    <ToastProvider>
+      <main id="konten" className="flex min-h-screen items-center justify-center p-6">
+        <div className="w-full max-w-lg space-y-4">
+          <section className="rounded-xl border border-mist bg-white p-6">
+            <ShieldAlert aria-hidden className="size-8 text-leaf" />
+            <h1 className="mt-3 font-display text-2xl font-extrabold text-forest">Selamat datang, {name}</h1>
+            <p className="mt-2 text-[0.95rem] text-muted">Akun Anda memakai kata sandi sementara dari admin GENTANI. Ganti dengan kata sandi milik Anda sendiri sebelum memakai IPIT.</p>
+          </section>
+          <PasswordForm onDone={onDone} title="Ganti kata sandi sementara" />
+          <button type="button" onClick={() => sessionService.logout().then(() => { window.location.href = "/ipit/login"; })} className="text-sm font-semibold text-ink/75 hover:text-leaf">Keluar</button>
+        </div>
+      </main>
+    </ToastProvider>
+  );
 }
 
 function GateLoading() {

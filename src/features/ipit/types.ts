@@ -76,6 +76,9 @@ export type ApplicationRecord = {
   submittedAt: string | null; // ISO date
   status: ApplicationStatus;
   publicNote?: string;
+  /** Isian yang diminta admin untuk diperbaiki (hanya saat status perlu-perbaikan). */
+  revisionFields?: string[];
+  revisionCount?: number;
 };
 
 export type SubmitResult =

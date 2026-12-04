@@ -199,7 +199,11 @@ test("INT-REG-DASH: pendaftaran publik (terenkripsi, batas laju, cegah ganda), s
     assert.equal((await api.call("GET", "/ipit/applications/me", { token: await api.as("c1@t.id") })).status, 404);
     assert.equal((await api.call("GET", "/ipit/applications/me")).status, 401);
     const list = await api.call("GET", "/ipit/registrations", { token: await api.as("sa@t.id") });
-    assert.ok(list.json.total >= 1); assert.ok(!JSON.stringify(list.json).includes("081234500009")); assert.equal((await api.call("GET", "/ipit/registrations", { token: await api.as("pa@t.id") })).status, 403);
+    assert.ok(list.json.total >= 1); assert.ok(!JSON.stringify(list.json).includes("081234500009")); // Keputusan pemilik 2026-12-04: Admin Provinsi ikut memverifikasi, hanya pendaftar di provinsinya; pendamping/peninjau tetap ditolak.
+    const pal = await api.call("GET", "/ipit/registrations", { token: await api.as("pa@t.id") }); assert.equal(pal.status, 200);
+    const paProv = (await api.call("GET", "/ipit/auth/session", { token: await api.as("pa@t.id") })).json.province;
+    assert.ok(pal.json.items.every((x: { provinceName: string }) => x.provinceName === paProv));
+    assert.equal((await api.call("GET", "/ipit/registrations", { token: await api.as("c1@t.id") })).status, 403);
     // Dashboard
     farmerFor(w, w.c1, 1); farmerFor(w, w.c2, 2);
     const ov = await api.call("GET", "/ipit/dashboard/overview", { token: await api.as("c1@t.id") });

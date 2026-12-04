@@ -1,18 +1,20 @@
 // Pendaftaran pemuda pendamping (Phase 02: src/services/ipit/registration.service.ts, application.service.ts).
 // Publik (tanpa sesi) — dibatasi laju di router. Data pribadi disimpan TERENKRIPSI (profile_enc, nik_enc); NIK di-HMAC untuk cegah ganda;
 // dokumen diperiksa dari ISI berkas dan disimpan terenkripsi di penyimpanan privat. Validasi memakai modul frontend yang sama (validation.ts).
-// DI LUAR CAKUPAN (keputusan pemilik program, belum ada UI/API): alur peninjauan pendaftaran oleh admin. Akun dibuat Super Admin lewat /ipit/admin/users.
+// Keputusan pendaftaran (setujui/perbaiki/tolak/buka kembali) oleh Super Admin & Admin Provinsi; cek status & perbaikan publik — lihat bagian bawah.
 import type { Deps } from "./types";
 import { q, tx } from "./db";
-import { hmac, maskNik, uuid } from "./crypto";
+import { hashPassword, hmac, maskNik, uuid } from "./crypto";
 import { audit } from "./audit";
 import { bad, conflict, HttpError } from "./http";
 import { require_, type User } from "./auth";
+import { notify } from "./notifications";
 import { sniff, fileHash } from "./images";
 import { randomBytes } from "node:crypto";
 import { validateEducation, validateIdentity, validateResidence, emptyValues } from "@/features/ipit/validation";
 import { documentRequirements } from "@/config/ipit";
 import type { RegistrationValues } from "@/features/ipit/types";
+import { ALLOWED_DECISIONS, DECISION_NOTE_MAX, DECISION_NOTE_MIN, DECISION_TARGET, REVISABLE_DOC_FIELDS, isRevisableField, type RegistrationDecision, type RevisableField, type StoredRegistrationStatus } from "@/features/ipit/registration-review";
 
 const aad = (f: string, id: string) => `youth_registrations.${f}:${id}`;
 const TEXT_FIELDS = Object.keys(emptyValues).filter((k) => !k.startsWith("consent")) as (keyof RegistrationValues)[];
@@ -46,6 +48,7 @@ export async function submitRegistration(d: Deps, fields: Record<string, string>
       for (const s of stored) q.run(d.db, "INSERT INTO youth_registration_documents(id,registration_id,doc_type,storage_key,sha256,mime,size_bytes,file_name,uploaded_at) VALUES (?,?,?,?,?,?,?,?,?)",
         uuid(), id, s.f.field, s.key, fileHash(s.f.data), s.mime, s.f.data.length, s.f.name.replace(/[^\w.\- ()]/g, "_").slice(0, 120) || s.f.field, now.toISOString());
       audit(d.db, null, "registration.submit", "registration", id, { registrationNumber: number, province: v.provinceName.trim(), documents: stored.map((s) => s.f.field) }, now);
+      notifyReviewers(d, id, v.provinceName.trim(), "registration.submitted", "Pendaftaran pemuda baru", `${v.fullName.trim()} (${number}) menunggu verifikasi.`);
     });
   } catch (e) {
     for (const s of stored) await d.store.delete(s.key);
@@ -56,27 +59,226 @@ export async function submitRegistration(d: Deps, fields: Record<string, string>
   return { registrationNumber: number, submittedAt: now.toISOString() };
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Keputusan pendaftaran (keputusan pemilik program 2026-12-04).
+
+type RegRow = { id: string; registration_number: string; full_name: string; nik_enc: string; nik_masked: string; email_hash: string; profile_enc: string; province: string; regency: string;
+  status: StoredRegistrationStatus; public_note: string | null; submitted_at: string; revision_fields_json: string | null; revision_count: number; decided_by: string | null; decided_at: string | null; account_user_id: string | null; updated_at: string | null };
+type Profile = Omit<RegistrationValues, "nik">;
+const profileOf = (d: Deps, r: Pick<RegRow, "id" | "profile_enc">): Profile => JSON.parse(d.cfg.keyring.decryptField(r.profile_enc, aad("profile_enc", r.id))) as Profile;
+const fieldsOf = (r: Pick<RegRow, "revision_fields_json">): RevisableField[] => { try { const x = JSON.parse(r.revision_fields_json ?? "[]"); return Array.isArray(x) ? x.filter(isRevisableField) : []; } catch { return []; } };
+
+/** Super Admin: semua provinsi. Admin Provinsi: hanya pendaftar di provinsinya (province NULL = tidak ada akses). */
+const inScope = (u: User, r: Pick<RegRow, "province">) => u.role === "super_admin" || (u.role === "provincial_admin" && !!u.province && u.province === r.province);
+function getScoped(d: Deps, u: User, id: string): RegRow {
+  const r = q.one<RegRow>(d.db, "SELECT * FROM youth_registrations WHERE id = ?", id);
+  if (!r || !inScope(u, r)) throw new HttpError(404, "NOT_FOUND", "Pendaftaran tidak ditemukan.");
+  return r;
+}
+/** Penerima notifikasi pendaftaran: Super Admin aktif + Admin Provinsi aktif di provinsi pendaftar. */
+function notifyReviewers(d: Deps, regId: string, province: string, kind: string, title: string, body: string, actorId?: string) {
+  const ids = q.all<{ id: string }>(d.db, "SELECT id FROM users WHERE active = 1 AND (role = 'super_admin' OR (role = 'provincial_admin' AND province = ?))", province).map((x) => x.id);
+  notify(d, ids, { kind, title, body, link: `/ipit/dashboard/pendaftaran/${regId}`, entityType: "registration", entityId: regId }, actorId);
+}
+const docsOf = (d: Deps, regId: string) => q.all<{ id: string; doc_type: string; mime: string; size_bytes: number; file_name: string; uploaded_at: string; sha256: string }>(d.db,
+  "SELECT id, doc_type, mime, size_bytes, file_name, uploaded_at, sha256 FROM youth_registration_documents WHERE registration_id = ? AND purged_at IS NULL AND replaced_at IS NULL ORDER BY uploaded_at", regId);
+
+/** GET /ipit/registrations — daftar berhalaman untuk verifikator (NIK tersamar; profil tetap terenkripsi). Filter: status, pencarian nama/nomor. */
+export function listRegistrations(d: Deps, user: User | null, p: { page?: number; pageSize?: number; status?: string; q?: string }) {
+  const u = require_(user, "registration:review");
+  const size = Math.min(50, Math.max(1, p.pageSize ?? 20)); const page = Math.max(1, p.page ?? 1);
+  const where: string[] = []; const params: unknown[] = [];
+  if (u.role !== "super_admin") { if (!u.province) return { items: [], total: 0, page, pageSize: size }; where.push("province = ?"); params.push(u.province); }
+  if (p.status) { where.push("status = ?"); params.push(p.status); }
+  const term = (p.q ?? "").trim().slice(0, 80);
+  if (term) { where.push("(full_name LIKE ? ESCAPE '\\' OR registration_number LIKE ? ESCAPE '\\')"); const like = `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`; params.push(like, like); }
+  const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const total = q.one<{ n: number }>(d.db, `SELECT COUNT(*) AS n FROM youth_registrations ${w}`, ...params)!.n;
+  const items = q.all<RegRow>(d.db, `SELECT * FROM youth_registrations ${w} ORDER BY CASE status WHEN 'menunggu-verifikasi' THEN 0 WHEN 'perlu-perbaikan' THEN 1 ELSE 2 END, COALESCE(updated_at, submitted_at) DESC LIMIT ? OFFSET ?`, ...params, size, (page - 1) * size)
+    .map((r) => ({ id: r.id, registrationNumber: r.registration_number, fullName: r.full_name, nikMasked: r.nik_masked, provinceName: r.province, regencyName: r.regency, status: r.status, submittedAt: r.submitted_at, updatedAt: r.updated_at, revisionCount: r.revision_count,
+      documents: docsOf(d, r.id).map((x) => x.doc_type) }));
+  return { items, total, page, pageSize: size };
+}
+
+/** GET /ipit/registrations/:id — detail untuk verifikator: profil didekripsi (tanpa NIK lengkap), dokumen aktif, riwayat keputusan. Akses dicatat di audit. */
+export function getRegistration(d: Deps, user: User | null, id: string) {
+  const u = require_(user, "registration:review");
+  const r = getScoped(d, u, id); const profile = profileOf(d, r);
+  audit(d.db, u, "registration.read", "registration", r.id, {}, d.now());
+  const history = q.all<{ id: string; action: string; from_status: string; to_status: string; note: string | null; fields_json: string | null; actor_id: string | null; actor_name: string | null; created_at: string }>(d.db,
+    "SELECT x.*, us.name AS actor_name FROM youth_registration_decisions x LEFT JOIN users us ON us.id = x.actor_id WHERE x.registration_id = ? ORDER BY x.created_at, x.rowid", r.id)
+    .map((h) => ({ id: h.id, action: h.action, fromStatus: h.from_status, toStatus: h.to_status, note: h.note, fields: fieldsOf({ revision_fields_json: h.fields_json }), actorName: h.actor_id ? h.actor_name ?? "(akun dihapus)" : "Pendaftar", at: h.created_at }));
+  return {
+    id: r.id, registrationNumber: r.registration_number, fullName: r.full_name, nikMasked: r.nik_masked, provinceName: r.province, regencyName: r.regency,
+    status: r.status, publicNote: r.public_note, revisionFields: r.status === "perlu-perbaikan" ? fieldsOf(r) : [], revisionCount: r.revision_count,
+    submittedAt: r.submitted_at, updatedAt: r.updated_at, decidedAt: r.decided_at, accountUserId: r.account_user_id,
+    profile, documents: docsOf(d, r.id).map((x) => ({ id: x.id, docType: x.doc_type, mime: x.mime, sizeBytes: x.size_bytes, fileName: x.file_name, uploadedAt: x.uploaded_at })),
+    allowedDecisions: ALLOWED_DECISIONS[r.status] ?? [], history,
+  };
+}
+
+/** GET /ipit/registrations/:id/documents/:docId — isi dokumen (didekripsi; hash diverifikasi). Akses dicatat di audit. */
+export async function getRegistrationDocument(d: Deps, user: User | null, id: string, docId: string) {
+  const u = require_(user, "registration:review");
+  const r = getScoped(d, u, id);
+  const doc = q.one<{ id: string; storage_key: string; sha256: string; mime: string; file_name: string; doc_type: string }>(d.db,
+    "SELECT id, storage_key, sha256, mime, file_name, doc_type FROM youth_registration_documents WHERE id = ? AND registration_id = ? AND purged_at IS NULL", docId, r.id);
+  if (!doc) throw new HttpError(404, "NOT_FOUND", "Dokumen tidak ditemukan.");
+  const data = await d.store.get(doc.storage_key);
+  if (!data) throw new HttpError(404, "NOT_FOUND", "Berkas dokumen tidak tersedia.");
+  if (fileHash(data) !== doc.sha256) throw new HttpError(500, "INTEGRITY", "Integritas berkas dokumen tidak sesuai. Hubungi operator.");
+  audit(d.db, u, "registration.document.read", "registration", r.id, { documentId: doc.id, docType: doc.doc_type }, d.now());
+  return { data, mime: doc.mime, fileName: doc.file_name.replace(/["\\\r\n]/g, "_"), sha256: doc.sha256 };
+}
+
+const TEMP_ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+const tempPassword = () => [...randomBytes(16)].map((b) => TEMP_ALPH[b % TEMP_ALPH.length]).join("");
+const PUBLIC_NOTE_APPROVED = "Pendaftaran Anda disetujui dan akun pendamping sudah dibuat. Kata sandi sementara diserahkan oleh admin GENTANI; Anda wajib menggantinya saat pertama kali masuk.";
+
+/**
+ * POST /ipit/registrations/:id/decision — { decision: approve|revise|reject|reopen, note, fields?: RevisableField[], expectedStatus? }.
+ * approve: akun pendamping (email, nama, provinsi dari formulir) dibuat dalam transaksi yang sama; kata sandi sementara dikembalikan SEKALI dan tidak disimpan/dicatat.
+ * revise/reopen: wajib catatan + minimal satu isian yang harus diperbaiki. reject: wajib catatan; final kecuali dibuka kembali (reopen).
+ */
+export async function decideRegistration(d: Deps, user: User | null, id: string, b: Record<string, unknown>) {
+  const u = require_(user, "registration:review");
+  const r = getScoped(d, u, id);
+  const decision = b.decision as RegistrationDecision;
+  if (!["approve", "revise", "reject", "reopen"].includes(decision)) throw bad("Keputusan tidak dikenal.", { decision: "Pilih setujui, minta perbaikan, tolak, atau buka kembali." });
+  if (typeof b.expectedStatus === "string" && b.expectedStatus !== r.status) throw conflict("STATUS_CHANGED", "Status pendaftaran sudah berubah. Muat ulang halaman lalu periksa kembali.", { status: r.status });
+  if (!(ALLOWED_DECISIONS[r.status] ?? []).includes(decision)) throw conflict("DECISION_NOT_ALLOWED", `Keputusan ini tidak dapat diambil untuk pendaftaran berstatus "${r.status}".`, { status: r.status });
+  const note = typeof b.note === "string" ? b.note.trim() : "";
+  const fe: Record<string, string> = {};
+  if (decision !== "approve" && note.length < DECISION_NOTE_MIN) fe.note = `Catatan untuk pendaftar wajib diisi (min. ${DECISION_NOTE_MIN} karakter).`;
+  if (note.length > DECISION_NOTE_MAX) fe.note = `Catatan maksimal ${DECISION_NOTE_MAX} karakter.`;
+  let fields: RevisableField[] = [];
+  if (decision === "revise" || decision === "reopen") {
+    const raw = Array.isArray(b.fields) ? b.fields : [];
+    fields = [...new Set(raw.filter(isRevisableField))];
+    if (!fields.length || fields.length !== raw.length) fe.fields = "Pilih minimal satu isian yang perlu diperbaiki (hanya isian yang dikenal).";
+  }
+  if (Object.keys(fe).length) throw bad("Periksa kembali keputusan Anda.", fe);
+  const to = DECISION_TARGET[decision]; const now = d.now().toISOString();
+
+  let account: { userId: string; email: string; temporaryPassword: string } | null = null;
+  let passwordHash = ""; let email = ""; let pw = "";
+  if (decision === "approve") {
+    email = profileOf(d, r).email.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad("Email pendaftar tidak valid. Minta perbaikan email terlebih dahulu.", { email: "Email tidak valid." });
+    if (q.one(d.db, "SELECT 1 FROM users WHERE email = ?", email)) throw conflict("EMAIL_IN_USE", "Email pendaftar sudah dipakai akun lain. Minta pendaftar memperbaiki email, atau periksa akun yang ada di menu Pengguna.");
+    pw = tempPassword(); passwordHash = await hashPassword(pw);
+  }
+  tx(d.db, () => {
+    const cur = q.one<{ status: string }>(d.db, "SELECT status FROM youth_registrations WHERE id = ?", r.id);
+    if (cur?.status !== r.status) throw conflict("STATUS_CHANGED", "Status pendaftaran sudah berubah. Muat ulang halaman lalu periksa kembali.", { status: cur?.status });
+    let accountId: string | null = null;
+    if (decision === "approve") {
+      if (q.one(d.db, "SELECT 1 FROM users WHERE email = ?", email)) throw conflict("EMAIL_IN_USE", "Email pendaftar sudah dipakai akun lain.");
+      accountId = uuid();
+      q.run(d.db, "INSERT INTO users(id,email,name,password_hash,role,province,review_limit_idr,created_at,must_change_password) VALUES (?,?,?,?,?,?,?,?,1)", accountId, email, r.full_name, passwordHash, "youth_companion", r.province, null, now);
+      audit(d.db, u, "user.create", "user", accountId, { role: "youth_companion", province: r.province, source: "registration", registrationId: r.id }, d.now());
+      account = { userId: accountId, email, temporaryPassword: pw };
+    }
+    const publicNote = decision === "approve" ? (note || PUBLIC_NOTE_APPROVED) : note;
+    q.run(d.db, `UPDATE youth_registrations SET status = ?, public_note = ?, revision_fields_json = ?, decided_by = ?, decided_at = ?, updated_at = ?${accountId ? ", account_user_id = ?" : ""} WHERE id = ?`,
+      to, publicNote, fields.length ? JSON.stringify(fields) : null, u.id, now, now, ...(accountId ? [accountId] : []), r.id);
+    q.run(d.db, "INSERT INTO youth_registration_decisions(id,registration_id,action,from_status,to_status,note,fields_json,actor_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+      uuid(), r.id, decision, r.status, to, note || null, fields.length ? JSON.stringify(fields) : null, u.id, now);
+    audit(d.db, u, `registration.${decision}`, "registration", r.id, { from: r.status, to, fields, noteLength: note.length, ...(accountId ? { accountUserId: accountId } : {}) }, d.now());
+    if (accountId) notify(d, [accountId], { kind: "registration.approved", title: "Selamat datang di IPIT", body: "Pendaftaran Anda disetujui. Ganti kata sandi sementara Anda, lalu aktifkan keamanan akun.", link: "/ipit/dashboard/profil", entityType: "registration", entityId: r.id });
+  });
+  return { id: r.id, status: to, ...(account ? { account } : {}) };
+}
+
+// ---- Publik: cek status & kirim perbaikan dengan nomor pendaftaran + tanggal lahir (tanpa akun).
+
+const GENERIC_LOOKUP = "Nomor pendaftaran atau tanggal lahir tidak cocok.";
+function findForApplicant(d: Deps, b: Record<string, unknown>): { r: RegRow; profile: Profile } {
+  const number = typeof b.registrationNumber === "string" ? b.registrationNumber.trim().toUpperCase() : "";
+  const birth = typeof b.birthDate === "string" ? b.birthDate.trim() : "";
+  if (!/^REG-\d{4}-[A-Z0-9]{8}$/.test(number) || !/^\d{4}-\d{2}-\d{2}$/.test(birth)) throw new HttpError(404, "NOT_FOUND", GENERIC_LOOKUP);
+  const r = q.one<RegRow>(d.db, "SELECT * FROM youth_registrations WHERE registration_number = ?", number);
+  if (!r) throw new HttpError(404, "NOT_FOUND", GENERIC_LOOKUP);
+  const profile = profileOf(d, r);
+  if (profile.birthDate !== birth) throw new HttpError(404, "NOT_FOUND", GENERIC_LOOKUP);
+  return { r, profile };
+}
+/** Status yang ditampilkan ke pendaftar. Disetujui + akun aktif → "aktif". Tanpa catatan internal; hanya public_note. */
+function publicView(d: Deps, r: RegRow) {
+  const active = r.account_user_id ? !!q.one(d.db, "SELECT 1 FROM users WHERE id = ? AND active = 1", r.account_user_id) : false;
+  const status = r.status === "disetujui" ? (active ? "aktif" : "disetujui") : r.status;
+  return { registrationNumber: r.registration_number, applicantName: r.full_name, submittedAt: r.submitted_at, status, ...(r.public_note ? { publicNote: r.public_note } : {}),
+    ...(r.status === "perlu-perbaikan" ? { revisionFields: fieldsOf(r) } : {}), revisionCount: r.revision_count };
+}
+/** POST /ipit/registrations/status (publik, dibatasi laju) — { registrationNumber, birthDate }. Respons tidak memuat data pribadi selain nama. */
+export function lookupRegistrationStatus(d: Deps, b: Record<string, unknown>) {
+  return publicView(d, findForApplicant(d, b).r);
+}
+
+/**
+ * POST /ipit/registrations/resubmit (publik, multipart, dibatasi laju) — registrationNumber + birthDate (saat ini) + isian/dokumen yang diminta.
+ * Hanya isian yang diminta admin yang diterima; data gabungan divalidasi ulang dengan aturan formulir yang sama. Dokumen lama tetap disimpan (replaced_at).
+ */
+export async function resubmitRegistration(d: Deps, fields: Record<string, string>, files: RegFile[]) {
+  const { r, profile } = findForApplicant(d, fields);
+  if (r.status !== "perlu-perbaikan") throw conflict("NOT_REVISABLE", "Pendaftaran ini tidak sedang menunggu perbaikan.");
+  const wanted = fieldsOf(r); const wantedDocs = wanted.filter((f) => (REVISABLE_DOC_FIELDS as string[]).includes(f));
+  const next = { ...emptyValues, ...profile, nik: d.cfg.keyring.decryptField(r.nik_enc, aad("nik_enc", r.id)) } as RegistrationValues;
+  for (const f of wanted) if (!wantedDocs.includes(f as never)) (next as Record<string, unknown>)[f] = (fields[`value.${f}`] ?? "").slice(0, 2000);
+  if (wanted.includes("provinceName")) next.provinceId = ""; if (wanted.includes("regencyName")) next.regencyId = "";
+  if (wanted.includes("districtName")) next.districtId = ""; if (wanted.includes("villageName")) next.villageId = "";
+  const all = { ...validateIdentity(next, d.now()), ...validateResidence(next), ...validateEducation(next) };
+  const fe: Record<string, string> = {};
+  for (const [k, msg] of Object.entries(all)) fe[wanted.includes(k as RevisableField) ? `value.${k}` : k] = msg;
+  for (const field of wantedDocs) {
+    const req = documentRequirements.find((x) => x.id === field)!;
+    const f = files.find((x) => x.field === `file.${field}`);
+    if (!f) { fe[`file.${field}`] = `${req.label} yang baru wajib diunggah.`; continue; }
+    if (!f.data.length || f.data.length > req.maxSizeMB * 1024 * 1024) { fe[`file.${field}`] = `Ukuran berkas maksimal ${req.maxSizeMB} MB.`; continue; }
+    const s = sniff(f.data); if (!s || !req.accept.includes(s.mime)) fe[`file.${field}`] = "Jenis berkas tidak didukung.";
+  }
+  if (files.some((f) => !wantedDocs.some((w) => `file.${w}` === f.field))) fe.documents = "Hanya dokumen yang diminta admin yang dapat diunggah.";
+  if (Object.keys(fe).length) throw bad("Perbaikan belum valid. Periksa kembali isian Anda.", fe);
+
+  const now = d.now(); const at = now.toISOString(); const rev = r.revision_count + 1;
+  const stored: { key: string; f: RegFile; mime: string; field: string }[] = [];
+  try {
+    for (const field of wantedDocs) {
+      const f = files.find((x) => x.field === `file.${field}`)!; const key = `registration/${r.id}/${field}-r${rev}`; const mime = sniff(f.data)!.mime;
+      await d.store.put(key, f.data, mime); stored.push({ key, f, mime, field });
+    }
+    const { nik: _n, ...nextProfile } = next; void _n;
+    tx(d.db, () => {
+      const cur = q.one<{ status: string; revision_count: number }>(d.db, "SELECT status, revision_count FROM youth_registrations WHERE id = ?", r.id);
+      if (cur?.status !== "perlu-perbaikan" || cur.revision_count !== r.revision_count) throw conflict("NOT_REVISABLE", "Pendaftaran ini tidak sedang menunggu perbaikan.");
+      for (const s of stored) {
+        q.run(d.db, "UPDATE youth_registration_documents SET replaced_at = ? WHERE registration_id = ? AND doc_type = ? AND replaced_at IS NULL AND purged_at IS NULL", at, r.id, s.field);
+        q.run(d.db, "INSERT INTO youth_registration_documents(id,registration_id,doc_type,storage_key,sha256,mime,size_bytes,file_name,uploaded_at) VALUES (?,?,?,?,?,?,?,?,?)",
+          uuid(), r.id, s.field, s.key, fileHash(s.f.data), s.mime, s.f.data.length, s.f.name.replace(/[^\w.\- ()]/g, "_").slice(0, 120) || s.field, at);
+      }
+      q.run(d.db, "UPDATE youth_registrations SET full_name = ?, profile_enc = ?, province = ?, regency = ?, email_hash = ?, status = 'menunggu-verifikasi', public_note = NULL, revision_fields_json = NULL, revision_count = ?, updated_at = ? WHERE id = ?",
+        next.fullName.trim(), d.cfg.keyring.encryptField(JSON.stringify(nextProfile), aad("profile_enc", r.id)), next.provinceName.trim(), next.regencyName.trim(), hmac(d.cfg.hmacKey, next.email.trim().toLowerCase()), rev, at, r.id);
+      q.run(d.db, "INSERT INTO youth_registration_decisions(id,registration_id,action,from_status,to_status,note,fields_json,actor_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        uuid(), r.id, "resubmit", "perlu-perbaikan", "menunggu-verifikasi", null, JSON.stringify(wanted), null, at);
+      audit(d.db, null, "registration.resubmit", "registration", r.id, { fields: wanted, revision: rev }, now);
+      notifyReviewers(d, r.id, next.provinceName.trim(), "registration.resubmitted", "Perbaikan pendaftaran masuk", `${next.fullName.trim()} (${r.registration_number}) mengirim perbaikan.`);
+    });
+  } catch (e) {
+    for (const s of stored) await d.store.delete(s.key);
+    throw e;
+  }
+  return { registrationNumber: r.registration_number, status: "menunggu-verifikasi" as const, revisionCount: rev };
+}
+
 /**
  * GET /ipit/applications/me — pendaftaran yang emailnya sama dengan akun yang login (HMAC email). 404 bila tidak ada.
- * Status: akun hanya ada bila Super Admin telah membuatnya, sehingga pendaftaran yang masih "menunggu-verifikasi" milik akun aktif dilaporkan "aktif".
+ * Akun yang dibuat manual oleh Super Admin (sebelum ada keputusan di sistem) untuk pendaftaran yang masih "menunggu-verifikasi" dilaporkan "aktif".
  */
 export function myApplication(d: Deps, user: User | null) {
   if (!user) throw new HttpError(401, "UNAUTHENTICATED", "Sesi Anda telah berakhir. Silakan login kembali.");
-  const r = q.one<{ registration_number: string; full_name: string; submitted_at: string; status: string; public_note: string | null }>(d.db,
-    "SELECT registration_number, full_name, submitted_at, status, public_note FROM youth_registrations WHERE email_hash = ? ORDER BY submitted_at DESC LIMIT 1", hmac(d.cfg.hmacKey, user.email.trim().toLowerCase()));
+  const r = q.one<RegRow>(d.db, "SELECT * FROM youth_registrations WHERE email_hash = ? ORDER BY submitted_at DESC LIMIT 1", hmac(d.cfg.hmacKey, user.email.trim().toLowerCase()));
   if (!r) throw new HttpError(404, "NOT_FOUND", "Belum ada pendaftaran untuk akun ini.");
-  const status = r.status === "menunggu-verifikasi" ? "aktif" : r.status;
-  return { registrationNumber: r.registration_number, applicantName: r.full_name, submittedAt: r.submitted_at, status, ...(r.public_note ? { publicNote: r.public_note } : status === "aktif" ? { publicNote: "Akun pendamping Anda sudah aktif." } : {}) };
-}
-
-/** GET /ipit/registrations — daftar untuk Super Admin (tanpa NIK lengkap, tanpa kontak; isi profil tetap terenkripsi). */
-export function listRegistrations(d: Deps, user: User | null, p: { page?: number; pageSize?: number }) {
-  require_(user, "users:manage");
-  const size = Math.min(50, Math.max(1, p.pageSize ?? 20)); const page = Math.max(1, p.page ?? 1);
-  const total = q.one<{ n: number }>(d.db, "SELECT COUNT(*) AS n FROM youth_registrations")!.n;
-  const items = q.all<{ id: string; registration_number: string; full_name: string; nik_masked: string; province: string; regency: string; status: string; submitted_at: string }>(d.db,
-    "SELECT id, registration_number, full_name, nik_masked, province, regency, status, submitted_at FROM youth_registrations ORDER BY submitted_at DESC LIMIT ? OFFSET ?", size, (page - 1) * size)
-    .map((r) => ({ id: r.id, registrationNumber: r.registration_number, fullName: r.full_name, nikMasked: r.nik_masked, provinceName: r.province, regencyName: r.regency, status: r.status, submittedAt: r.submitted_at,
-      documents: q.all<{ doc_type: string }>(d.db, "SELECT doc_type FROM youth_registration_documents WHERE registration_id = ? AND purged_at IS NULL", r.id).map((x) => x.doc_type) }));
-  return { items, total, page, pageSize: size };
+  const v = publicView(d, r);
+  const status = r.status === "menunggu-verifikasi" || r.status === "disetujui" ? "aktif" : v.status;
+  return { registrationNumber: v.registrationNumber, applicantName: v.applicantName, submittedAt: v.submittedAt, status, ...(r.public_note ? { publicNote: r.public_note } : status === "aktif" ? { publicNote: "Akun pendamping Anda sudah aktif." } : {}) };
 }

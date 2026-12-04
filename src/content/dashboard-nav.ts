@@ -162,7 +162,7 @@ export const adminNav: NavGroup[] = [
     label: "Administrasi",
     items: [
       { label: "Pengguna", href: `${DASHBOARD_BASE}/pengguna`, icon: UsersRound, purpose: "Akun IPIT: buat, ubah peran/provinsi, nonaktifkan, atur ulang kata sandi.", roles: ["super_admin"] },
-      { label: "Pendaftaran Pemuda", href: `${DASHBOARD_BASE}/pendaftaran`, icon: UserPlus, purpose: "Pendaftaran pemuda yang masuk lewat portal (NIK tersamar).", roles: ["super_admin"] },
+      { label: "Pendaftaran Pemuda", href: `${DASHBOARD_BASE}/pendaftaran`, icon: UserPlus, purpose: "Verifikasi pendaftaran pemuda: setujui (akun dibuat otomatis), minta perbaikan, atau tolak.", roles: ["super_admin", "provincial_admin"] },
     ],
   },
 ];
@@ -190,6 +190,7 @@ export function crumbsFor(pathname: string): { label: string; href?: string }[] 
   const exact = findNavItem(clean);
   if (exact) return clean === DASHBOARD_BASE ? [{ label: "Dashboard" }] : [{ label: exact.item.label }];
   if (clean.startsWith(`${DASHBOARD_BASE}/pilot/`)) return [{ label: "Pilot Terkendali", href: `${DASHBOARD_BASE}/pilot` }, { label: decodeURIComponent(clean.split("/").pop() ?? "") }];
+  if (clean.startsWith(`${DASHBOARD_BASE}/pendaftaran/`)) return [{ label: "Pendaftaran Pemuda", href: `${DASHBOARD_BASE}/pendaftaran` }, { label: "Detail" }];
   if (clean.startsWith(`${DASHBOARD_BASE}/keputusan/`)) return [{ label: "Keputusan Pemilik", href: `${DASHBOARD_BASE}/keputusan` }, { label: decodeURIComponent(clean.split("/").pop() ?? "") }];
   const parent = allNavItems.find((i) => i.href !== DASHBOARD_BASE && clean.startsWith(i.href + "/"));
   if (!parent) return [];

@@ -5,6 +5,8 @@ import { Field, inputClass } from "@/components/ui/form";
 import { documentRequirements, educationOptions, mimeLabels, occupationOptions } from "@/config/ipit";
 import { REVISABLE_GROUPS } from "@/features/ipit/registration-review";
 import { registrationStatusService } from "@/services/ipit/registration-status.service";
+import { validateFile } from "@/features/ipit/validation";
+import { blockingMessage, prepareImage } from "@/features/ipit/image-client";
 
 /**
  * Formulir perbaikan pendaftaran: hanya isian/dokumen yang diminta admin. Isian lain tidak dikirim dan tidak berubah.
@@ -17,6 +19,17 @@ export function RevisionForm({ registrationNumber, birthDate, fields, onDone }: 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  async function pickFile(id: string, original: File | null) {
+    const req = documentRequirements.find((d) => d.id === id); const key = `file.${id}`;
+    const clear = () => setErrors((e) => { const { [key]: _r, ...rest } = e; void _r; return rest; });
+    if (!original || !req) { setFiles((x) => ({ ...x, [id]: null })); clear(); return; }
+    const typeMsg = req.accept.includes(original.type) ? null : validateFile(original, req);
+    const { file, issues } = typeMsg ? { file: original, issues: [] } : await prepareImage(original, id);
+    const msg = typeMsg ?? validateFile(file, req) ?? blockingMessage(issues);
+    if (msg) { setFiles((x) => ({ ...x, [id]: null })); setErrors((e) => ({ ...e, [key]: msg })); return; }
+    setFiles((x) => ({ ...x, [id]: file })); clear();
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setFormError(null);
@@ -49,7 +62,7 @@ export function RevisionForm({ registrationNumber, birthDate, fields, onDone }: 
               hint={req ? `${req.accept.map((m) => mimeLabels[m] ?? m).join(", ")} · maks. ${req.maxSizeMB} MB` : undefined}>
               {(p) => {
                 switch (f.kind) {
-                  case "document": return <input {...p} type="file" accept={req?.accept.join(",")} onChange={(e) => setFiles((x) => ({ ...x, [f.id]: e.target.files?.[0] ?? null }))} className="block w-full text-sm" />;
+                  case "document": return <input {...p} type="file" accept={req?.accept.join(",")} onChange={(e) => void pickFile(f.id, e.target.files?.[0] ?? null)} className="block w-full text-sm" />;
                   case "date": return <input {...p} type="date" value={values[f.id] ?? ""} onChange={(e) => set(e.target.value)} className={inputClass} />;
                   case "gender": return <select {...p} value={values[f.id] ?? ""} onChange={(e) => set(e.target.value)} className={inputClass}><option value="">Pilih</option><option value="L">Laki-laki</option><option value="P">Perempuan</option></select>;
                   case "education": return <select {...p} value={values[f.id] ?? ""} onChange={(e) => set(e.target.value)} className={inputClass}><option value="">Pilih</option>{educationOptions.map((o) => <option key={o} value={o}>{o}</option>)}</select>;

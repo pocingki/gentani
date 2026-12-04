@@ -33,7 +33,6 @@ export type RegistrationValues = {
   consentData: boolean;
   consentProgram: boolean;
   /** OPSIONAL: setuju foto KTP & foto profil diperiksa otomatis oleh layanan AI (di luar Indonesia). Tidak setuju → diperiksa manual admin. */
-  consentVerification: boolean;
 };
 
 /** Kolom alamat yang dipakai bersama oleh pendaftaran pemuda (Phase 02) dan petani (Phase 03B). */

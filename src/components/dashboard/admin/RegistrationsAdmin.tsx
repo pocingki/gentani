@@ -12,8 +12,7 @@ import { adminService } from "@/services/ipit/admin/admin.service";
 import { OUTCOME_LABEL, type CheckOutcome } from "@/features/ipit/registration-checks";
 
 const CHECK_TONE: Record<CheckOutcome, Tone> = { pass: "success", revise: "action", reject: "danger", manual: "pending" };
-export const CheckBadge = ({ o }: { o?: CheckOutcome | "running" | null }) =>
-  !o ? null : o === "running" ? <Badge tone="neutral">Pemeriksaan otomatis berjalan</Badge> : <Badge tone={CHECK_TONE[o]}>{OUTCOME_LABEL[o]}</Badge>;
+export const CheckBadge = ({ o }: { o?: CheckOutcome | null }) => (!o ? null : <Badge tone={CHECK_TONE[o]}>{OUTCOME_LABEL[o]}</Badge>);
 
 export const REG_STATUS: Record<string, [string, Tone]> = {
   "menunggu-verifikasi": ["Menunggu verifikasi", "pending"],
@@ -33,7 +32,7 @@ export function RegistrationsAdmin() {
   const scope = user.ipitRole === "super_admin" ? "semua provinsi" : `Provinsi ${user.province ?? "—"}`;
   return (
     <div className="space-y-6">
-      <PageHeader title="Pendaftaran Pemuda" description={`Verifikasi pendaftaran yang dikirim lewat portal IPIT (${scope}). Pemeriksaan otomatis (NIK & foto KTP) menyaring data bermasalah lebih dulu; pendaftaran yang disetujui otomatis menjadi akun pendamping.`} />
+      <PageHeader title="Pendaftaran Pemuda" description={`Verifikasi pendaftaran yang dikirim lewat portal IPIT (${scope}). Pemeriksaan otomatis (NIK, isian, dan kualitas foto KTP) menyaring data bermasalah lebih dulu; pendaftaran yang disetujui otomatis menjadi akun pendamping.`} />
       <form
         role="search"
         onSubmit={(e) => { e.preventDefault(); setPage(1); setQuery(term); }}

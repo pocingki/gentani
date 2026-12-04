@@ -61,8 +61,5 @@
   },
   "optionalDependencies": {
     "sharp": "0.35.6"
-  },
-  "dependencies": {
-    "@anthropic-ai/sdk": "^1.17.0"
   }
 }

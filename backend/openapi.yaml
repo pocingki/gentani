@@ -1676,7 +1676,7 @@ paths:
   /ipit/registrations/{id}:
     get:
       tags: [Pendaftaran]
-      summary: "Detail pendaftaran untuk verifikator (profil didekripsi tanpa NIK lengkap, dokumen aktif, riwayat keputusan termasuk keputusan sistem, hasil pemeriksaan otomatis terakhir dengan NIK bacaan tersamar). Akses diaudit."
+      summary: "Detail pendaftaran untuk verifikator (profil didekripsi tanpa NIK lengkap, dokumen aktif, riwayat keputusan termasuk keputusan sistem, hasil pemeriksaan otomatis terakhir beserta nilai kualitas foto). Akses diaudit."
       parameters: [{ $ref: "#/components/parameters/Id" }]
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       responses:
@@ -1701,7 +1701,7 @@ paths:
     post:
       tags: [Pendaftaran]
       summary: "Jalankan ulang pemeriksaan otomatis (Super Admin / Admin Provinsi sesuai cakupan)"
-      description: "Hanya untuk status menunggu-verifikasi. Lapis 1 (aturan NIK, isian, email) langsung; lapis AI (pembacaan foto KTP & foto profil) diantre bila pendaftar menyetujui dan AI terkonfigurasi. Hasil reject/revise diterapkan otomatis sebagai keputusan sistem; pass/manual tetap menunggu admin. 409 NOT_CHECKABLE | CHECK_RUNNING."
+      description: "Hanya untuk status menunggu-verifikasi. Tanpa AI: aturan NIK & isian, email bentrok, dan kualitas foto KTP/profil (buram, gelap, silau, resolusi) dihitung di server. Hasil reject/revise diterapkan otomatis sebagai keputusan sistem; pass/manual tetap menunggu admin. 409 NOT_CHECKABLE."
       parameters: [{ $ref: "#/components/parameters/Id" }]
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       responses:

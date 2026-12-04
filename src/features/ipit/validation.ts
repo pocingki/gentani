@@ -40,7 +40,6 @@ export const emptyValues: RegistrationValues = {
   consentTruth: false,
   consentData: false,
   consentProgram: false,
-  consentVerification: false,
 };
 
 export function normalizePhone(value: string) {
@@ -150,7 +149,6 @@ export function validateConsents(v: RegistrationValues): FieldErrors {
   if (!v.consentTruth) e.consentTruth = "Pernyataan kebenaran data wajib disetujui.";
   if (!v.consentData) e.consentData = "Persetujuan pemrosesan data pribadi wajib diberikan.";
   if (!v.consentProgram) e.consentProgram = "Persetujuan ketentuan program wajib diberikan.";
-  if (!v.consentVerification) e.consentVerification = "Persetujuan verifikasi data wajib diberikan.";
   return e;
 }
 

@@ -9,6 +9,7 @@ import { Card, Gate, useReview } from "../review/shared";
 import { when } from "../governance/shared";
 import { CheckBadge, RegStatusBadge } from "./RegistrationsAdmin";
 import { OUTCOME_LABEL, type CheckFinding } from "@/features/ipit/registration-checks";
+import type { ImageMetrics } from "@/features/ipit/image-quality";
 import { adminService, type DecisionResult, type RegistrationDetail as Detail } from "@/services/ipit/admin/admin.service";
 import { DECISION_LABEL, DECISION_NOTE_MAX, DECISION_NOTE_MIN, REVISABLE_GROUPS, revisableLabel, type RegistrationDecision } from "@/features/ipit/registration-review";
 
@@ -164,12 +165,11 @@ const SEV: Record<CheckFinding["severity"], { label: string; cls: string }> = {
   review: { label: "Perlu dicek admin", cls: "border-mist bg-paper text-ink" },
   ok: { label: "Sesuai", cls: "border-[#cfe3c7] bg-[#eef6ea] text-forest" },
 };
-const READING_LABEL: [string, string][] = [["documentType", "Jenis dokumen"], ["legibility", "Keterbacaan"], ["nikMasked", "NIK terbaca (tersamar)"], ["fullName", "Nama terbaca"], ["birthPlace", "Tempat lahir terbaca"], ["birthDate", "Tanggal lahir terbaca"], ["gender", "Jenis kelamin terbaca"], ["editingSigns", "Indikasi suntingan"]];
+const fmt = (m: ImageMetrics) => `${m.width}×${m.height} px · ketajaman ${m.sharpness} · kecerahan ${m.brightness} · kontras ${m.contrast} · silau ${Math.round(m.glare * 100)}%`;
 
-/** Hasil pemeriksaan otomatis terakhir. AI hanya MEMBACA foto; perbandingan & keputusan otomatis dibuat aturan sistem. Keputusan akhir tetap admin. */
+/** Hasil pemeriksaan otomatis terakhir (aturan NIK/isian & kualitas foto, tanpa AI). Keputusan akhir tetap admin. */
 function CheckCard({ r, onChanged }: { r: Detail; onChanged: () => void }) {
   const c = r.check; const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
-  const running = c && (c.status === "queued" || c.status === "running");
   async function recheck() {
     setBusy(true); setErr(null);
     const res = await adminService.recheck(r.id); setBusy(false);
@@ -181,39 +181,36 @@ function CheckCard({ r, onChanged }: { r: Detail; onChanged: () => void }) {
       {!c ? <p className="text-muted">Belum ada pemeriksaan otomatis untuk pendaftaran ini (dikirim sebelum fitur ini aktif).</p> : (
         <div className="space-y-3 text-sm">
           <p className="flex flex-wrap items-center gap-2" data-testid="check-outcome">
-            {running ? <CheckBadge o="running" /> : c.outcome ? <CheckBadge o={c.outcome} /> : <span className="text-muted">Tidak ada hasil</span>}
-            <span className="text-muted">· {when(c.finishedAt ?? c.createdAt)}{c.trigger === "resubmit" ? " · setelah perbaikan" : c.trigger === "recheck" ? " · diperiksa ulang" : ""}</span>
+            <CheckBadge o={c.outcome} />
+            <span className="text-muted">· {when(c.createdAt)}{c.trigger === "resubmit" ? " · setelah perbaikan" : c.trigger === "recheck" ? " · diperiksa ulang" : ""}</span>
           </p>
-          {c.outcome && !running && <p>{c.reason || OUTCOME_LABEL[c.outcome]}{!c.applied && c.error ? ` (${c.error})` : ""}</p>}
-          <p className="text-muted">{c.aiUsed && c.model ? `Foto KTP dibaca AI (${c.model}). AI hanya membaca; perbandingan dilakukan aturan sistem.` : c.skipReason ?? (r.aiCheckConsent ? "" : "Pendaftaran lama (sebelum pemeriksaan AI diwajibkan).")}</p>
+          <p>{c.reason || OUTCOME_LABEL[c.outcome]}{!c.applied && c.note ? ` (${c.note})` : ""}</p>
           {c.findings.length > 0 && (
             <ul className="space-y-1.5">
               {[...c.findings].sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity)).map((f, i) => (
                 <li key={`${f.code}-${i}`} className={`rounded-md border px-3 py-2 ${SEV[f.severity].cls}`}>
                   <span className="font-semibold">{SEV[f.severity].label}:</span> {f.message}
-                  {f.confidence !== undefined && f.severity !== "ok" && <span className="opacity-75"> (keyakinan AI {Math.round(f.confidence * 100)}%)</span>}
                 </li>
               ))}
             </ul>
           )}
-          {c.reading && (
+          {(c.metrics.idPhoto || c.metrics.profilePhoto) && (
             <details className="rounded-md border border-mist p-3">
-              <summary className="cursor-pointer font-semibold">Hasil bacaan KTP oleh AI</summary>
-              <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">
-                {READING_LABEL.map(([k, l]) => <div key={k}><dt className="text-muted">{l}</dt><dd>{String((c.reading as Record<string, unknown>)[k] ?? "") || "—"}</dd></div>)}
+              <summary className="cursor-pointer font-semibold">Nilai kualitas foto</summary>
+              <dl className="mt-2 space-y-1">
+                {c.metrics.idPhoto && <div><dt className="text-muted">Foto KTP</dt><dd>{fmt(c.metrics.idPhoto)}</dd></div>}
+                {c.metrics.profilePhoto && <div><dt className="text-muted">Foto profil</dt><dd>{fmt(c.metrics.profilePhoto)}</dd></div>}
               </dl>
-              {c.reading.notes.length > 0 && <p className="mt-2 text-muted">Catatan AI: {c.reading.notes.join("; ")}</p>}
             </details>
           )}
         </div>
       )}
-      {r.status === "menunggu-verifikasi" && !running && (
+      {r.status === "menunggu-verifikasi" && (
         <div className="mt-3">
           <button type="button" onClick={recheck} disabled={busy} className="min-h-11 rounded-full border border-leaf px-5 text-sm font-semibold text-leaf hover:bg-leaf hover:text-white disabled:opacity-60">{busy ? "Memeriksa…" : "Periksa ulang"}</button>
           {err && <p role="alert" className="mt-2 text-sm font-medium text-[#a1301f]">{err}</p>}
         </div>
       )}
-      {running && <button type="button" onClick={onChanged} className="mt-3 text-sm font-semibold text-leaf hover:underline">Muat ulang hasil</button>}
     </Card>
   );
 }

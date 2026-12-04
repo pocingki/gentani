@@ -27,7 +27,7 @@ export const DECISIONS: DecisionDef[] = [
   { id: "DEC-11", title: "Penugasan ulang pendamping", gateB: true, value: null, question: "Siapa yang boleh memindahkan petani antar pendamping, dengan alasan & persetujuan apa?", risk: "Pemindahan tanpa kendali; konflik reward.", recommendation: "API reassign sudah teraudit; UI pemilih belum ada." },
   { id: "DEC-12", title: "Review pendaftaran pemuda", gateB: true, value: null, question: "Siapa yang meninjau pendaftaran pemuda dan kriteria penerimaannya?", risk: "Pendaftar menunggu tanpa proses.", recommendation: "Alur peninjauan di aplikasi belum ada (status tetap menunggu-verifikasi)." },
   { id: "DEC-13", title: "Permintaan tambahan kapasitas", gateB: false, value: null, question: "Bagaimana pendamping meminta & siapa menyetujui tambahan kapasitas?", risk: "Fitur saat ini NOT_IMPLEMENTED; dilakukan manual.", recommendation: "Boleh manual selama pilot terbatas." },
-  { id: "DEC-14", title: "Penggunaan AI selama pilot", gateB: true, value: { kind: "ai" }, question: "Apakah AI dipakai selama pilot (provider: none/anthropic/openai)?", risk: "AI belum divalidasi live; keputusan otomatis keliru.", recommendation: "none sampai validasi live L0–L7 lulus." },
+  { id: "DEC-14", title: "Penggunaan AI selama pilot", gateB: true, value: { kind: "ai" }, question: "Apakah AI dipakai selama pilot (provider: none/openai)?", risk: "AI belum divalidasi live; keputusan otomatis keliru.", recommendation: "none sampai validasi live L0–L7 lulus." },
   { id: "DEC-15", title: "Kustodian jangkar audit & kunci enkripsi backup", gateB: true, value: null, question: "Siapa pemegang kunci DATA_ENC_KEYS/HMAC/NIK dan lokasi jangkar audit terpisah?", risk: "Kunci hilang = backup tak terbaca; satu orang dapat memalsukan jejak.", recommendation: "Minimal dua kustodian; jangkar di lokasi berbeda dari server." },
   { id: "DEC-16", title: "Koreksi data, penolakan, banding, sengketa", gateB: true, value: null, question: "Prosedur & tenggat koreksi data, penolakan laporan, banding, dan penyelesaian sengketa?", risk: "Keputusan peninjau tidak dapat dipertanggungjawabkan.", recommendation: "Mekanisme banding & kode alasan sudah ada di sistem." },
   { id: "DEC-17", title: "Mekanisme pembayaran reward", gateB: true, value: null, question: "Mekanisme pembayaran reward apa yang digunakan dan sudah diverifikasi?", risk: "Sistem tidak membayar; ledger approved tanpa pembayaran nyata.", recommendation: "Tidak ada transaksi reward nyata sebelum DEC-01 dan DEC-17 APPROVED." },
@@ -75,7 +75,7 @@ export function decisionValueErrors(def: DecisionDef, value: Record<string, unkn
   const k = def.value.kind;
   if (k === "days" && !(Number.isInteger(value.days) && (value.days as number) >= 1 && (value.days as number) <= 36_500)) e.push("value.days bilangan bulat 1..36500");
   if (k === "capacity" && !(Number.isInteger(value.maxActiveFarmers) && (value.maxActiveFarmers as number) >= 1 && (value.maxActiveFarmers as number) <= 10_000)) e.push("value.maxActiveFarmers bilangan bulat ≥1");
-  if (k === "ai" && !["none", "anthropic", "openai"].includes(value.provider as string)) e.push("value.provider none|anthropic|openai");
+  if (k === "ai" && !["none", "openai"].includes(value.provider as string)) e.push("value.provider none|openai");
   if (k === "consentVersion" && !(typeof value.noticeVersion === "string" && value.noticeVersion.trim().length >= 1 && !/draft/i.test(value.noticeVersion))) e.push("value.noticeVersion wajib dan bukan versi draft");
   return e;
 }

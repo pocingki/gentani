@@ -3,8 +3,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { KeyRing, parseKeyList, readSecret } from "./keys";
 
-/** registration = pembacaan foto KTP & penilaian foto profil pendaftar (pemeriksaan otomatis pendaftaran). */
-export type AiTask = "report" | "photo" | "consistency" | "reward" | "registration";
+export type AiTask = "report" | "photo" | "consistency" | "reward";
 export type Config = {
   env: "production" | "development" | "test";
   port: number;
@@ -30,7 +29,7 @@ export type Config = {
   /** Jumlah approver berbeda (yang ditunjuk) untuk menyetujui keputusan pemilik program. Default 2; produksi minimal 2. */
   governance: { requiredApprovals: number; mfaRequired: boolean; mfaRecoveryHoldHours: number };
   ai: {
-    provider: "anthropic" | "openai" | "fake" | "none";
+    provider: "openai" | "fake" | "none";
     apiKey: string | null;
     baseUrl: string;
     models: Record<AiTask, string | null>;
@@ -68,12 +67,11 @@ export function loadConfig(e: Record<string, string | undefined> = process.env, 
   const env = (e.NODE_ENV === "production" ? "production" : e.NODE_ENV === "test" ? "test" : "development") as Config["env"];
   const prod = env === "production";
   const provider = (e.AI_PROVIDER ?? "none") as Config["ai"]["provider"];
-  if (!["anthropic", "openai", "fake", "none"].includes(provider)) throw new Error("AI_PROVIDER harus anthropic | openai | none");
+  if (!["openai", "fake", "none"].includes(provider)) throw new Error("AI_PROVIDER harus openai | none");
   if (provider === "fake" && prod) throw new Error("AI_PROVIDER=fake dilarang di produksi");
-  // Kunci API sesuai provider: ANTHROPIC_API_KEY (atau _FILE) untuk anthropic, OPENAI_API_KEY untuk openai.
-  const apiKey = readSecret(e, provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY", readFile) ?? null;
+  const apiKey = readSecret(e, "OPENAI_API_KEY", readFile) ?? null;
   const pricing: Config["ai"]["pricing"] = {};
-  for (const t of ["report", "photo", "consistency", "reward", "registration"] as AiTask[]) {
+  for (const t of ["report", "photo", "consistency", "reward"] as AiTask[]) {
     const i = e[`AI_PRICE_${t.toUpperCase()}_IN_PER_M`], o = e[`AI_PRICE_${t.toUpperCase()}_OUT_PER_M`];
     if (i !== undefined && o !== undefined && i !== "" && o !== "") pricing[t] = { inPerM: Number(i), outPerM: Number(o) };
   }
@@ -129,7 +127,7 @@ export function loadConfig(e: Record<string, string | undefined> = process.env, 
       ipCeilingPerMin: Math.max(api, num(e.RATE_API_PER_IP_CEILING_PER_MIN, 3000)) }))(num(e.RATE_API_PER_MIN, 300)),
     ai: {
       provider, apiKey, baseUrl: (e.OPENAI_BASE_URL ?? "https://api.openai.com/v1").replace(/\/$/, ""),
-      models: { report: m("REPORT"), photo: m("PHOTO"), consistency: m("CONSISTENCY"), reward: m("REWARD"), registration: m("REGISTRATION") },
+      models: { report: m("REPORT"), photo: m("PHOTO"), consistency: m("CONSISTENCY"), reward: m("REWARD") },
       timeoutMs: num(e.AI_TIMEOUT_MS, 60000), maxRetries: num(e.AI_MAX_RETRIES, 2), pricing,
       sendImages: (e.AI_SEND_IMAGES ?? "true") !== "false",
     },

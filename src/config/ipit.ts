@@ -17,14 +17,14 @@ export const documentRequirements: DocumentRequirement[] = [
     description: "Foto diri yang jelas.",
     required: true,
     accept: ["image/jpeg", "image/png"],
-    maxSizeMB: 2,
+    maxSizeMB: 2, // diperkecil otomatis di browser & server sebelum disimpan
   },
   {
     id: "idPhoto",
     label: "Foto identitas",
-    description: "Foto identitas yang sesuai dengan data yang Anda isi.",
+    description: "Foto KTP yang jelas: seluruh kartu terlihat, tidak buram, tidak gelap, dan tidak silau.",
     required: true,
-    accept: ["image/jpeg", "image/png", "application/pdf"],
+    accept: ["image/jpeg", "image/png"], // tanpa PDF: kualitas foto KTP diperiksa otomatis
     maxSizeMB: 2,
   },
   {
@@ -33,7 +33,7 @@ export const documentRequirements: DocumentRequirement[] = [
     description: "Dokumen lain yang mendukung pendaftaran Anda.",
     required: false,
     accept: ["image/jpeg", "image/png", "application/pdf"],
-    maxSizeMB: 5,
+    maxSizeMB: 2,
   },
   {
     id: "additionalDoc",
@@ -41,7 +41,7 @@ export const documentRequirements: DocumentRequirement[] = [
     description: "Isi hanya jika diminta oleh admin GENTANI.",
     required: false,
     accept: ["image/jpeg", "image/png", "application/pdf"],
-    maxSizeMB: 5,
+    maxSizeMB: 2,
   },
 ];
 
@@ -78,13 +78,8 @@ export const fieldLimits = {
 /** Teks persetujuan. Tinjau bersama pihak hukum GENTANI sebelum rilis. */
 export const consents = {
   truth: "Saya menyatakan bahwa seluruh data yang saya isi adalah benar dan dapat dipertanggungjawabkan.",
-  data: "Saya menyetujui pemrosesan data pribadi saya oleh GENTANI untuk keperluan pendaftaran dan verifikasi sebagai pemuda pendamping.",
+  data: "Saya menyetujui pemrosesan data pribadi saya oleh GENTANI untuk keperluan pendaftaran dan verifikasi sebagai pemuda pendamping, termasuk pemeriksaan otomatis oleh sistem GENTANI. Pendaftaran yang datanya tidak sesuai dapat diminta perbaikan atau ditolak secara otomatis.",
   program: "Saya telah membaca dan menyetujui ketentuan program GENTANI.",
-  /** Wajib. Teks ini dirujuk versi pemberitahuan persetujuan (CONSENT_NOTICE_VERSION); ubah versi bila teks diubah.
-   *  Sengaja netral (tanpa menyebut AI/vendor) atas keputusan pemilik, tetapi tetap mengungkap verifikasi & keputusan otomatis serta
-   *  pemrosesan oleh pihak ketiga di luar Indonesia (kewajiban transparansi UU PDP). */
-  verification:
-    "Saya setuju data dan foto KTP saya diverifikasi secara otomatis oleh sistem, termasuk melalui penyedia layanan pemrosesan data pihak ketiga yang servernya dapat berada di luar Indonesia. Pendaftaran yang datanya tidak sesuai dapat diminta perbaikan atau ditolak secara otomatis.",
 };
 
 /**

@@ -9,7 +9,8 @@ import { audit } from "./audit";
 import { bad, conflict, HttpError } from "./http";
 import { require_, type Role, type User } from "./auth";
 import { notify } from "./notifications";
-import { sniff, fileHash } from "./images";
+import { sniff, fileHash, compressPhoto } from "./images";
+import { STORE_JPEG_QUALITY, STORE_LONG_SIDE } from "@/features/ipit/image-quality";
 import { randomBytes } from "node:crypto";
 import { latestCheck, latestOutcomeSql, startRegistrationCheck } from "./registration-checks";
 import { validateEducation, validateIdentity, validateResidence, emptyValues } from "@/features/ipit/validation";
@@ -34,8 +35,6 @@ export async function submitRegistration(d: Deps, fields: Record<string, string>
     const s = sniff(f.data); if (!s || !req.accept.includes(s.mime)) fe[req.id] = "Jenis berkas tidak didukung.";
   }
   if (files.some((f) => !documentRequirements.some((r) => r.id === f.field))) fe.documents = "Berkas tidak dikenal.";
-  // Pemeriksaan otomatis KTP oleh AI WAJIB (keputusan pemilik 2026-12-04): tanpa persetujuan eksplisit pendaftaran tidak diterima.
-  if (fields.consentVerification !== "true") fe.consentVerification = "Persetujuan verifikasi data wajib diberikan.";
   if (Object.keys(fe).length) throw bad("Data pendaftaran belum valid. Periksa kembali isian Anda.", fe);
   const nik = v.nik.trim(); const nikHash = hmac(d.cfg.hmacKey, nik);
   if (q.one(d.db, "SELECT 1 FROM youth_registrations WHERE nik_hash = ?", nikHash)) throw conflict("DUPLICATE_REGISTRATION", "NIK ini sudah pernah didaftarkan. Hubungi admin program bila Anda perlu memperbarui pendaftaran.");
@@ -43,14 +42,14 @@ export async function submitRegistration(d: Deps, fields: Record<string, string>
   const { nik: _n, ...profile } = v; void _n;
   const stored: { key: string; f: RegFile; mime: string }[] = [];
   try {
-    for (const f of files) { const key = `registration/${id}/${f.field}`; const mime = sniff(f.data)!.mime; await d.store.put(key, f.data, mime); stored.push({ key, f, mime }); }
+    for (const f0 of files) { const key = `registration/${id}/${f0.field}`; const { f, mime } = await shrink(f0); await d.store.put(key, f.data, mime); stored.push({ key, f, mime }); }
     tx(d.db, () => {
-      q.run(d.db, "INSERT INTO youth_registrations(id,registration_number,full_name,nik_enc,nik_hash,nik_masked,email_hash,profile_enc,province,regency,status,consent_notice_version,consent_recorded_at,submitted_at,ai_check_consent) VALUES (?,?,?,?,?,?,?,?,?,?,'menunggu-verifikasi',?,?,?,?)",
+      q.run(d.db, "INSERT INTO youth_registrations(id,registration_number,full_name,nik_enc,nik_hash,nik_masked,email_hash,profile_enc,province,regency,status,consent_notice_version,consent_recorded_at,submitted_at) VALUES (?,?,?,?,?,?,?,?,?,?,'menunggu-verifikasi',?,?,?)",
         id, number, v.fullName.trim(), d.cfg.keyring.encryptField(nik, aad("nik_enc", id)), nikHash, maskNik(nik), hmac(d.cfg.hmacKey, v.email.trim().toLowerCase()),
-        d.cfg.keyring.encryptField(JSON.stringify(profile), aad("profile_enc", id)), v.provinceName.trim(), v.regencyName.trim(), d.cfg.consent.noticeVersion, now.toISOString(), now.toISOString(), fields.consentVerification === "true" ? 1 : 0);
+        d.cfg.keyring.encryptField(JSON.stringify(profile), aad("profile_enc", id)), v.provinceName.trim(), v.regencyName.trim(), d.cfg.consent.noticeVersion, now.toISOString(), now.toISOString());
       for (const s of stored) q.run(d.db, "INSERT INTO youth_registration_documents(id,registration_id,doc_type,storage_key,sha256,mime,size_bytes,file_name,uploaded_at) VALUES (?,?,?,?,?,?,?,?,?)",
         uuid(), id, s.f.field, s.key, fileHash(s.f.data), s.mime, s.f.data.length, s.f.name.replace(/[^\w.\- ()]/g, "_").slice(0, 120) || s.f.field, now.toISOString());
-      audit(d.db, null, "registration.submit", "registration", id, { registrationNumber: number, province: v.provinceName.trim(), documents: stored.map((s) => s.f.field), aiCheckConsent: fields.consentVerification === "true" }, now);
+      audit(d.db, null, "registration.submit", "registration", id, { registrationNumber: number, province: v.provinceName.trim(), documents: stored.map((s) => s.f.field) }, now);
     });
   } catch (e) {
     for (const s of stored) await d.store.delete(s.key);
@@ -58,13 +57,13 @@ export async function submitRegistration(d: Deps, fields: Record<string, string>
     if (/UNIQUE constraint failed: youth_registrations\.nik_hash/.test((e as Error).message)) throw conflict("DUPLICATE_REGISTRATION", "NIK ini sudah pernah didaftarkan. Hubungi admin program bila Anda perlu memperbarui pendaftaran.");
     throw e;
   }
-  runCheckSafely(d, id, "submit", v.provinceName.trim(), `${v.fullName.trim()} (${number}) menunggu verifikasi.`);
+  await runCheckSafely(d, id, "submit", v.provinceName.trim(), `${v.fullName.trim()} (${number}) menunggu verifikasi.`);
   return { registrationNumber: number, submittedAt: now.toISOString() };
 }
 
 /** Pemeriksaan otomatis setelah simpan. Bila pemeriksaan itu sendiri gagal (bug/DB), admin tetap diberi tahu: pendaftaran tidak hilang dari antrean. */
-function runCheckSafely(d: Deps, id: string, trigger: "submit" | "resubmit", province: string, body: string) {
-  try { startRegistrationCheck(d, id, trigger); }
+async function runCheckSafely(d: Deps, id: string, trigger: "submit" | "resubmit", province: string, body: string) {
+  try { await startRegistrationCheck(d, id, trigger); }
   catch (e) {
     console.error("[registration-check]", (e as Error).message);
     notifyReviewers(d, id, province, trigger === "submit" ? "registration.submitted" : "registration.resubmitted", trigger === "submit" ? "Pendaftaran pemuda baru" : "Perbaikan pendaftaran masuk", `${body} Pemeriksaan otomatis gagal; periksa manual.`);
@@ -75,8 +74,14 @@ function runCheckSafely(d: Deps, id: string, trigger: "submit" | "resubmit", pro
 // Keputusan pendaftaran (keputusan pemilik program 2026-12-04).
 
 export type RegRow = { id: string; registration_number: string; full_name: string; nik_enc: string; nik_masked: string; email_hash: string; profile_enc: string; province: string; regency: string;
-  status: StoredRegistrationStatus; public_note: string | null; submitted_at: string; revision_fields_json: string | null; revision_count: number; decided_by: string | null; decided_at: string | null; account_user_id: string | null; updated_at: string | null; ai_check_consent: number };
+  status: StoredRegistrationStatus; public_note: string | null; submitted_at: string; revision_fields_json: string | null; revision_count: number; decided_by: string | null; decided_at: string | null; account_user_id: string | null; updated_at: string | null };
 export type Row = RegRow;
+
+/** Foto diperkecil & dikompres sebelum disimpan (hemat penyimpanan, metadata EXIF/GPS terbuang). PDF disimpan apa adanya. */
+async function shrink(f: RegFile): Promise<{ f: RegFile; mime: string }> {
+  const c = await compressPhoto(f.data, sniff(f.data)!.mime, STORE_LONG_SIDE, STORE_JPEG_QUALITY);
+  return { f: c.compressed ? { ...f, data: c.data, name: f.name.replace(/.(png|jpe?g)$/i, "") + ".jpg" } : f, mime: c.mime };
+}
 export type Profile = Omit<RegistrationValues, "nik">;
 export const nikOf = (d: Deps, r: Pick<RegRow, "id" | "nik_enc">) => d.cfg.keyring.decryptField(r.nik_enc, aad("nik_enc", r.id));
 export const profileOf = (d: Deps, r: Pick<RegRow, "id" | "profile_enc">): Profile => JSON.parse(d.cfg.keyring.decryptField(r.profile_enc, aad("profile_enc", r.id))) as Profile;
@@ -127,7 +132,7 @@ export function getRegistration(d: Deps, user: User | null, id: string) {
     status: r.status, publicNote: r.public_note, revisionFields: r.status === "perlu-perbaikan" ? fieldsOf(r) : [], revisionCount: r.revision_count,
     submittedAt: r.submitted_at, updatedAt: r.updated_at, decidedAt: r.decided_at, accountUserId: r.account_user_id, accountActivation: accountActivation(d, r),
     profile, documents: docsOf(d, r.id).map((x) => ({ id: x.id, docType: x.doc_type, mime: x.mime, sizeBytes: x.size_bytes, fileName: x.file_name, uploadedAt: x.uploaded_at })),
-    allowedDecisions: ALLOWED_DECISIONS[r.status] ?? [], history, aiCheckConsent: !!r.ai_check_consent, check: latestCheck(d, r.id),
+    allowedDecisions: ALLOWED_DECISIONS[r.status] ?? [], history, check: latestCheck(d, r.id),
   };
 }
 
@@ -290,7 +295,7 @@ export async function resubmitRegistration(d: Deps, fields: Record<string, strin
   const stored: { key: string; f: RegFile; mime: string; field: string }[] = [];
   try {
     for (const field of wantedDocs) {
-      const f = files.find((x) => x.field === `file.${field}`)!; const key = `registration/${r.id}/${field}-r${rev}`; const mime = sniff(f.data)!.mime;
+      const { f, mime } = await shrink(files.find((x) => x.field === `file.${field}`)!); const key = `registration/${r.id}/${field}-r${rev}`;
       await d.store.put(key, f.data, mime); stored.push({ key, f, mime, field });
     }
     const { nik: _n, ...nextProfile } = next; void _n;
@@ -312,7 +317,7 @@ export async function resubmitRegistration(d: Deps, fields: Record<string, strin
     for (const s of stored) await d.store.delete(s.key);
     throw e;
   }
-  runCheckSafely(d, r.id, "resubmit", next.provinceName.trim(), `${next.fullName.trim()} (${r.registration_number}) mengirim perbaikan.`);
+  await runCheckSafely(d, r.id, "resubmit", next.provinceName.trim(), `${next.fullName.trim()} (${r.registration_number}) mengirim perbaikan.`);
   // Status setelah pemeriksaan lapis 1 (bisa langsung diminta perbaikan lagi / ditolak bila aturan pasti dilanggar).
   const after = q.one<{ status: string }>(d.db, "SELECT status FROM youth_registrations WHERE id = ?", r.id)!.status;
   return { registrationNumber: r.registration_number, status: after, revisionCount: rev };

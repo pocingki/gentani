@@ -92,3 +92,36 @@ export function hamming(a: string, b: string): number {
   let d = 0; for (let i = 0; i < a.length; i++) { let x = parseInt(a[i], 16) ^ parseInt(b[i], 16); while (x) { d += x & 1; x >>= 1; } }
   return d;
 }
+
+// ---- Kompresi & analisis kualitas foto pendaftaran (tanpa AI; lihat src/features/ipit/image-quality.ts) ----
+type SharpChain = {
+  rotate(): SharpChain; resize(o: { width: number; height: number; fit: "inside"; withoutEnlargement: boolean }): SharpChain; greyscale(): SharpChain;
+  jpeg(o: { quality: number; mozjpeg?: boolean }): SharpChain; raw(): SharpChain;
+  toBuffer(): Promise<Buffer>; toBuffer(o: { resolveWithObject: true }): Promise<{ data: Buffer; info: { width: number; height: number } }>;
+};
+const chain = async (b: Buffer) => { const s = await loadSharp(); return s ? (s as unknown as (i: Buffer, o: { limitInputPixels: number }) => SharpChain)(b, { limitInputPixels: MAX_PIXELS }) : null; };
+
+/**
+ * Foto (JPEG/PNG) diputar sesuai EXIF, diperkecil ke sisi terpanjang `longSide`, dan dikompres JPEG — metadata (EXIF/GPS) ikut terbuang.
+ * PDF & kegagalan dekode → berkas asli. Tanpa `sharp` → berkas asli (tetap aman; hanya tidak dihemat).
+ */
+export async function compressPhoto(b: Buffer, mime: string, longSide: number, quality: number): Promise<{ data: Buffer; mime: string; compressed: boolean }> {
+  if (mime !== "image/jpeg" && mime !== "image/png") return { data: b, mime, compressed: false };
+  try {
+    const c = await chain(b); if (!c) return { data: b, mime, compressed: false };
+    const out = await c.rotate().resize({ width: longSide, height: longSide, fit: "inside", withoutEnlargement: true }).jpeg({ quality, mozjpeg: true }).toBuffer();
+    return { data: out, mime: "image/jpeg", compressed: true };
+  } catch { return { data: b, mime, compressed: false }; }
+}
+
+/** Piksel abu-abu hasil perkecilan + ukuran asli, untuk measureGray(). null = tidak dapat didekode / sharp tidak ada / bukan gambar. */
+export async function grayForAnalysis(b: Buffer, mime: string, longSide: number): Promise<{ gray: Buffer; w: number; h: number; width: number; height: number } | null> {
+  if (!mime.startsWith("image/")) return null;
+  try {
+    const c = await chain(b); if (!c) return null;
+    const dims = sniff(b);
+    const { data, info } = await c.rotate().resize({ width: longSide, height: longSide, fit: "inside", withoutEnlargement: true }).greyscale().raw().toBuffer({ resolveWithObject: true });
+    const rotated = dims?.width && dims.height && (info.width > info.height) !== (dims.width > dims.height);
+    return { gray: data, w: info.width, h: info.height, width: (rotated ? dims!.height : dims?.width) ?? info.width, height: (rotated ? dims!.width : dims?.height) ?? info.height };
+  } catch { return null; }
+}

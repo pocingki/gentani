@@ -2,18 +2,18 @@ import type { ReviewResult } from "@/features/ipit/review/types";
 import { ApiError, apiFetch, IPIT_API_URL, serverMessage } from "../api-client";
 import type { RegistrationDecision } from "@/features/ipit/registration-review";
 import type { CheckFinding, CheckOutcome } from "@/features/ipit/registration-checks";
+import type { ImageMetrics } from "@/features/ipit/image-quality";
 
 /** Administrasi akun & pendaftaran (Super Admin). Semua dari backend: /ipit/admin/users*, /ipit/registrations. Otorisasi di server. */
 export type AdminUser = { id: string; email: string; name: string; role: "super_admin" | "provincial_admin" | "youth_companion" | "reviewer"; province: string | null; reviewLimitIdr: number | null; active: boolean; createdAt: string };
-export type RegistrationItem = { id: string; registrationNumber: string; fullName: string; nikMasked: string; provinceName: string; regencyName: string; status: string; submittedAt: string; updatedAt?: string | null; revisionCount?: number; checkOutcome?: CheckOutcome | "running" | null; documents: string[] };
+export type RegistrationItem = { id: string; registrationNumber: string; fullName: string; nikMasked: string; provinceName: string; regencyName: string; status: string; submittedAt: string; updatedAt?: string | null; revisionCount?: number; checkOutcome?: CheckOutcome | null; documents: string[] };
 export type RegistrationDocument = { id: string; docType: string; mime: string; sizeBytes: number; fileName: string; uploadedAt: string };
 export type RegistrationHistory = { id: string; action: string; fromStatus: string; toStatus: string; note: string | null; fields: string[]; actorName: string; bySystem?: boolean; at: string };
-export type RegistrationCheck = { id: string; trigger: "submit" | "resubmit" | "recheck"; status: "queued" | "running" | "done" | "failed" | "unavailable"; outcome: CheckOutcome | null; applied: boolean; aiUsed: boolean;
-  findings: CheckFinding[]; reason: string; skipReason: string | null; model: string | null; promptVersion: string | null; attempts: number; error: string | null; createdAt: string; finishedAt: string | null;
-  reading: null | { documentType: string; legibility: string; nikMasked: string; fullName: string; birthPlace: string; birthDate: string; gender: string; editingSigns: string; notes: string[]; confidence: number } };
+export type RegistrationCheck = { id: string; trigger: "submit" | "resubmit" | "recheck"; outcome: CheckOutcome; applied: boolean; findings: CheckFinding[]; reason: string;
+  metrics: { idPhoto?: ImageMetrics; profilePhoto?: ImageMetrics }; note: string | null; createdAt: string };
 export type RegistrationDetail = { id: string; registrationNumber: string; fullName: string; nikMasked: string; provinceName: string; regencyName: string; status: "menunggu-verifikasi" | "perlu-perbaikan" | "disetujui" | "ditolak";
   publicNote: string | null; revisionFields: string[]; revisionCount: number; submittedAt: string; updatedAt: string | null; decidedAt: string | null; accountUserId: string | null; accountActivation: "pending" | "active" | "inactive" | null;
-  profile: Record<string, string>; documents: RegistrationDocument[]; allowedDecisions: RegistrationDecision[]; history: RegistrationHistory[]; aiCheckConsent?: boolean; check?: RegistrationCheck | null };
+  profile: Record<string, string>; documents: RegistrationDocument[]; allowedDecisions: RegistrationDecision[]; history: RegistrationHistory[]; check?: RegistrationCheck | null };
 export type DecisionInput = { decision: RegistrationDecision; note: string; fields?: string[]; expectedStatus?: string };
 export type DecisionResult = { id: string; status: string; account?: { userId: string; email: string; activationPending: true } };
 export type RegistrationPage = { items: RegistrationItem[]; total: number; page: number; pageSize: number };

@@ -58,7 +58,7 @@ export async function callAgent(d: Deps, kind: AiKind, req: Omit<AiRequest, "mod
   if (!d.provider || d.cfg.ai.provider === "none") throw new AiError("not_configured", "Penyedia AI belum dikonfigurasi.");
   const model = d.cfg.ai.models[KIND_TASK[kind]];
   if (!model) throw new AiError("not_configured", `Model untuk task "${kind}" belum diatur (AI_MODEL_${kind.toUpperCase()}).`);
-  if ((d.cfg.ai.provider === "openai" || d.cfg.ai.provider === "anthropic") && !d.cfg.ai.apiKey) throw new AiError("not_configured", "Kunci API penyedia AI belum diatur.");
+  if (d.cfg.ai.provider === "openai" && !d.cfg.ai.apiKey) throw new AiError("not_configured", "OPENAI_API_KEY belum diatur.");
   const resp = await d.provider.complete({ ...req, model, timeoutMs: d.cfg.ai.timeoutMs });
   const v = validateAgainst(SCHEMAS[kind], resp.json);
   if (v.length) throw new SchemaError(v);

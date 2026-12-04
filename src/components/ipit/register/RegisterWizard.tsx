@@ -12,6 +12,7 @@ import {
 } from "@/features/ipit/validation";
 import type { DocumentFiles, FieldErrors, RegistrationValues } from "@/features/ipit/types";
 import { submitRegistration } from "@/services/ipit/registration.service";
+import { blockingMessage, prepareImage } from "@/features/ipit/image-client";
 import { ServiceConfigNotice } from "@/components/portal/ServiceConfigNotice";
 import { FieldError } from "@/components/ui/form";
 import { STEP_LABELS, Stepper } from "./Stepper";
@@ -70,10 +71,13 @@ export function RegisterWizard({ revision = false }: { revision?: boolean }) {
     });
   }
 
-  function onFile(id: string, file: File) {
+  async function onFile(id: string, original: File) {
     const req = documentRequirements.find((r) => r.id === id);
     if (!req) return;
-    const msg = validateFile(file, req);
+    // Foto diperkecil dulu (batas ukuran berlaku untuk hasil kompresi), lalu kualitasnya diperiksa (buram/gelap/silau/terlalu kecil).
+    const typeMsg = req.accept.includes(original.type) ? null : validateFile(original, req);
+    const { file, issues } = typeMsg ? { file: original, issues: [] } : await prepareImage(original, id);
+    const msg = typeMsg ?? validateFile(file, req) ?? blockingMessage(issues);
     if (msg) {
       setErrors((e) => ({ ...e, [id]: msg }));
       return;

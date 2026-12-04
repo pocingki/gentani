@@ -1,15 +1,14 @@
 /**
- * Pemeriksaan otomatis pendaftaran pemuda (keputusan pemilik program 2026-12-04):
- *  - Lapis 1 (deterministik, tanpa AI): struktur NIK, NIK ↔ tanggal lahir/jenis kelamin, isian asal-asalan.
- *  - Lapis 2 (AI, persetujuan wajib): AI hanya MEMBACA foto KTP (hemat kuota); PERBANDINGAN dilakukan di sini (kode),
- *    bukan oleh AI, supaya aturannya pasti dan dapat diuji.
+ * Pemeriksaan otomatis pendaftaran pemuda (keputusan pemilik program 2026-12-04) — TANPA AI, semua di server sendiri:
+ *  - aturan NIK: struktur, NIK ↔ tanggal lahir/jenis kelamin; isian asal-asalan; email bentrok (backend)
+ *  - kualitas foto KTP & foto profil: buram, gelap/terang, silau, resolusi (image-quality.ts)
  * Hasil: "reject" hanya untuk aturan pasti (NIK mustahil); masalah yang dapat diperbaiki → "revise" (minta perbaikan otomatis);
- * keraguan / AI gagal → "manual" (antrean admin). Tidak ada persetujuan otomatis: "pass" tetap menunggu keputusan admin.
+ * keraguan → "manual" (antrean admin). Tidak ada persetujuan otomatis: "pass" tetap menunggu keputusan admin.
  */
 import type { RevisableField } from "./registration-review";
 
 export type CheckSeverity = "hard" | "fix" | "review" | "ok";
-export type CheckSource = "nik" | "data" | "ai";
+export type CheckSource = "nik" | "data" | "image";
 export type CheckFinding = {
   code: string;
   severity: CheckSeverity;
@@ -17,8 +16,6 @@ export type CheckFinding = {
   /** Kalimat untuk pendaftar/admin. Tidak memuat NIK lengkap. */
   message: string;
   fields: RevisableField[];
-  /** Keyakinan AI (0–1) untuk temuan dari AI. */
-  confidence?: number;
 };
 export type CheckOutcome = "pass" | "revise" | "reject" | "manual";
 
@@ -45,37 +42,6 @@ export function parseNik(raw: string): ParsedNik {
   return { ok: true, provinceCode: p, regencyCode: p + k, districtCode: p + k + c, day, month, yy, gender };
 }
 
-/** Normalisasi nama untuk dibandingkan: huruf besar, tanpa gelar di belakang koma, tanpa tanda baca. */
-export function normalizeName(s: string): string {
-  return s.toUpperCase().split(",")[0]!.replace(/[^A-Z\s]/g, " ").replace(/\s+/g, " ").trim();
-}
-function levenshtein(a: string, b: string): number {
-  const dp = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    let prev = dp[0]!; dp[0] = i;
-    for (let j = 1; j <= b.length; j++) { const t = dp[j]!; dp[j] = Math.min(dp[j]! + 1, dp[j - 1]! + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; }
-  }
-  return dp[b.length]!;
-}
-/** "match" | "partial" (mis. nama disingkat / urutan beda) | "mismatch". */
-export function compareNames(form: string, ktp: string): "match" | "partial" | "mismatch" {
-  const a = normalizeName(form), b = normalizeName(ktp);
-  if (!a || !b) return "mismatch";
-  if (a === b) return "match";
-  const sim = 1 - levenshtein(a, b) / Math.max(a.length, b.length);
-  if (sim >= 0.85) return "match";
-  const ta = new Set(a.split(" ")), tb = new Set(b.split(" "));
-  const shared = [...ta].filter((t) => tb.has(t)).length;
-  if (shared >= 1 && (shared === ta.size || shared === tb.size)) return "partial";
-  return sim >= 0.6 ? "partial" : "mismatch";
-}
-/** Jumlah posisi digit yang berbeda (NIK dari KTP vs isian). */
-export function digitDiff(a: string, b: string): number {
-  if (a.length !== b.length) return Math.max(a.length, b.length);
-  let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++;
-  return n;
-}
-
 const PLACEHOLDERS = new Set(["test", "tes", "testing", "coba", "asdf", "asd", "qwerty", "abc", "abcd", "xxx", "aaa", "dummy", "contoh", "lorem ipsum", "-", ".", "n/a", "na", "nama", "alamat"]);
 /** Isian tampak asal-asalan (data uji / tombol acak). Konservatif: hanya pola yang jelas. */
 export function looksPlaceholder(value: string, needsLetters: boolean): boolean {
@@ -90,7 +56,7 @@ export function looksPlaceholder(value: string, needsLetters: boolean): boolean 
 
 type ProfileLike = { fullName: string; birthPlace: string; birthDate: string; gender: string; address: string; institution: string; motivation: string };
 
-/** Lapis 1: aturan pasti tanpa AI. */
+/** Aturan pasti dari isian (tanpa melihat foto). */
 export function deterministicFindings(nik: string, p: ProfileLike): CheckFinding[] {
   const out: CheckFinding[] = [];
   const parsed = parseNik(nik);
@@ -112,81 +78,34 @@ export function deterministicFindings(nik: string, p: ProfileLike): CheckFinding
   return out;
 }
 
-/** Keluaran AI (lihat skema `registration` di backend). Nilai kosong "" = tidak terbaca. */
-export type KtpReading = {
-  idPhoto: {
-    documentType: "ktp-elektronik" | "ktp-digital" | "dokumen-identitas-lain" | "bukan-dokumen-identitas" | "tidak-dapat-dinilai";
-    legibility: "jelas" | "sebagian-terbaca" | "tidak-terbaca";
-    nik: string; fullName: string; birthPlace: string; birthDate: string; gender: "L" | "P" | "";
-    editingSigns: "tidak-ada" | "ada-indikasi" | "tidak-dapat-dinilai";
-    notes: string[];
-    confidence: number;
-  };
-};
-
-/** Temuan AI dengan keyakinan di bawah ambang ini TIDAK memicu permintaan perbaikan otomatis; diteruskan ke admin. */
-export const AI_MIN_CONFIDENCE = 0.75;
-
-/** Lapis 2: bandingkan bacaan AI dengan isian formulir. */
-export function aiFindings(nik: string, p: ProfileLike, r: KtpReading): CheckFinding[] {
-  const out: CheckFinding[] = []; const k = r.idPhoto; const conf = k.confidence;
-  const ai = (code: string, severity: CheckSeverity, message: string, fields: RevisableField[], c = conf): CheckFinding =>
-    ({ code, severity: severity === "fix" && c < AI_MIN_CONFIDENCE ? "review" : severity, source: "ai", message, fields, confidence: c });
-
-  if (k.documentType === "bukan-dokumen-identitas" || k.documentType === "dokumen-identitas-lain")
-    out.push(ai("KTP_NOT_KTP", "fix", "Berkas foto identitas bukan foto KTP. Unggah foto KTP Anda.", ["idPhoto"]));
-  else if (k.documentType === "tidak-dapat-dinilai" || k.legibility === "tidak-terbaca")
-    out.push(ai("KTP_UNREADABLE", "fix", "Foto KTP tidak dapat dibaca (buram, gelap, terpotong, atau silau). Unggah ulang foto KTP yang jelas dan utuh.", ["idPhoto"]));
-  else {
-    out.push(ai("KTP_DETECTED", "ok", k.documentType === "ktp-digital" ? "Terdeteksi KTP digital." : "Terdeteksi foto KTP.", []));
-    // NIK
-    const readNik = k.nik.replace(/\D/g, "");
-    if (readNik.length !== 16) out.push(ai("KTP_NIK_UNREADABLE", "review", "NIK pada foto KTP tidak terbaca utuh; perlu dicek admin.", []));
-    else if (readNik === nik.trim()) out.push(ai("KTP_NIK_MATCH", "ok", "NIK pada KTP sama dengan isian.", []));
-    else if (digitDiff(readNik, nik.trim()) === 1) out.push(ai("KTP_NIK_NEAR", "review", "NIK pada KTP berbeda 1 digit dari isian (mungkin salah baca); perlu dicek admin.", []));
-    else out.push(ai("KTP_NIK_MISMATCH", "fix", "NIK pada foto KTP tidak sama dengan NIK yang Anda isi. Unggah foto KTP milik Anda sendiri.", ["idPhoto"]));
-    // Nama
-    if (!k.fullName.trim()) out.push(ai("KTP_NAME_UNREADABLE", "review", "Nama pada KTP tidak terbaca; perlu dicek admin.", []));
-    else {
-      const c = compareNames(p.fullName, k.fullName);
-      if (c === "match") out.push(ai("KTP_NAME_MATCH", "ok", "Nama pada KTP sesuai isian.", []));
-      else if (c === "partial") out.push(ai("KTP_NAME_PARTIAL", "review", "Nama pada KTP hanya sebagian sama dengan isian (mis. disingkat); perlu dicek admin.", []));
-      else out.push(ai("KTP_NAME_MISMATCH", "fix", "Nama lengkap tidak sama dengan nama di KTP. Tulis nama sesuai KTP, atau unggah KTP milik Anda sendiri.", ["fullName", "idPhoto"]));
-    }
-    // Tanggal lahir & jenis kelamin (pembanding kedua selain NIK)
-    if (/^\d{4}-\d{2}-\d{2}$/.test(k.birthDate)) {
-      if (k.birthDate === p.birthDate) out.push(ai("KTP_BIRTHDATE_MATCH", "ok", "Tanggal lahir pada KTP sesuai isian.", []));
-      else out.push(ai("KTP_BIRTHDATE_MISMATCH", "fix", "Tanggal lahir tidak sama dengan tanggal lahir di KTP. Periksa kembali sesuai KTP.", ["birthDate"]));
-    }
-    if (k.gender && k.gender !== p.gender) out.push(ai("KTP_GENDER_MISMATCH", "fix", "Jenis kelamin tidak sama dengan yang tertulis di KTP.", ["gender"]));
-    if (k.legibility === "sebagian-terbaca") out.push(ai("KTP_PARTIAL", "review", "Sebagian isi KTP kurang jelas; perlu dicek admin.", []));
-    if (k.editingSigns === "ada-indikasi") out.push(ai("KTP_EDITING_SIGNS", "review", "Ada indikasi foto KTP disunting; perlu dicek admin.", []));
-  }
-  return out;
+/** Temuan kualitas foto (dari image-quality.ts) → temuan pemeriksaan. */
+export function imageFindings(field: "idPhoto" | "profilePhoto", issues: { code: string; severity: "fix" | "review"; message: string }[]): CheckFinding[] {
+  if (!issues.length) return [{ code: field === "idPhoto" ? "KTP_QUALITY_OK" : "PROFILE_QUALITY_OK", severity: "ok", source: "image", message: field === "idPhoto" ? "Kualitas foto KTP baik." : "Kualitas foto profil baik.", fields: [] }];
+  return issues.map((x) => ({ code: x.code, severity: x.severity, source: "image", message: x.message, fields: x.severity === "fix" ? [field] : [] }));
 }
 
-/** Batas putaran perbaikan otomatis. Setelahnya: masalah data pasti (NIK) → tolak; masalah dari bacaan AI → admin. */
+/** Batas putaran perbaikan otomatis. Setelahnya: masalah data pasti (NIK/isian) → tolak; masalah kualitas foto → admin. */
 export const MAX_AUTO_REVISIONS = 3;
 
 /**
- * Menentukan hasil dari temuan. `aiRan`=false → tidak ada "pass" (tanpa AI, admin tetap memeriksa KTP: "manual").
+ * Menentukan hasil dari temuan. `imageChecked`=false (foto tidak dapat dianalisis) → tidak ada "pass" ("manual": admin memeriksa foto).
  * `autoRevisions` = jumlah permintaan perbaikan otomatis sebelumnya.
  */
-export function decideOutcome(findings: CheckFinding[], o: { aiRan: boolean; autoRevisions: number }): { outcome: CheckOutcome; fields: RevisableField[]; reason: string } {
+export function decideOutcome(findings: CheckFinding[], o: { imageChecked: boolean; autoRevisions: number }): { outcome: CheckOutcome; fields: RevisableField[]; reason: string } {
   const hard = findings.filter((f) => f.severity === "hard");
   if (hard.length) return { outcome: "reject", fields: [], reason: hard.map((f) => f.message).join(" ") };
   const fix = findings.filter((f) => f.severity === "fix");
   if (fix.length) {
     const fields = [...new Set(fix.flatMap((f) => f.fields))];
     if (o.autoRevisions >= MAX_AUTO_REVISIONS) {
-      const det = fix.filter((f) => f.source !== "ai");
+      const det = fix.filter((f) => f.source !== "image");
       if (det.length) return { outcome: "reject", fields: [], reason: `Data masih tidak sesuai setelah ${MAX_AUTO_REVISIONS} kali perbaikan: ${det.map((f) => f.message).join(" ")}` };
       return { outcome: "manual", fields, reason: `Masih ada ketidaksesuaian setelah ${MAX_AUTO_REVISIONS} kali perbaikan; diteruskan ke admin.` };
     }
     return { outcome: "revise", fields, reason: fix.map((f) => f.message).join("\n") };
   }
   if (findings.some((f) => f.severity === "review")) return { outcome: "manual", fields: [], reason: "Ada temuan yang perlu dicek admin." };
-  if (!o.aiRan) return { outcome: "manual", fields: [], reason: "Pemeriksaan foto KTP otomatis tidak dijalankan; admin memeriksa manual." };
+  if (!o.imageChecked) return { outcome: "manual", fields: [], reason: "Kualitas foto tidak dapat diperiksa otomatis; admin memeriksa manual." };
   return { outcome: "pass", fields: [], reason: "Lolos pemeriksaan otomatis; menunggu keputusan admin." };
 }
 

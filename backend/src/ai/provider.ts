@@ -1,6 +1,8 @@
 // Abstraksi provider AI. Model TIDAK di-hardcode: dibaca dari konfigurasi per task.
+import Anthropic from "@anthropic-ai/sdk";
 import type { Config, AiTask } from "../config";
 
+/** Lampiran untuk model: gambar (jpeg/png) atau PDF (hanya provider anthropic yang mengirim PDF). */
 export type AiImage = { mime: string; base64: string };
 export type AiRequest = {
   task: AiTask; model: string; system: string; user: string; images?: AiImage[];
@@ -67,6 +69,62 @@ export class OpenAiProvider implements AiProvider {
       } finally { clearTimeout(timer); }
     }
     throw lastErr ?? new AiError("network", "Gagal tanpa sebab diketahui.");
+  }
+}
+
+/**
+ * Skema untuk structured outputs Claude: batas numerik/panjang (maxLength, minimum, maximum, maxItems) dibuang dari skema yang DIKIRIM;
+ * batas tetap ditegakkan validator lokal (validateAgainst) terhadap keluaran.
+ */
+export function claudeSchema<T>(s: T): T {
+  if (Array.isArray(s)) return s.map(claudeSchema) as T;
+  if (s && typeof s === "object") return Object.fromEntries(Object.entries(s as Record<string, unknown>).filter(([k]) => !["maxLength", "minimum", "maximum", "maxItems"].includes(k)).map(([k, v]) => [k, claudeSchema(v)])) as T;
+  return s;
+}
+type ClaudeMediaType = "image/jpeg" | "image/png" | "image/gif" | "image/webp";
+/**
+ * Provider Anthropic (Claude) lewat SDK resmi @anthropic-ai/sdk: Messages API + structured outputs (output_config.format json_schema).
+ * Retry/timeout ditangani SDK (maxRetries, timeout). Penolakan model (stop_reason "refusal") → AiError "refusal" (tinjauan manual);
+ * fallback sisi server diaktifkan (fallbacks "default") agar penolakan keliru dicoba ulang pada model cadangan.
+ */
+export class AnthropicProvider implements AiProvider {
+  readonly name = "anthropic";
+  private client: Anthropic | null;
+  constructor(private cfg: Config["ai"], opts: { fetch?: typeof fetch } = {}) {
+    this.client = cfg.apiKey ? new Anthropic({ apiKey: cfg.apiKey, maxRetries: Math.max(0, cfg.maxRetries), timeout: cfg.timeoutMs, ...(opts.fetch ? { fetch: opts.fetch } : {}) }) : null;
+  }
+  async complete(req: AiRequest): Promise<AiResponse> {
+    if (!this.client) throw new AiError("not_configured", "ANTHROPIC_API_KEY belum diatur.");
+    const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+    for (const im of req.images ?? []) {
+      if (im.mime === "application/pdf") content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: im.base64 } });
+      else content.push({ type: "image", source: { type: "base64", media_type: im.mime as ClaudeMediaType, data: im.base64 } });
+    }
+    content.push({ type: "text", text: req.user });
+    const started = Date.now();
+    let res: Anthropic.Beta.BetaMessage;
+    try {
+      res = await this.client.beta.messages.create({
+        model: req.model,
+        max_tokens: 16000,
+        system: req.system,
+        messages: [{ role: "user", content }],
+        output_config: { effort: "medium", format: { type: "json_schema", schema: claudeSchema(req.jsonSchema) } },
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+      }, { timeout: req.timeoutMs });
+    } catch (e) {
+      if (e instanceof Anthropic.APIConnectionTimeoutError) throw new AiError("timeout", `Timeout setelah ${req.timeoutMs} ms`);
+      if (e instanceof Anthropic.APIConnectionError) throw new AiError("network", `Kesalahan jaringan: ${e.message}`);
+      if (e instanceof Anthropic.RateLimitError) throw new AiError("rate_limit", "Provider membatasi laju (HTTP 429).", 429);
+      if (e instanceof Anthropic.APIError) throw new AiError("http", `Provider menolak permintaan (HTTP ${e.status ?? "?"})`, e.status ?? undefined);
+      throw e;
+    }
+    if (res.stop_reason === "refusal") throw new AiError("refusal", "Model menolak menjawab.");
+    if (res.stop_reason === "max_tokens") throw new AiError("invalid_json", "Keluaran model terpotong (max_tokens).");
+    const raw = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+    let json: unknown; try { json = JSON.parse(raw); } catch { throw new AiError("invalid_json", "Keluaran model bukan JSON valid."); }
+    return { json, rawText: raw, model: res.model, inputTokens: res.usage.input_tokens ?? null, outputTokens: res.usage.output_tokens ?? null, latencyMs: Date.now() - started, attempts: 1 };
   }
 }
 

@@ -12,6 +12,7 @@ import { assessReport, latestAssessment } from "../evidence";
 import { evaluateEligibility, saveEligibility } from "../reward";
 import { redactText } from "./redact";
 import { hasConsent } from "../consent";
+import { processRegistrationChecks } from "../registration-checks";
 
 const NO_AI_CONSENT = "Persetujuan petani untuk pemrosesan AI belum tercatat atau sudah dicabut; tidak ada data yang dikirim ke penyedia AI (tinjauan manual).";
 const farmerOf = (d: Deps, reportId: string) => q.one<{ farmer_id: string }>(d.db, "SELECT farmer_id FROM activity_reports WHERE id = ?", reportId)!.farmer_id;
@@ -23,7 +24,7 @@ const MAX_JOB_ATTEMPTS = 2; // percobaan ulang tingkat-job (skema tidak valid); 
 export function aiAvailability(d: Deps, kind: AiKind): { available: boolean; reason: string | null } {
   if (!d.provider || d.cfg.ai.provider === "none") return { available: false, reason: "Penyedia AI belum dikonfigurasi (AI_PROVIDER)." };
   if (!d.cfg.ai.models[kind]) return { available: false, reason: `Model untuk "${kind}" belum diatur (AI_MODEL_${kind.toUpperCase()}).` };
-  if (d.cfg.ai.provider === "openai" && !d.cfg.ai.apiKey) return { available: false, reason: "OPENAI_API_KEY belum diatur." };
+  if ((d.cfg.ai.provider === "openai" || d.cfg.ai.provider === "anthropic") && !d.cfg.ai.apiKey) return { available: false, reason: `${d.cfg.ai.provider === "anthropic" ? "ANTHROPIC" : "OPENAI"}_API_KEY belum diatur.` };
   return { available: true, reason: null };
 }
 function insertJob(d: Deps, reportId: string, version: number, kind: AiKind, attachmentId: string | null): string | null {
@@ -112,7 +113,7 @@ export async function processPending(d: Deps, limit = 20): Promise<number> {
 export function startWorker(d: Deps, intervalMs = 3000): () => void {
   let busy = false;
   // Emergency stop: worker tidak memproses antrean (tidak menulis DB / memanggil provider) selama mode darurat aktif.
-  const t = setInterval(async () => { if (busy || isEmergencyStopped(d.cfg)) return; busy = true; try { await processPending(d); } catch (e) { console.error("[ai-worker]", (e as Error).message); } finally { busy = false; } }, intervalMs);
+  const t = setInterval(async () => { if (busy || isEmergencyStopped(d.cfg)) return; busy = true; try { await processPending(d); await processRegistrationChecks(d); } catch (e) { console.error("[ai-worker]", (e as Error).message); } finally { busy = false; } }, intervalMs);
   t.unref?.();
   return () => clearInterval(t);
 }

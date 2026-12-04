@@ -39,6 +39,11 @@ test("admin: daftar dengan filter, detail, keputusan dikirim ke endpoint kontrak
   const c = await svc.decide("r1", { decision: "approve", note: "" });
   assert.equal(c.kind, "rejected"); if (c.kind === "rejected") assert.equal(c.code, "EMAIL_IN_USE");
   assert.equal(svc.documentUrl("r1", "d/1"), "https://api.test/ipit/registrations/r1/documents/d%2F1");
+  const c4 = stub(200, { id: "c1", status: "queued", outcome: null, findings: [] });
+  const rc = await svc.recheck("r 1");
+  assert.equal(rc.kind, "ok"); assert.equal(c4[0]!.method, "POST"); assert.equal(c4[0]!.url, "https://api.test/ipit/registrations/r%201/recheck");
+  stub(409, { code: "CHECK_RUNNING", message: "Pemeriksaan otomatis sedang berjalan." });
+  const busy = await svc.recheck("r1"); assert.equal(busy.kind, "rejected"); if (busy.kind === "rejected") assert.equal(busy.code, "CHECK_RUNNING");
 });
 
 test("pendaftar: cek status (404 generik), kirim perbaikan multipart value.*/file.*, aktivasi akun", async () => {

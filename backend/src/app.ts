@@ -28,6 +28,7 @@ import * as B from "./benchmark";
 import * as L from "./lands";
 import * as BU from "./units";
 import * as REG from "./registrations";
+import * as RC from "./registration-checks";
 import * as OV from "./overview";
 import * as GA from "./governance-approval";
 import * as PL from "./pilot";
@@ -342,6 +343,7 @@ export function buildRouter(d: Deps) {
       throw new HttpError(429, "RATE_LIMITED", "Terlalu banyak percobaan. Coba lagi nanti.");
   };
   r.post("/ipit/registrations/status", (c) => { const b = obj(c.body); applicantLimit(c, "regstatus", 20, b.registrationNumber); return { json: REG.lookupRegistrationStatus(d, b) }; }, { public: true });
+  r.post("/ipit/registrations/:id/recheck", (c) => ({ json: RC.recheckRegistration(d, c.user, c.params.id!) }));
   r.post("/ipit/registrations/activate", async (c) => { const b = obj(c.body); applicantLimit(c, "regactivate", 5, b.registrationNumber); return { json: await REG.activateRegistrationAccount(d, b) }; }, { public: true });
   r.post("/ipit/registrations/resubmit", async (c) => {
     if (!c.contentType.startsWith("multipart/form-data") || !c.raw) throw bad("Gunakan multipart/form-data.");

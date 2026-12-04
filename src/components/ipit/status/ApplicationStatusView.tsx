@@ -99,7 +99,7 @@ function RecordView({ record }: { record: ApplicationRecord }) {
         {record.publicNote && (
           <div className="mt-6 rounded-2xl bg-paper p-5">
             <p className="text-sm font-bold text-forest">Catatan dari admin</p>
-            <p className="mt-1.5 text-[0.98rem] leading-relaxed">{record.publicNote}</p>
+            <p className="mt-1.5 text-[0.98rem] leading-relaxed whitespace-pre-line">{record.publicNote}</p>
           </div>
         )}
 

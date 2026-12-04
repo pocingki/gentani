@@ -40,6 +40,7 @@ export const emptyValues: RegistrationValues = {
   consentTruth: false,
   consentData: false,
   consentProgram: false,
+  consentAiCheck: false,
 };
 
 export function normalizePhone(value: string) {

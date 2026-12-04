@@ -21,7 +21,7 @@ test("REG-REVIEW: cakupan verifikator, minta perbaikan → pendaftar memperbaiki
   const w = await makeWorld(); const api = await startApi(w);
   try {
     await createUser(w.d.db, { email: "pa2@t.id", name: "pa2", password: PW, role: "provincial_admin", province: "Jawa Timur" }, w.clock.t);
-    const sub = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010202010001", "pemuda.lama@contoh.invalid") });
+    const sub = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010302010001", "pemuda.lama@contoh.invalid") });
     assert.equal(sub.status, 201, JSON.stringify(sub.json)); const number = sub.json.registrationNumber as string;
     const pa = await api.as("pa@t.id"), pa2 = await api.as("pa2@t.id"), rv = await api.as("rv@t.id"), sa = await api.as("sa@t.id");
     // Notifikasi pendaftaran baru ke Super Admin + Admin Provinsi setempat (bukan provinsi lain)
@@ -38,7 +38,7 @@ test("REG-REVIEW: cakupan verifikator, minta perbaikan → pendaftar memperbaiki
 
     // Detail: profil terdekripsi untuk verifikator, NIK tetap tersamar; dokumen dapat dibuka (hash diverifikasi); akses diaudit
     const det = await api.call("GET", `/ipit/registrations/${id}`, { token: pa });
-    assert.equal(det.status, 200); assert.equal(det.json.profile.email, "pemuda.lama@contoh.invalid"); assert.ok(!JSON.stringify(det.json).includes("3273010202010001"));
+    assert.equal(det.status, 200); assert.equal(det.json.profile.email, "pemuda.lama@contoh.invalid"); assert.ok(!JSON.stringify(det.json).includes("3273010302010001"));
     assert.deepEqual(det.json.allowedDecisions, ["approve", "revise", "reject"]);
     const idDoc = det.json.documents.find((x: { docType: string }) => x.docType === "idPhoto");
     const doc = await api.call("GET", `/ipit/registrations/${id}/documents/${idDoc.id}`, { token: pa });
@@ -124,8 +124,8 @@ test("REG-REVIEW: tolak final (NIK tidak dapat mendaftar ulang), buka kembali, e
   const w = await makeWorld(); const api = await startApi(w);
   try {
     const sa = await api.as("sa@t.id");
-    const a = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010202010011", "pemuda.a@contoh.invalid") });
-    const b = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010202010012", "c1@t.id") });
+    const a = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010302010011", "pemuda.a@contoh.invalid") });
+    const b = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010302010012", "c1@t.id") });
     assert.equal(a.status, 201); assert.equal(b.status, 201);
     const idOf = (n: string) => q.one<{ id: string }>(w.d.db, "SELECT id FROM youth_registrations WHERE registration_number = ?", n)!.id;
     const ida = idOf(a.json.registrationNumber), idb = idOf(b.json.registrationNumber);
@@ -133,22 +133,31 @@ test("REG-REVIEW: tolak final (NIK tidak dapat mendaftar ulang), buka kembali, e
     assert.equal((await api.call("POST", `/ipit/registrations/${ida}/decision`, { token: sa, body: { decision: "reject" } })).status, 422);
     const rj = await api.call("POST", `/ipit/registrations/${ida}/decision`, { token: sa, body: { decision: "reject", note: "Usia di luar ketentuan program." } });
     assert.equal(rj.status, 200); assert.equal(rj.json.status, "ditolak");
-    assert.equal((await api.call("POST", "/ipit/registrations", { form: await regForm("3273010202010011", "lain@contoh.invalid") })).json.code, "DUPLICATE_REGISTRATION");
+    assert.equal((await api.call("POST", "/ipit/registrations", { form: await regForm("3273010302010011", "lain@contoh.invalid") })).json.code, "DUPLICATE_REGISTRATION");
     const pub = await api.call("POST", "/ipit/registrations/status", { body: { registrationNumber: a.json.registrationNumber, birthDate: BIRTH } });
     assert.equal(pub.json.status, "ditolak"); assert.match(pub.json.publicNote, /Usia/);
     assert.equal((await api.call("POST", `/ipit/registrations/${ida}/decision`, { token: sa, body: { decision: "approve" } })).json.code, "DECISION_NOT_ALLOWED");
     const ro = await api.call("POST", `/ipit/registrations/${ida}/decision`, { token: sa, body: { decision: "reopen", note: "Dibuka kembali: tanggal lahir salah ketik.", fields: ["birthDate"] } });
     assert.equal(ro.status, 200); assert.equal(ro.json.status, "perlu-perbaikan");
 
-    // Email pendaftar sudah dipakai akun lain → tidak ada akun dibuat, status tetap
-    const em = await api.call("POST", `/ipit/registrations/${idb}/decision`, { token: sa, body: { decision: "approve" } });
+    // Email pendaftar sudah dipakai akun lain saat dikirim → pemeriksaan otomatis langsung meminta perbaikan email (keputusan sistem)
+    const autoRev = q.one<{ status: string; revision_fields_json: string }>(w.d.db, "SELECT status, revision_fields_json FROM youth_registrations WHERE id = ?", idb)!;
+    assert.deepEqual([autoRev.status, JSON.parse(autoRev.revision_fields_json)], ["perlu-perbaikan", ["email"]]);
+    const hb = (await api.call("GET", `/ipit/registrations/${idb}`, { token: sa })).json;
+    assert.deepEqual(hb.history.map((h: { action: string; actorName: string }) => [h.action, h.actorName]), [["revise", "Sistem (pemeriksaan otomatis)"]]);
+    assert.equal(hb.check.outcome, "revise"); assert.ok(hb.check.findings.some((f: { code: string }) => f.code === "EMAIL_IN_USE"));
+    // Email baru dipakai akun lain SETELAH dikirim → setujui ditolak EMAIL_IN_USE, tidak ada akun dibuat, status tetap
+    const c = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010302010013", "pemuda.c@contoh.invalid") });
+    const idc = idOf(c.json.registrationNumber);
+    await createUser(w.d.db, { email: "pemuda.c@contoh.invalid", name: "Akun Lain", password: PW, role: "youth_companion" }, w.clock.t);
+    const em = await api.call("POST", `/ipit/registrations/${idc}/decision`, { token: sa, body: { decision: "approve" } });
     assert.equal(em.json.code, "EMAIL_IN_USE");
-    assert.equal(q.one<{ status: string }>(w.d.db, "SELECT status FROM youth_registrations WHERE id = ?", idb)!.status, "menunggu-verifikasi");
+    assert.equal(q.one<{ status: string }>(w.d.db, "SELECT status FROM youth_registrations WHERE id = ?", idc)!.status, "menunggu-verifikasi");
 
     // Riwayat keputusan append-only; status tak dikenal ditolak DB
     assert.throws(() => q.run(w.d.db, "UPDATE youth_registration_decisions SET note = 'ubah'"), /append-only/);
     assert.throws(() => q.run(w.d.db, "DELETE FROM youth_registration_decisions"), /append-only/);
-    assert.throws(() => q.run(w.d.db, "UPDATE youth_registrations SET status = 'aktif' WHERE id = ?", idb), /status tidak dikenal/);
+    assert.throws(() => q.run(w.d.db, "UPDATE youth_registrations SET status = 'aktif' WHERE id = ?", idc), /status tidak dikenal/);
 
     // Tebak tanggal lahir: dibatasi per nomor (10/jam) walau IP berganti tidak diuji di sini
     const statuses: number[] = [];
@@ -161,8 +170,8 @@ test("REG-ACTIVATE: atur ulang kata sandi oleh Super Admin menutup aktivasi lewa
   const w = await makeWorld(); const api = await startApi(w);
   try {
     const sa = await api.as("sa@t.id");
-    const a = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010202010021", "pemuda.x@contoh.invalid") });
-    const b = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010202010022", "pemuda.y@contoh.invalid") });
+    const a = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010302010021", "pemuda.x@contoh.invalid") });
+    const b = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010302010022", "pemuda.y@contoh.invalid") });
     const idOf = (n: string) => q.one<{ id: string }>(w.d.db, "SELECT id FROM youth_registrations WHERE registration_number = ?", n)!.id;
     // Aktivasi sebelum disetujui → ditolak
     assert.equal((await api.call("POST", "/ipit/registrations/activate", { body: { registrationNumber: a.json.registrationNumber, birthDate: BIRTH, password: "Sandi-Pemuda-X-123" } })).json.code, "NOT_APPROVED");

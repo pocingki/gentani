@@ -19,6 +19,7 @@ export async function keyStatus(d: Pick<Deps, "db" | "cfg" | "store">) {
   for (const r of q.all<FarmerEncRow>(d.db, "SELECT id, nik_enc, phone, address, email, address_extra FROM farmers")) for (const f of ENCRYPTED_FARMER_FIELDS) { const k = storedKid(r[f]); if (k) bump(fields, `${f}:${k}`); }
   for (const r of q.all<Record<string, string>>(d.db, "SELECT nik_enc, profile_enc FROM youth_registrations")) for (const f of REG_FIELDS) { const k = storedKid(r[f] ?? null); if (k) bump(fields, `registration.${f}:${k}`); }
   for (const r of q.all<{ secret_enc: string }>(d.db, "SELECT secret_enc FROM user_mfa")) { const k = storedKid(r.secret_enc); if (k) bump(fields, `user_mfa.secret_enc:${k}`); }
+  for (const r of q.all<{ findings_enc: string | null }>(d.db, "SELECT findings_enc FROM registration_checks")) { const k = storedKid(r.findings_enc); if (k) bump(fields, `registration_checks.findings_enc:${k}`); }
   let missing = 0;
   if (isEncryptedStore(d.store)) for (const a of q.all<{ storage_key: string }>(d.db, "SELECT storage_key FROM stored_files WHERE purged_at IS NULL")) {
     const raw = await d.store.getRaw(a.storage_key); if (!raw) { missing++; continue; } bump(files, KeyRing.blobKid(raw) ?? "plain");
@@ -53,6 +54,11 @@ export async function rotateKeys(d: Deps, o: { rehashNik?: boolean; actor: strin
       for (const f of REG_FIELDS) { const v = r[f]; if (storedKid(v) === `v2:${active}`) continue; sets.push(`${f} = ?`); p.push(d.cfg.keyring.encryptField(d.cfg.keyring.decryptField(v, regAad(f, r.id)), regAad(f, r.id))); counts.fields++; }
       if (o.rehashNik) { const h = hmac(d.cfg.hmacKey, d.cfg.keyring.decryptField(r.nik_enc, regAad("nik_enc", r.id))); if (h !== r.nik_hash) { sets.push("nik_hash = ?"); p.push(h); counts.nikRehashed++; } }
       if (sets.length) q.run(d.db, `UPDATE youth_registrations SET ${sets.join(", ")} WHERE id = ?`, ...p, r.id);
+    }
+    // Temuan pemeriksaan otomatis pendaftaran (memuat hasil bacaan KTP).
+    for (const r of q.all<{ id: string; findings_enc: string | null }>(d.db, "SELECT id, findings_enc FROM registration_checks WHERE findings_enc IS NOT NULL")) {
+      if (storedKid(r.findings_enc) === `v2:${active}`) continue; const aad = `registration_checks.findings_enc:${r.id}`;
+      q.run(d.db, "UPDATE registration_checks SET findings_enc = ? WHERE id = ?", d.cfg.keyring.encryptField(d.cfg.keyring.decryptField(r.findings_enc!, aad), aad), r.id); counts.fields++;
     }
     // Rahasia TOTP (AAD terikat user). Hanya enkripsi ulang; rahasia tidak berubah sehingga aplikasi autentikator tetap berlaku.
     for (const r of q.all<{ user_id: string; secret_enc: string }>(d.db, "SELECT user_id, secret_enc FROM user_mfa")) {

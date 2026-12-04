@@ -6,12 +6,13 @@ import { join } from "node:path";
 
 // Foto JPEG sintetis (pola acak deterministik) dibuat dengan sharp milik backend; tidak ada foto orang/lahan nyata.
 const sharp = createRequire(join(process.cwd(), "backend", "package.json"))("sharp");
-async function syntheticJpeg(seed: number): Promise<string> {
-  const size = 320, px = Buffer.alloc(size * size * 3); let st = seed * 2654435761 >>> 0;
+/** Gambar sintetis (blok acak bertepi tegas). Foto KTP memakai ukuran kartu ≥ 480 px sisi pendek agar lolos KTP_THRESHOLDS produksi (tidak dilonggarkan). */
+async function syntheticJpeg(seed: number, width = 320, height = 320): Promise<string> {
+  const px = Buffer.alloc(width * height * 3); let st = seed * 2654435761 >>> 0;
   for (let i = 0; i < px.length; i += 3 * 16) { st = (st * 1664525 + 1013904223) >>> 0; for (let k = 0; k < 48 && i + k < px.length; k++) px[i + k] = (st >>> (8 * (k % 3))) & 255; }
   const dir = join(process.cwd(), "test-results", "fixtures"); mkdirSync(dir, { recursive: true });
-  const file = join(dir, `sintetis-${seed}.jpg`);
-  writeFileSync(file, await sharp(px, { raw: { width: size, height: size, channels: 3 } }).jpeg({ quality: 80 }).toBuffer());
+  const file = join(dir, `sintetis-${seed}-${width}x${height}.jpg`);
+  writeFileSync(file, await sharp(px, { raw: { width, height, channels: 3 } }).jpeg({ quality: 80 }).toBuffer());
   return file;
 }
 
@@ -343,7 +344,7 @@ test("A. pendaftaran pemuda pendamping (publik, dokumen terenkripsi) → akun di
   await page.locator("#motivation").fill("Membantu petani di desa (data sintetis).");
   await next(page);
   await page.locator("#profilePhoto-input").setInputFiles(await syntheticJpeg(SEED + 31));
-  await page.locator("#idPhoto-input").setInputFiles(await syntheticJpeg(SEED + 32));
+  await page.locator("#idPhoto-input").setInputFiles(await syntheticJpeg(SEED + 32, 960, 600));
   await next(page);
   await page.locator("#consentTruth").check(); await page.locator("#consentData").check(); await page.locator("#consentProgram").check();
   await page.getByRole("button", { name: /Kirim Pendaftaran/ }).click();

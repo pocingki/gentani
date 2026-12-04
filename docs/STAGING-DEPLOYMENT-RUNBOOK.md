@@ -118,7 +118,8 @@ deploy/scripts/restore-to-new-host.sh /srv/ipit-backups/<nama> --release <tag>
 ## 7. Rollback (S-13) — `deploy/scripts/rollback.sh --reason "..." [--to <rilis>]`
 
 - **Aplikasi**: kembali ke image rilis sebelumnya yang masih ada di host. Readiness diverifikasi internal dan eksternal, lalu dicatat.
-- **Skema**: migrasi hanya maju dan aditif. Kode lama tetap berjalan di skema yang lebih baru; `migrate --status` melaporkan `unknownInDb`.
+- **Skema**: migrasi hanya maju dan umumnya aditif. Kode lama tetap berjalan di skema yang lebih baru; `migrate --status` melaporkan `unknownInDb`.
+- **Pengecualian migrasi 016** (menghapus tabel DEC): rilis sebelum 016 masih membaca tabel itu. `rollback.sh` berhenti dan meminta langkah ini dahulu, dengan rilis **aktif**: `ipit_cli rollback --yes-delete-data` → 016.down membuat ulang tabel DEC **kosong** (data operasional tidak disentuh; ditolak saat emergency stop). Lalu jalankan `rollback.sh` lagi. Lihat §12.
 - **Data**: **jangan** `db:rollback` (menghapus data). Pulihkan backup `pre-deploy-<rilis>` ke instance baru (§6), verifikasi, lalu alihkan.
 - Uji wajib di staging: deploy N → N-1 (rollback) → N.
 
@@ -171,3 +172,31 @@ Simpan semua keluaran JSON berikut sebagai lampiran checklist:
 - `emergency-stop.sh` (S-12);
 - `releases.log` rollback (S-13);
 - prosedur autentikator nyata (S-15, `docs/REAL-AUTHENTICATOR-VALIDATION.md`).
+
+## 12. Migrasi env VPS lama → variabel baru (rilis dengan migrasi 016)
+
+Sistem register Keputusan Pemilik Program (DEC-01..18) dihapus. Variabel lama **tidak dibaca lagi**. Bila masih ada, server tetap berjalan: MFA tetap wajib dan jumlah penanda tangan tetap 2 (bawaan). `preflight.sh` memberi WARN sampai dibersihkan.
+
+| Lama (hapus) | Baru | Nilai staging/produksi |
+|---|---|---|
+| `GOVERNANCE_MFA_REQUIRED=true` | `MFA_REQUIRED=true` | wajib `true` (produksi menolak start bila `false`) |
+| `GOVERNANCE_REQUIRED_APPROVALS=2` | `PILOT_SIGNOFFS_REQUIRED=2` | ≥ 2 (penanda tangan berbeda per area sign-off pilot) |
+| — (dulu dari DEC-06/08/09) | `RETENTION_LAND_PHOTOS_DAYS`, `RETENTION_CONSENT_EVIDENCE_DAYS`, `RETENTION_REGISTRATION_DOCUMENTS_DAYS` | opsional; **kosong = tidak pernah di-purge** (aman). Isi hanya sesuai kebijakan retensi yang berlaku |
+| `MFA_RECOVERY_HOLD_HOURS` | tetap | tidak berubah |
+
+Langkah di VPS (root), **sebelum** `deploy.sh` rilis baru:
+```
+cp -a /etc/ipit/staging.env /etc/ipit/staging.env.bak-$(date +%Y%m%d%H%M)
+sed -i -e 's/^GOVERNANCE_MFA_REQUIRED=/MFA_REQUIRED=/' -e 's/^GOVERNANCE_REQUIRED_APPROVALS=/PILOT_SIGNOFFS_REQUIRED=/' /etc/ipit/staging.env
+grep -E '^(MFA_REQUIRED|PILOT_SIGNOFFS_REQUIRED|GOVERNANCE_)' /etc/ipit/staging.env   # harus: MFA_REQUIRED=true, PILOT_SIGNOFFS_REQUIRED=2, tanpa GOVERNANCE_
+deploy/scripts/preflight.sh --host-only                                            # tanpa FAIL; tanpa WARN GOVERNANCE_*
+```
+
+**Migrasi 016 saat deploy.** `deploy.sh` membuat backup `pre-deploy-<rilis>` dengan rilis lama, lalu menjalankan migrasi dalam satu transaksi:
+- Bila kelima tabel DEC kosong, migrasi menghapusnya beserta sumber berkas `governance_evidence` di view `stored_files`. Tabel operasional tidak disentuh.
+- Bila salah satu tabel DEC **berisi data**, migrasi dibatalkan seluruhnya (`CHECK constraint failed`). Tidak ada yang berubah, kontainer lama tetap berjalan, dan `deploy.sh` berhenti. Ekspor data itu untuk arsip lalu putuskan sebelum mengulang. Jangan menghapusnya diam-diam.
+- Tidak perlu langkah manual: pengaman ada di dalam migrasi. Pada DB VPS kelima tabel DEC tercatat kosong saat diperiksa 2026-12-05. Setelah deploy, `ipit_cli migrate --status` harus menunjukkan `pending: []`.
+
+**Setelah deploy:**
+- `preflight.sh` (lengkap) → tanpa FAIL teknis.
+- Tahap pilot "Kesiapan penanda tangan & MFA" tetap BLOCKED sampai ≥ `PILOT_SIGNOFFS_REQUIRED` akun Super Admin/Admin Provinsi mendaftarkan MFA (Dashboard → Keamanan Akun). Ini benar, bukan kegagalan deploy.

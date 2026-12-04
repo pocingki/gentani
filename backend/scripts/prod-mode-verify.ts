@@ -97,6 +97,13 @@ async function main() {
     const replay = await so(tap2, totp(secrets[0]!, next()));
     add("MFA-STEP-UP", notSigner.json?.code === "PILOT_SIGNER" && badOtp.json?.code === "MFA_INVALID" && good.status === 201 && replay.json?.code === "MFA_INVALID",
       `reviewer ${notSigner.json?.code}; OTP salah ${badOtp.json?.code}; OTP benar ${good.status}; OTP dipakai ulang ${replay.json?.code}`);
+    // Kuorum sign-off: PILOT_SIGNOFFS_REQUIRED=2 terbaca di setiap area & kesiapan penanda tangan; approve ditolak tanpa hasil aktual PASS
+    const notPass = await call("POST", "/ipit/pilot/signoffs", { token: tsa, body: { area: "sop", decision: "approve", note: "Sign-off SINTETIS untuk verifikasi mode produksi", password: PW, otp: totp(secrets[1]!, next()) } });
+    const wf = (await call("GET", "/ipit/pilot/workflow", { token: tsa })).json as { areas?: { id: string; required: number; approvals: unknown[]; rejections: unknown[] }[]; signerReadiness?: { required: number; ready: number }; stages?: { id: string }[]; pilotComplete?: boolean } | null;
+    const sop = wf?.areas?.find((a) => a.id === "sop");
+    add("PILOT-QUORUM", !!wf?.areas?.length && wf.areas.every((a) => a.required === 2) && wf.signerReadiness?.required === 2 && wf.signerReadiness?.ready === 2
+      && notPass.json?.code === "PILOT_AREA_NOT_PASS" && sop?.approvals.length === 0 && sop?.rejections.length === 1 && wf.stages?.length === 9 && !wf.stages.some((s) => s.id === "governance") && wf.pilotComplete === false,
+      `area.required=${[...new Set(wf?.areas?.map((a) => a.required))].join(",")}; penanda tangan ber-MFA ${wf?.signerReadiness?.ready}/${wf?.signerReadiness?.required}; approve tanpa hasil PASS → ${notPass.json?.code}; sop: ${sop?.approvals.length} setuju/${sop?.rejections.length} tolak; ${wf?.stages?.length} tahap; pilotComplete=${wf?.pilotComplete}`);
 
     // 5. Emergency stop (proses CLI terpisah → server berjalan)
     const on = cli("emergency-stop", "on", "--reason", "drill verifikasi lokal"); await new Promise((r) => setTimeout(r, 2300));

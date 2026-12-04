@@ -86,6 +86,10 @@ test("DEPLOY-ENV ↔ CONFIG: templat env backend + secrets (*_FILE) + path compo
     const cfg = loadConfig({ ...env, VOLUME_ENCRYPTION_ATTESTED: "true" });
     assert.equal(cfg.env, "production"); assert.equal(cfg.cookieSecure, true); assert.equal(cfg.trustProxy, true); assert.equal(cfg.ai.provider, "none");
     assert.equal(cfg.mfa.required, true); assert.ok(cfg.pilotSignoffsRequired >= 2); assert.equal(cfg.reward.requireApprovedPolicy, true);
+    // Env VPS lama (sebelum migrasi 016) yang masih memuat GOVERNANCE_* tidak berpengaruh: tidak dibaca, tidak melemahkan MFA/kuorum.
+    const legacy = loadConfig({ ...env, VOLUME_ENCRYPTION_ATTESTED: "true", MFA_REQUIRED: undefined, PILOT_SIGNOFFS_REQUIRED: undefined, GOVERNANCE_REQUIRED_APPROVALS: "1", GOVERNANCE_MFA_REQUIRED: "false" });
+    assert.equal(legacy.mfa.required, true, "GOVERNANCE_MFA_REQUIRED=false tidak mematikan MFA"); assert.equal(legacy.pilotSignoffsRequired, 2, "default 2 penanda tangan");
+    assert.equal(loadConfig({ ...env, VOLUME_ENCRYPTION_ATTESTED: "true", PILOT_SIGNOFFS_REQUIRED: "3" }).pilotSignoffsRequired, 3, "PILOT_SIGNOFFS_REQUIRED terbaca");
     assert.equal(cfg.keyring.activeKid, "stg202612a"); assert.equal(cfg.emergencyStopFile, "/srv/ipit/run/EMERGENCY_STOP"); assert.equal(cfg.anchor.intervalMin, 60);
     assert.throws(() => loadConfig({ ...env, VOLUME_ENCRYPTION_ATTESTED: "true", NIK_ENC_KEY: "x" }), /tidak boleh diisi bersamaan/, "rahasia ganda (env + file) ditolak");
   } finally { rmSync(dir, { recursive: true, force: true }); }

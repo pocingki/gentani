@@ -8,7 +8,7 @@ Tidak ada server staging yang tersedia atau diberikan aksesnya. Tidak ada deploy
 
 `npm run ops:prod-mode-verify` (`backend/scripts/prod-mode-verify.ts`) menjalankan **proses server nyata** dengan `NODE_ENV=production`, konfigurasi mirip produksi, kunci acak sekali pakai, dan direktori sementara di localhost (Windows 11, Node 24).
 
-Hasil: **28 PASS / 0 FAIL** (run 2026-12-04 fase persiapan deployment; sebelumnya 22/22 setelah MFA, 20/20 awal).
+Hasil: **26 PASS / 0 FAIL** (run 2026-12-05 setelah penghapusan sistem DEC; langkah governance diganti MFA step-up + kuorum sign-off pilot. Sebelumnya 28/28 run 2026-12-04 fase persiapan deployment; sebelumnya 22/22 setelah MFA, 20/20 awal).
 
 Tambahan fase ini (masing-masing PASS):
 - `migrate --status` tanpa migrasi tertunda;
@@ -29,12 +29,13 @@ Tambahan fase ini (masing-masing PASS):
 | CSRF: mutasi ber-cookie tanpa header → 403 | PASS |
 | Kredensial salah → 401 seragam | PASS |
 | RBAC: pendamping 403 ke admin | PASS |
-| Step-up MFA (diperbarui 2026-12-05, menggantikan uji governance yang dihapus): reviewer → `PILOT_SIGNER`; penanda tangan tanpa MFA ditolak → pendaftaran TOTP via API → OTP salah ditolak → OTP benar diterima → OTP dipakai ulang ditolak | belum dijalankan ulang (`ops:prod-mode-verify`) |
+| Step-up MFA (diperbarui 2026-12-05, menggantikan uji governance yang dihapus): reviewer → `PILOT_SIGNER`; penanda tangan tanpa MFA ditolak → pendaftaran TOTP via API → OTP salah ditolak → OTP benar diterima → OTP dipakai ulang ditolak | PASS (2026-12-05, `ops:prod-mode-verify`) |
+| Kuorum sign-off pilot: `PILOT_SIGNOFFS_REQUIRED=2` terbaca di setiap area & kesiapan penanda tangan (2/2); approve tanpa hasil aktual PASS → `PILOT_AREA_NOT_PASS`; 9 tahap tanpa tahap governance | PASS (2026-12-05) |
 | Emergency stop on/off lewat CLI terhadap server berjalan (POST 503, GET 200, pulih) | PASS |
 | Log server tanpa kata sandi/token/kunci/rahasia TOTP | PASS |
 | Backup → verify → restore ke lokasi terpisah (integritas + kepala audit cocok) | PASS |
 | Jangkar audit + cermin ditulis penjadwal; `verify-anchor` | PASS |
-| Preflight: tanpa FAIL teknis; tanpa pemeriksaan DEC/GOV; SEC-MFA PASS | belum dijalankan ulang |
+| Preflight: tanpa FAIL teknis; tanpa pemeriksaan DEC/GOV; SEC-MFA PASS | PASS (2026-12-05) |
 
 Dependensi produksi (`npm audit --omit=dev`, 2026-12-04): frontend 0 dan backend 0 kerentanan.
 

@@ -22,6 +22,8 @@ if [[ ! -f "$BE" ]]; then fail "$BE tidak ada"; else
   [[ "$(ev NODE_ENV)" == production ]] && pass "NODE_ENV=production" || fail "NODE_ENV harus production"
   [[ "$(ev AI_PROVIDER)" == none ]] && pass "AI_PROVIDER=none" || fail "AI_PROVIDER harus none sampai validasi live AI lulus"
   [[ "$(ev MFA_REQUIRED)" != false ]] && pass "MFA wajib" || fail "MFA_REQUIRED=false"
+  ps="$(ev PILOT_SIGNOFFS_REQUIRED)"; [[ -z "$ps" || "$ps" -ge 2 ]] 2>/dev/null && pass "PILOT_SIGNOFFS_REQUIRED=${ps:-2 (bawaan)}" || fail "PILOT_SIGNOFFS_REQUIRED harus ≥ 2 (server menolak start)"
+  grep -Eq '^GOVERNANCE_(REQUIRED_APPROVALS|MFA_REQUIRED)=' "$BE" && warn "$BE masih memuat GOVERNANCE_* (tidak dibaca lagi sejak migrasi 016) — ganti ke MFA_REQUIRED / PILOT_SIGNOFFS_REQUIRED (runbook §12)" || true
   [[ "$(ev TRUST_PROXY)" == true ]] && pass "TRUST_PROXY=true (di balik nginx)" || warn "TRUST_PROXY bukan true: pembatas laju menghitung IP nginx"
   [[ "$(ev CORS_ORIGINS)" == "https://$IPIT_APP_DOMAIN" ]] && pass "CORS_ORIGINS = https://$IPIT_APP_DOMAIN" || fail "CORS_ORIGINS harus tepat https://$IPIT_APP_DOMAIN"
   [[ "$(ev VOLUME_ENCRYPTION_ATTESTED)" == true ]] && pass "atestasi enkripsi volume (bukti S-04 wajib dilampirkan)" || fail "VOLUME_ENCRYPTION_ATTESTED bukan true — buktikan S-04 dahulu (server menolak start)"

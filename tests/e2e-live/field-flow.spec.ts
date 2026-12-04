@@ -345,7 +345,7 @@ test("A. pendaftaran pemuda pendamping (publik, dokumen terenkripsi) → akun di
   await page.locator("#profilePhoto-input").setInputFiles(await syntheticJpeg(SEED + 31));
   await page.locator("#idPhoto-input").setInputFiles(await syntheticJpeg(SEED + 32));
   await next(page);
-  await page.locator("#consentTruth").check(); await page.locator("#consentData").check(); await page.locator("#consentProgram").check();
+  await page.locator("#consentTruth").check(); await page.locator("#consentData").check(); await page.locator("#consentProgram").check(); await page.locator("#consentAiCheck").check();
   await page.getByRole("button", { name: /Kirim Pendaftaran/ }).click();
   const num = page.getByTestId("reg-number");
   await expect(num).toHaveText(/^REG-\d{4}-[A-Z2-9]{8}$/, { timeout: 30_000 });

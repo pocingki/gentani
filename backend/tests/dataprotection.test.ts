@@ -251,8 +251,8 @@ test("DP-BACKUP-ALL: backup/restore/integritas mencakup foto lahan, bukti perset
   await L.uploadLandPhoto(w.d, w.c1, land.id, { data: await jpeg(61), name: "batas.jpg" }, { id: "bk-photo-1", category: "batas-1" });
   await uploadConsentEvidence(w.d, w.c1, s.f.id, { data: await jpeg(62), name: "formulir.jpg" });
   const img = await jpeg(63);
-  await submitRegistration(w.d, { fullName: "Pemuda Cadangan", nik: "3273010202019999", birthPlace: "Bandung", birthDate: "2001-02-03", gender: "L", whatsapp: "081234500019", email: "cadangan@contoh.invalid",
-    provinceName: "Jawa Barat", regencyName: "Bandung", districtName: "Cileunyi", villageName: "Cibiru", address: "Jl. Sintetis", postalCode: "", education: "s1", institution: "Universitas Contoh", occupation: "mahasiswa", experience: "", motivation: "Membantu petani." },
+  await submitRegistration(w.d, { fullName: "Pemuda Cadangan", nik: "3273010302019999", birthPlace: "Bandung", birthDate: "2001-02-03", gender: "L", whatsapp: "081234500019", email: "cadangan@contoh.invalid",
+    provinceName: "Jawa Barat", regencyName: "Bandung", districtName: "Cileunyi", villageName: "Cibiru", address: "Jl. Sintetis", postalCode: "", education: "s1", institution: "Universitas Contoh", occupation: "mahasiswa", experience: "", motivation: "Membantu petani.", consentAiCheck: "true" },
     [{ field: "profilePhoto", data: img, name: "foto.jpg" }, { field: "idPhoto", data: img, name: "ktp.jpg" }]);
   const sources = q.all<{ source: string; n: number }>(w.d.db, "SELECT source, COUNT(*) AS n FROM stored_files GROUP BY source").map((x) => x.source).sort();
   assert.deepEqual(sources, ["consent_evidence", "land_photo", "registration_document"]);

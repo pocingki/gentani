@@ -34,6 +34,8 @@ export async function submitRegistration(d: Deps, fields: Record<string, string>
     const s = sniff(f.data); if (!s || !req.accept.includes(s.mime)) fe[req.id] = "Jenis berkas tidak didukung.";
   }
   if (files.some((f) => !documentRequirements.some((r) => r.id === f.field))) fe.documents = "Berkas tidak dikenal.";
+  // Pemeriksaan otomatis KTP oleh AI WAJIB (keputusan pemilik 2026-12-04): tanpa persetujuan eksplisit pendaftaran tidak diterima.
+  if (fields.consentAiCheck !== "true") fe.consentAiCheck = "Persetujuan pemeriksaan otomatis foto KTP wajib diberikan.";
   if (Object.keys(fe).length) throw bad("Data pendaftaran belum valid. Periksa kembali isian Anda.", fe);
   const nik = v.nik.trim(); const nikHash = hmac(d.cfg.hmacKey, nik);
   if (q.one(d.db, "SELECT 1 FROM youth_registrations WHERE nik_hash = ?", nikHash)) throw conflict("DUPLICATE_REGISTRATION", "NIK ini sudah pernah didaftarkan. Hubungi admin program bila Anda perlu memperbarui pendaftaran.");

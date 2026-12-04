@@ -112,7 +112,7 @@ export function StepReview({
         <Checkbox id="consentProgram" checked={v.consentProgram} onChange={(c) => set("consentProgram", c)} error={errors.consentProgram}>
           {consents.program}
         </Checkbox>
-        <Checkbox id="consentAiCheck" checked={v.consentAiCheck} onChange={(c) => set("consentAiCheck", c)}>
+        <Checkbox id="consentAiCheck" checked={v.consentAiCheck} onChange={(c) => set("consentAiCheck", c)} error={errors.consentAiCheck}>
           {consents.aiCheck}
         </Checkbox>
       </fieldset>

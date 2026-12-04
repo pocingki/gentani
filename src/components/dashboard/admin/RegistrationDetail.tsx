@@ -185,7 +185,7 @@ function CheckCard({ r, onChanged }: { r: Detail; onChanged: () => void }) {
             <span className="text-muted">· {when(c.finishedAt ?? c.createdAt)}{c.trigger === "resubmit" ? " · setelah perbaikan" : c.trigger === "recheck" ? " · diperiksa ulang" : ""}</span>
           </p>
           {c.outcome && !running && <p>{c.reason || OUTCOME_LABEL[c.outcome]}{!c.applied && c.error ? ` (${c.error})` : ""}</p>}
-          <p className="text-muted">{c.aiUsed && c.model ? `Foto KTP & foto profil dibaca AI (${c.model}). AI hanya membaca; perbandingan dilakukan aturan sistem.` : c.skipReason ?? (r.aiCheckConsent ? "" : "Pendaftar tidak menyetujui pemeriksaan AI.")}</p>
+          <p className="text-muted">{c.aiUsed && c.model ? `Foto KTP & foto profil dibaca AI (${c.model}). AI hanya membaca; perbandingan dilakukan aturan sistem.` : c.skipReason ?? (r.aiCheckConsent ? "" : "Pendaftaran lama (sebelum pemeriksaan AI diwajibkan).")}</p>
           {c.findings.length > 0 && (
             <ul className="space-y-1.5">
               {[...c.findings].sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity)).map((f, i) => (

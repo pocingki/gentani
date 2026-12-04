@@ -52,7 +52,7 @@ test("UP-REG-RACE: dua pendaftaran publik paralel NIK sama → satu 201, satu 40
   const w = await makeWorld(); const api = await startApi(w); const img = await jpeg(7, 64);
   const reg = (email: string) => { const f = new FormData();
     const v: Record<string, string> = { fullName: "Pemuda Sintetis", nik: "3273010202019999", birthPlace: "Bandung", birthDate: "2001-02-03", gender: "L", whatsapp: "081234500009", email, provinceId: "32", provinceName: "Jawa Barat", regencyId: "3273", regencyName: "Bandung",
-      districtId: "1", districtName: "Cileunyi", villageId: "1", villageName: "Cibiru", address: "Jl. Sintetis 9", postalCode: "40625", education: "s1", institution: "Universitas Contoh", occupation: "mahasiswa", experience: "", motivation: "Membantu petani di desa." };
+      districtId: "1", districtName: "Cileunyi", villageId: "1", villageName: "Cibiru", address: "Jl. Sintetis 9", postalCode: "40625", education: "s1", institution: "Universitas Contoh", occupation: "mahasiswa", experience: "", motivation: "Membantu petani di desa.", consentAiCheck: "true" };
     for (const [k, x] of Object.entries(v)) f.set(k, x);
     f.set("profilePhoto", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "foto.jpg"); f.set("idPhoto", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "ktp.jpg"); return f; };
   try {

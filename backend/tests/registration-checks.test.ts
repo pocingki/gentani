@@ -135,9 +135,9 @@ test("REG-CHECK: NIK mustahil → tolak otomatis seketika (tanpa AI); NIK ↔ ta
     const pub = (await api.call("POST", "/ipit/registrations/status", { body: { registrationNumber: bad.json.registrationNumber, birthDate: BIRTH } })).json;
     assert.equal(pub.status, "ditolak");
 
-    // Tanggal lahir tidak sesuai NIK (tanpa persetujuan AI → hanya lapis 1, langsung)
+    // Tanggal lahir tidak sesuai NIK → lapis 1 langsung minta perbaikan, AI belum dipanggil (hemat biaya)
     const wrong = "2001-03-04";
-    const s = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010302010041", "typo@contoh.invalid", { birthDate: wrong }, false) });
+    const s = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010302010041", "typo@contoh.invalid", { birthDate: wrong }) });
     const id = idOf(w, s.json.registrationNumber);
     assert.equal(stOf(w, id).status, "perlu-perbaikan"); assert.deepEqual(JSON.parse(stOf(w, id).revision_fields_json!), ["birthDate"]);
     // Pendaftar mengirim tanggal yang tetap salah 3x → putaran ke-4 ditolak
@@ -149,10 +149,11 @@ test("REG-CHECK: NIK mustahil → tolak otomatis seketika (tanpa AI); NIK ↔ ta
       assert.equal(rs.json.status, i < 2 ? "perlu-perbaikan" : "ditolak", `putaran ${i + 1}`);
     }
     assert.match(stOf(w, id).public_note!, /3 kali perbaikan/);
+    assert.equal(prov.calls.filter((c) => c.task === "registration").length, 0, "isian salah diperbaiki dulu sebelum KTP dibaca AI");
   } finally { await api.close(); }
 });
 
-test("REG-CHECK: tanpa persetujuan AI → tidak dikirim ke AI, antrean admin; AI gagal/menolak → antrean admin; AI ragu → admin; keputusan admin lebih dulu → hasil tidak dipakai", async () => {
+test("REG-CHECK: AI gagal/menolak → antrean admin; AI ragu → admin; keputusan admin lebih dulu → hasil tidak dipakai", async () => {
   let mode: "ok" | "refusal" | "ratelimit" | "lowconf" = "ok";
   const w = await aiWorld(() => {
     if (mode === "refusal") throw new AiError("refusal", "Model menolak menjawab.");
@@ -161,18 +162,12 @@ test("REG-CHECK: tanpa persetujuan AI → tidak dikirim ke AI, antrean admin; AI
   });
   const api = await startApi(w); const prov = w.provider as ScriptedProvider; const sa = await api.as("sa@t.id");
   try {
-    const n1 = await api.call("POST", "/ipit/registrations", { form: await regForm(NIK, "tanpa.ai@contoh.invalid", {}, false) }); const id1 = idOf(w, n1.json.registrationNumber);
-    const c1 = { ...q.one<{ status: string; outcome: string }>(w.d.db, "SELECT status, outcome FROM registration_checks WHERE registration_id = ?", id1)! };
-    assert.deepEqual(c1, { status: "unavailable", outcome: "manual" }); assert.equal(prov.calls.length, 0);
-    assert.equal(notified(w, "registration.submitted"), 1);
-    const d1 = (await api.call("GET", `/ipit/registrations/${id1}`, { token: sa })).json;
-    assert.match(d1.check.skipReason, /tidak menyetujui/);
 
     mode = "refusal";
     const n2 = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010302010051", "refusal@contoh.invalid") }); const id2 = idOf(w, n2.json.registrationNumber);
     await processRegistrationChecks(w.d);
     assert.deepEqual({ ...q.one(w.d.db, "SELECT status, outcome FROM registration_checks WHERE registration_id = ?", id2) }, { status: "failed", outcome: "manual" });
-    assert.equal(stOf(w, id2).status, "menunggu-verifikasi"); assert.equal(notified(w, "registration.submitted"), 2);
+    assert.equal(stOf(w, id2).status, "menunggu-verifikasi"); assert.equal(notified(w, "registration.submitted"), 1);
 
     mode = "ratelimit";
     const n3 = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010302010061", "rl@contoh.invalid") }); const id3 = idOf(w, n3.json.registrationNumber);
@@ -194,6 +189,27 @@ test("REG-CHECK: tanpa persetujuan AI → tidak dikirim ke AI, antrean admin; AI
     await processRegistrationChecks(w.d);
     assert.equal(stOf(w, id5).status, "ditolak");
     assert.equal(q.one<{ applied: number }>(w.d.db, "SELECT applied FROM registration_checks WHERE registration_id = ?", id5)!.applied, 0);
+  } finally { await api.close(); }
+});
+
+test("REG-CHECK: persetujuan pemeriksaan AI wajib (tanpa centang → 422); pendaftaran lama tanpa persetujuan tidak pernah dikirim ke AI", async () => {
+  const w = await aiWorld(() => reading()); const api = await startApi(w); const prov = w.provider as ScriptedProvider; const sa = await api.as("sa@t.id");
+  try {
+    // Persetujuan pemeriksaan AI WAJIB: tanpa centang → 422, tidak ada yang tersimpan
+    const n0 = await api.call("POST", "/ipit/registrations", { form: await regForm(NIK, "tanpa.ai@contoh.invalid", {}, false) });
+    assert.equal(n0.status, 422); assert.ok(n0.json.fieldErrors.consentAiCheck);
+    assert.equal(q.all(w.d.db, "SELECT 1 FROM youth_registrations").length, 0);
+    // Pendaftaran lama (sebelum diwajibkan, ai_check_consent=0) → tidak pernah dikirim ke AI, antrean admin
+    const n1 = await api.call("POST", "/ipit/registrations", { form: await regForm(NIK, "lama@contoh.invalid") }); const id1 = idOf(w, n1.json.registrationNumber);
+    q.run(w.d.db, "UPDATE youth_registrations SET ai_check_consent = 0 WHERE id = ?", id1);
+    await processRegistrationChecks(w.d); const before = prov.calls.length;
+    q.run(w.d.db, "DELETE FROM registration_checks WHERE registration_id = ?", id1);
+    q.run(w.d.db, "UPDATE youth_registrations SET status = 'menunggu-verifikasi' WHERE id = ?", id1);
+    assert.equal((await api.call("POST", `/ipit/registrations/${id1}/recheck`, { token: sa })).status, 200);
+    const c1 = { ...q.one<{ status: string; outcome: string }>(w.d.db, "SELECT status, outcome FROM registration_checks WHERE registration_id = ?", id1)! };
+    assert.deepEqual(c1, { status: "unavailable", outcome: "manual" }); assert.equal(prov.calls.length, before);
+    const d1 = (await api.call("GET", `/ipit/registrations/${id1}`, { token: sa })).json;
+    assert.match(d1.check.skipReason, /sebelum pemeriksaan AI diwajibkan/);
   } finally { await api.close(); }
 });
 

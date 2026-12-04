@@ -8,7 +8,7 @@ import { apiFetch, ApiError, IPIT_API_URL } from "./api-client";
  * Kontrak backend yang diharapkan:
  *   POST {API}/ipit/registrations   (multipart/form-data)
  *     - field teks: seluruh `RegistrationValues` (tanpa consent*; backend mencatat waktu persetujuan)
- *     - consentAiCheck="true" bila pendaftar setuju pemeriksaan otomatis oleh AI (opsional)
+ *     - consentAiCheck="true" persetujuan pemeriksaan otomatis foto KTP oleh AI (wajib; ditolak server bila tidak ada)
  *     - file: satu part per id dokumen (`documentRequirements[].id`)
  *   200 → { registrationNumber: string, submittedAt: string }
  *   4xx → { message: string, fieldErrors?: Record<string,string> }

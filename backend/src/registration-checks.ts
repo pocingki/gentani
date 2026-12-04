@@ -65,7 +65,7 @@ const MAX_ATTEMPTS = 3;
 
 /** Apakah lapis AI dapat dijalankan untuk pendaftaran ini? Alasan dicatat (tanpa data pribadi). */
 function aiPlan(d: Deps, r: { ai_check_consent: number }, idMime: string | null): { use: true; model: string } | { use: false; reason: string } {
-  if (!r.ai_check_consent) return { use: false, reason: "Pendaftar tidak menyetujui pemeriksaan AI; admin memeriksa KTP secara manual." };
+  if (!r.ai_check_consent) return { use: false, reason: "Pendaftaran dikirim sebelum pemeriksaan AI diwajibkan (tanpa persetujuan AI); admin memeriksa KTP secara manual." };
   if (!d.provider || d.cfg.ai.provider === "none") return { use: false, reason: "Penyedia AI belum dikonfigurasi (AI_PROVIDER)." };
   const model = d.cfg.ai.models.registration;
   if (!model) return { use: false, reason: "Model AI pemeriksaan pendaftaran belum diatur (AI_MODEL_REGISTRATION)." };
@@ -100,11 +100,13 @@ export function startRegistrationCheck(d: Deps, regId: string, trigger: Trigger)
   const plan = aiPlan(d, r, idDoc?.mime ?? null);
   const id = uuid(); const now = d.now().toISOString();
   const hasHard = det.some((f) => f.severity === "hard");
-  if (hasHard || !plan.use) {
+  // Aturan pasti dilanggar ATAU ada isian yang jelas perlu diperbaiki → putuskan sekarang tanpa AI (hemat biaya; AI membaca KTP setelah perbaikan).
+  const hasFix = det.some((f) => f.severity === "fix");
+  if (hasHard || hasFix || !plan.use) {
     const res = decideOutcome(det, { aiRan: false, autoRevisions: autoRevisions(d, r.id) });
-    const stored: Stored = { findings: det, reason: res.reason, fields: res.fields, ...(!plan.use ? { skipReason: plan.reason } : {}) };
+    const stored: Stored = { findings: det, reason: res.reason, fields: res.fields, ...(!plan.use ? { skipReason: plan.reason } : hasHard || hasFix ? { skipReason: "Foto KTP belum dibaca AI karena isian lain perlu diperbaiki lebih dulu." } : {}) };
     q.run(d.db, "INSERT INTO registration_checks(id,registration_id,revision,trigger,status,outcome,ai_used,findings_enc,attempts,created_at,finished_at) VALUES (?,?,?,?,?,?,0,?,0,?,?)",
-      id, r.id, r.revision_count, trigger, hasHard || plan.use ? "done" : "unavailable", res.outcome, encStored(d, id, stored), now, now);
+      id, r.id, r.revision_count, trigger, hasHard || hasFix || plan.use ? "done" : "unavailable", res.outcome, encStored(d, id, stored), now, now);
     applyOutcome(d, id, r.id, r.revision_count, res, trigger);
   } else {
     q.run(d.db, "INSERT INTO registration_checks(id,registration_id,revision,trigger,status,ai_used,findings_enc,attempts,created_at) VALUES (?,?,?,?,'queued',1,?,0,?)",

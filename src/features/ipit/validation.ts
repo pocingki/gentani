@@ -150,6 +150,7 @@ export function validateConsents(v: RegistrationValues): FieldErrors {
   if (!v.consentTruth) e.consentTruth = "Pernyataan kebenaran data wajib disetujui.";
   if (!v.consentData) e.consentData = "Persetujuan pemrosesan data pribadi wajib diberikan.";
   if (!v.consentProgram) e.consentProgram = "Persetujuan ketentuan program wajib diberikan.";
+  if (!v.consentAiCheck) e.consentAiCheck = "Persetujuan pemeriksaan otomatis foto KTP wajib diberikan.";
   return e;
 }
 

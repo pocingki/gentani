@@ -183,18 +183,18 @@ test("INT-REG-DASH: pendaftaran publik (terenkripsi, batas laju, cegah ganda), s
     const img = await jpeg(7);
     const reg = (nik: string, email = "pemuda.sintetis@contoh.invalid") => { const f = new FormData();
       const v: Record<string, string> = { fullName: "Pemuda Sintetis", nik, birthPlace: "Bandung", birthDate: "2001-02-03", gender: "L", whatsapp: "081234500009", email, provinceId: "32", provinceName: "Jawa Barat", regencyId: "3273", regencyName: "Bandung",
-        districtId: "1", districtName: "Cileunyi", villageId: "1", villageName: "Cibiru", address: "Jl. Sintetis 9", postalCode: "40625", education: "s1", institution: "Universitas Contoh", occupation: "mahasiswa", experience: "", motivation: "Membantu petani di desa." };
+        districtId: "1", districtName: "Cileunyi", villageId: "1", villageName: "Cibiru", address: "Jl. Sintetis 9", postalCode: "40625", education: "s1", institution: "Universitas Contoh", occupation: "mahasiswa", experience: "", motivation: "Membantu petani di desa.", consentAiCheck: "true" };
       for (const [k, x] of Object.entries(v)) f.set(k, x);
       f.set("profilePhoto", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "foto.jpg"); f.set("idPhoto", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "ktp.jpg"); return f; };
-    const r1 = await api.call("POST", "/ipit/registrations", { form: reg("3273010202010001") });
+    const r1 = await api.call("POST", "/ipit/registrations", { form: reg("3273010302010001") });
     assert.equal(r1.status, 201, JSON.stringify(r1.json)); assert.match(r1.json.registrationNumber, /^REG-2026-[A-Z2-9]{8}$/);
     const row = q.one<Record<string, string>>(w.d.db, "SELECT * FROM youth_registrations")!;
     assert.ok(!JSON.stringify(row).includes("081234500009") && !JSON.stringify(row).includes("pemuda.sintetis") && !JSON.stringify(row).includes("3273010202010001"), "PII terenkripsi");
     assert.equal(q.one<{ n: number }>(w.d.db, "SELECT COUNT(*) AS n FROM stored_files WHERE source = 'registration_document'")!.n, 2);
-    assert.equal((await api.call("POST", "/ipit/registrations", { form: reg("3273010202010001", "lain@contoh.invalid") })).json.code, "DUPLICATE_REGISTRATION");
+    assert.equal((await api.call("POST", "/ipit/registrations", { form: reg("3273010302010001", "lain@contoh.invalid") })).json.code, "DUPLICATE_REGISTRATION");
     const noDoc = reg("3273010202010002"); noDoc.delete("idPhoto");
     assert.equal((await api.call("POST", "/ipit/registrations", { form: noDoc })).status, 422);
-    const statuses: number[] = []; for (let i = 0; i < 4; i++) statuses.push((await api.call("POST", "/ipit/registrations", { form: reg(`32730102020100${10 + i}`, `p${i}@contoh.invalid`) })).status);
+    const statuses: number[] = []; for (let i = 0; i < 4; i++) statuses.push((await api.call("POST", "/ipit/registrations", { form: reg(`32730103020100${10 + i}`, `p${i}@contoh.invalid`) })).status);
     assert.ok(statuses.includes(429), `batas laju per IP: ${statuses}`);
     assert.equal((await api.call("GET", "/ipit/applications/me", { token: await api.as("c1@t.id") })).status, 404);
     assert.equal((await api.call("GET", "/ipit/applications/me")).status, 401);

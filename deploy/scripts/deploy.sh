@@ -49,8 +49,12 @@ compose exec -T nginx nginx -s reload
 
 # 7. Verifikasi eksternal (DNS + TLS + proxy) & smoke
 wait_ready "$REL" external 120 || rollback_now "readiness HTTPS eksternal gagal"
-code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$IPIT_APP_DOMAIN/ipit/login")"; [[ "$code" == 200 ]] || rollback_now "halaman login frontend $code"
-hdr="$(curl -sSI --max-time 15 "https://$IPIT_API_DOMAIN/ipit/health")"; grep -qi '^strict-transport-security:' <<<"$hdr" || rollback_now "HSTS tidak ada di API"
+# Dicoba ulang: tepat setelah nginx reload, koneksi pertama bisa gagal sesaat (curl exit 55/56). Dengan set -e, curl yang gagal
+# dulu menghentikan skrip SETELAH rilis aktif tetapi SEBELUM dicatat (2026-12-05) — kini galat curl tidak menghentikan skrip.
+code=000; for _ in 1 2 3 4 5; do code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$IPIT_APP_DOMAIN/ipit/login" || true)"; [[ "$code" == 200 ]] && break; sleep 3; done
+[[ "$code" == 200 ]] || rollback_now "halaman login frontend $code"
+hsts=0; for _ in 1 2 3 4 5; do if curl -sSI --max-time 15 "https://$IPIT_API_DOMAIN/ipit/health" 2>/dev/null | grep -qi '^strict-transport-security:'; then hsts=1; break; fi; sleep 3; done
+[[ "$hsts" == 1 ]] || rollback_now "HSTS tidak ada di API"
 
 # 8. Catat
 mkdir -p "$STATE_DIR"; [[ -n "$PREV" ]] && echo "$PREV" > "$STATE_DIR/previous"; echo "$REL" > "$STATE_DIR/current"

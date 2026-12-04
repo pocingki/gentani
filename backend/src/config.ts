@@ -26,8 +26,10 @@ export type Config = {
   /** Berkas penanda darurat: bila ADA, semua permintaan pengubah data ditolak 503 (baca & login tetap jalan). null = tidak dikonfigurasi. */
   emergencyStopFile: string | null;
   rateLimit: { loginPerMin: number; apiPerMin: number; perUserPerMin: number; ipCeilingPerMin: number };
-  /** Jumlah approver berbeda (yang ditunjuk) untuk menyetujui keputusan pemilik program. Default 2; produksi minimal 2. */
-  governance: { requiredApprovals: number; mfaRequired: boolean; mfaRecoveryHoldHours: number };
+  /** MFA (TOTP) untuk tindakan berisiko (sign-off pilot). required=false hanya di luar produksi. */
+  mfa: { required: boolean; recoveryHoldHours: number };
+  /** Jumlah penanda tangan berbeda (Super Admin/Admin Provinsi ber-MFA) per area sign-off pilot. Default 2; produksi minimal 2. */
+  pilotSignoffsRequired: number;
   ai: {
     provider: "openai" | "fake" | "none";
     apiKey: string | null;
@@ -40,7 +42,8 @@ export type Config = {
     sendImages: boolean;
   };
   /** Retensi dalam hari. null = tidak ada penghapusan otomatis untuk kategori itu. */
-  retentionDays: { aiResults: number | null; attachments: number | null; sessions: number | null; idempotency: number | null };
+  retentionDays: { aiResults: number | null; attachments: number | null; sessions: number | null; idempotency: number | null;
+    landPhotos: number | null; consentEvidence: number | null; registrationDocuments: number | null };
   consent: { required: boolean; noticeVersion: string | null };
   anchor: { file: string | null; mirrorFile: string | null; intervalMin: number; maxAgeMin: number | null };
   /** Atestasi OPERATOR bahwa volume DB/berkas/backup terenkripsi di tingkat disk. Tidak diverifikasi perangkat lunak. */
@@ -92,12 +95,12 @@ export function loadConfig(e: Record<string, string | undefined> = process.env, 
   }
   if (keyring.activeKid === "ephemeral" && keyList) throw new Error('ID kunci "ephemeral" dicadangkan untuk dev');
 
-  const requiredApprovals = e.GOVERNANCE_REQUIRED_APPROVALS?.trim() ? Math.trunc(Number(e.GOVERNANCE_REQUIRED_APPROVALS)) : 2;
-  if (!Number.isInteger(requiredApprovals) || requiredApprovals < 1 || requiredApprovals > 5) throw new Error("GOVERNANCE_REQUIRED_APPROVALS harus bilangan bulat 1..5");
-  if (prod && requiredApprovals < 2) throw new Error("GOVERNANCE_REQUIRED_APPROVALS minimal 2 di produksi (persetujuan dua orang untuk keputusan pemilik program).");
-  // MFA (TOTP) wajib untuk tindakan approver governance. Default AMAN (wajib); hanya dapat dimatikan di luar produksi.
-  const mfaRequired = e.GOVERNANCE_MFA_REQUIRED?.trim() ? e.GOVERNANCE_MFA_REQUIRED.trim() !== "false" : true;
-  if (prod && !mfaRequired) throw new Error("GOVERNANCE_MFA_REQUIRED=false tidak diizinkan di produksi (persetujuan keputusan pemilik program wajib MFA).");
+  const pilotSignoffsRequired = e.PILOT_SIGNOFFS_REQUIRED?.trim() ? Math.trunc(Number(e.PILOT_SIGNOFFS_REQUIRED)) : 2;
+  if (!Number.isInteger(pilotSignoffsRequired) || pilotSignoffsRequired < 1 || pilotSignoffsRequired > 5) throw new Error("PILOT_SIGNOFFS_REQUIRED harus bilangan bulat 1..5");
+  if (prod && pilotSignoffsRequired < 2) throw new Error("PILOT_SIGNOFFS_REQUIRED minimal 2 di produksi (sign-off pilot oleh dua orang).");
+  // MFA (TOTP) untuk tindakan berisiko. Default AMAN (wajib); hanya dapat dimatikan di luar produksi.
+  const mfaRequired = e.MFA_REQUIRED?.trim() ? e.MFA_REQUIRED.trim() !== "false" : true;
+  if (prod && !mfaRequired) throw new Error("MFA_REQUIRED=false tidak diizinkan di produksi.");
   const mfaRecoveryHoldHours = e.MFA_RECOVERY_HOLD_HOURS?.trim() ? Number(e.MFA_RECOVERY_HOLD_HOURS) : 24;
   if (!Number.isFinite(mfaRecoveryHoldHours) || mfaRecoveryHoldHours < 0 || mfaRecoveryHoldHours > 720) throw new Error("MFA_RECOVERY_HOLD_HOURS harus 0..720");
   if (prod && mfaRecoveryHoldHours < 1) throw new Error("MFA_RECOVERY_HOLD_HOURS minimal 1 di produksi (masa tahan setelah pemulihan MFA).");
@@ -122,7 +125,7 @@ export function loadConfig(e: Record<string, string | undefined> = process.env, 
     trustProxy: e.TRUST_PROXY === "true",
     signedUrlTtlSec: num(e.SIGNED_URL_TTL_SEC, 300),
     emergencyStopFile: e.EMERGENCY_STOP_FILE?.trim() || null,
-    governance: { requiredApprovals, mfaRequired, mfaRecoveryHoldHours },
+    mfa: { required: mfaRequired, recoveryHoldHours: mfaRecoveryHoldHours }, pilotSignoffsRequired,
     rateLimit: ((api: number) => ({ loginPerMin: num(e.RATE_LOGIN_PER_MIN, 10), apiPerMin: api, perUserPerMin: num(e.RATE_API_PER_USER_PER_MIN, 300),
       ipCeilingPerMin: Math.max(api, num(e.RATE_API_PER_IP_CEILING_PER_MIN, 3000)) }))(num(e.RATE_API_PER_MIN, 300)),
     ai: {
@@ -134,6 +137,9 @@ export function loadConfig(e: Record<string, string | undefined> = process.env, 
     retentionDays: {
       aiResults: days(e.RETENTION_AI_RESULTS_DAYS, "RETENTION_AI_RESULTS_DAYS"), attachments: days(e.RETENTION_ATTACHMENTS_DAYS, "RETENTION_ATTACHMENTS_DAYS"),
       sessions: days(e.RETENTION_SESSIONS_DAYS, "RETENTION_SESSIONS_DAYS"), idempotency: days(e.RETENTION_IDEMPOTENCY_DAYS, "RETENTION_IDEMPOTENCY_DAYS"),
+      // Berkas foto lahan / bukti consent / dokumen pendaftaran: kosong = tidak pernah di-purge (nilai ditetapkan operator sesuai kebijakan retensi).
+      landPhotos: days(e.RETENTION_LAND_PHOTOS_DAYS, "RETENTION_LAND_PHOTOS_DAYS"), consentEvidence: days(e.RETENTION_CONSENT_EVIDENCE_DAYS, "RETENTION_CONSENT_EVIDENCE_DAYS"),
+      registrationDocuments: days(e.RETENTION_REGISTRATION_DOCUMENTS_DAYS, "RETENTION_REGISTRATION_DOCUMENTS_DAYS"),
     },
     // Default AMAN: persetujuan wajib. Hanya dapat dimatikan di luar produksi (mis. tes lama yang tidak menguji persetujuan).
     consent: { required: prod ? true : e.REQUIRE_CONSENT !== "false", noticeVersion: e.CONSENT_NOTICE_VERSION?.trim() || null },

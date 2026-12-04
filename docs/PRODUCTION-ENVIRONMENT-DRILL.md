@@ -30,7 +30,7 @@ Ini **bukan** hasil staging.
 | P2 | Reverse proxy & TRUST_PROXY | Proxy meneruskan `X-Forwarded-For`; `TRUST_PROXY=true` hanya bila server tidak dapat diakses langsung | `env-drill --burst` (429 walau XFF palsu); konfigurasi proxy | — |
 | P3 | TLS & CORS | Sertifikat valid; HSTS; CORS hanya origin aplikasi | `env-drill` TLS/HSTS/CORS-DENY/CORS-ALLOW | — |
 | P4 | Atestasi enkripsi disk | Volume data & backup terenkripsi (LUKS/BitLocker/penyedia cloud) | Tangkapan konfigurasi; `VOLUME_ENCRYPTION_ATTESTED=true` | — |
-| P5 | Kustodi rahasia/kunci | `DATA_ENC_KEYS`, `HMAC_KEY`, `NIK_ENC_KEY` di secret manager; ≥ 2 kustodian (DEC-15) | Daftar kustodian (jabatan), lokasi penyimpanan, tanpa nilai kunci | — |
+| P5 | Kustodi rahasia/kunci | `DATA_ENC_KEYS`, `HMAC_KEY`, `NIK_ENC_KEY` di secret manager; ≥ 2 kustodian | Daftar kustodian (jabatan), lokasi penyimpanan, tanpa nilai kunci | — |
 | P6 | Backup | `db:backup` terjadwal → `db:verify-backup` | Keluaran JSON verifikasi | — |
 | P7 | Restore ke instance terpisah | `db:restore -- <dir> <db-baru> <dir-baru>` di host lain → `pilot:preflight` di instance itu | Keluaran restore (`auditHeadMatchesManifest: true`) | — |
 | P8 | Verifikasi jangkar audit | `db:verify-anchor` (dan `--restore` pada instance hasil restore) | Keluaran verifikasi | — |

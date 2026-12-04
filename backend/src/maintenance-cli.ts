@@ -15,12 +15,10 @@ import { join } from "node:path";
 import { pilotPreflight } from "./preflight";
 import { emergencyStoppedNow } from "./emergency";
 import { operatorResetMfa } from "./mfa";
-import { activeHolds, decisionHistory, decisionRegister, invalidApprovals, placeHold, releaseHold, type HoldScope } from "./decisions";
-import { designateApprover, listApprovers, revokeApprover } from "./governance-approval";
+import { activeHolds, placeHold, releaseHold, type HoldScope } from "./legal-hold";
 import { retentionReport } from "./retention";
 import { buildPilotReport, computeWorkflow, reportMarkdown, verifyPilotAttachments, verifyPilotChain } from "./pilot";
-import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync, unlinkSync, existsSync } from "node:fs";
+import { writeFileSync, unlinkSync, existsSync } from "node:fs";
 
 const [cmd, ...rest] = process.argv.slice(2); const arg = rest.find((a) => !a.startsWith("--")); const has = (f: string) => rest.includes(f);
 const flag = (f: string) => { const i = rest.indexOf(f); return i >= 0 && rest[i + 1] !== undefined && !rest[i + 1]!.startsWith("--") ? rest[i + 1] : undefined; };
@@ -43,14 +41,7 @@ const USAGE = `Perintah:
   keys-rotate [--rehash-nik]          enkripsi ulang ke kunci aktif (DATA_ENC_ACTIVE_KID)
   rollback --yes-delete-data          batalkan migrasi terakhir (MENGHAPUS DATA)
   retention-report [--assume land_photo=365,...]   inventaris retensi READ-ONLY + jumlah terdampak (nilai --assume ditandai HIPOTETIS)
-  decision-list [--json]              register keputusan pemilik program (status terkini)
-  decision-history <DEC-xx>           riwayat append-only satu keputusan
-  decision-verify                     verifikasi kriptografis setiap keputusan APPROVED (exit 1 bila ada yang tidak sah)
-  approver-grant --email <akun> --decisions DEC-01,DEC-05|ALL --title "Jabatan" --appointment-ref "No. SK" --appointment-file <berkas>
-                                      tunjuk akun aplikasi sebagai approver (berdasar surat penunjukan pemilik program)
-  approver-revoke --id <penunjukan> --reason ".."  |  approver-list
-  mfa-reset --email <akun> --reason ".."   (perangkat & kode pemulihan hilang; sesi dicabut; masa tahan governance berlaku)
-  CATATAN: CLI TIDAK dapat menyetujui keputusan. Persetujuan = API /ipit/governance (akun approver yang ditunjuk + kata sandi, kuorum).
+  mfa-reset --email <akun> --reason ".."   (perangkat & kode pemulihan hilang; sesi dicabut; masa tahan step-up berlaku)
   legal-hold-place --scope farmer|land|report|registration|file --scope-id <id> --reason ".." [--ref ..]
   legal-hold-release --hold-id <id> --reason ".."  |  legal-hold-list
   emergency-stop on --reason ".." | off --reason ".." | status   (butuh EMERGENCY_STOP_FILE)
@@ -84,7 +75,7 @@ if (cmd === "pilot-preflight") {
     const r = await pilotPreflight({ db, store, cfg }, { verifyFiles: has("--verify-files"), migrationsDir: join(import.meta.dirname, "..", "migrations") });
     if (has("--json")) console.log(JSON.stringify(r, null, 2));
     else { for (const c of r.checks) console.log(`${c.status.padEnd(8)} ${c.category.padEnd(9)} ${c.id.padEnd(20)} ${c.title} — ${c.detail}`); console.log(`
-Ringkasan: ${JSON.stringify(r.summary)} → ${r.ready ? "tanpa FAIL & keputusan Gate B lengkap (MANUAL tetap wajib dibuktikan)" : `BELUM SIAP; keputusan Gate B terbuka: ${r.gateBDecisionsOpen.join(", ") || "-"}`}`); }
+Ringkasan: ${JSON.stringify(r.summary)} → ${r.ready ? "tanpa FAIL (MANUAL tetap wajib dibuktikan)" : "BELUM SIAP: ada FAIL"}`); }
     process.exitCode = r.ready ? 0 : 1;
   } finally { db.close(); }
   process.exit();
@@ -119,8 +110,8 @@ if (cmd === "restore") {
   if (!arg) { console.error("Pemakaian: npm run db:verify-backup -- <dir-backup>"); process.exitCode = 1; }
   else { const v = verifyBackup(cfg.keyring, arg); console.log(JSON.stringify({ ok: v.ok, problems: v.problems, createdAt: v.manifest?.createdAt, files: v.manifest?.files.length, keyId: v.manifest?.keyId }, null, 2)); process.exitCode = v.ok ? 0 : 1; }
 } else {
-  // Emergency stop: perintah yang mengubah data/kebijakan ditolak selama mode darurat (keys-rotate, legal hold, approver-revoke tetap: remediasi/protektif).
-  const BLOCKED_IN_EMERGENCY = (c: string | undefined) => c === "decision-record" || c === "approver-grant" || c === "mfa-reset" || c === "rollback" || (c === "retention" && has("--execute"));
+  // Emergency stop: perintah yang mengubah data/kebijakan ditolak selama mode darurat (keys-rotate & legal hold tetap: remediasi/protektif).
+  const BLOCKED_IN_EMERGENCY = (c: string | undefined) => c === "mfa-reset" || c === "rollback" || (c === "retention" && has("--execute"));
   if (BLOCKED_IN_EMERGENCY(cmd) && emergencyStoppedNow(cfg)) { console.error(`Ditolak: mode darurat aktif (${cfg.emergencyStopFile}). Matikan dulu: npm run ops:emergency-stop -- off --reason "..."`); process.exit(3); }
   const d = createDeps(cfg);
   try {
@@ -135,26 +126,7 @@ if (cmd === "restore") {
       if (a) for (const part of a.split(",")) { const [k, v] = part.split("="); if (k && Number(v) > 0) assume[k.trim()] = Math.floor(Number(v)); }
       console.log(JSON.stringify(retentionReport(d, assume), null, 2));
     }
-    else if (cmd === "decision-list") {
-      const reg = decisionRegister(d);
-      if (has("--json")) console.log(JSON.stringify(reg, null, 2));
-      else for (const x of reg) console.log(`${x.id}  ${(x.effectiveStatus === "none" ? "BELUM-DICATAT" : x.effectiveStatus).toUpperCase().padEnd(14)} ${x.gateB ? "[Gate B]" : "        "} ${x.title}${x.effectiveStatus === "approved" ? ` — ${x.current!.approverRole}, ${x.current!.decidedOn}, bukti ${x.current!.evidenceRef}` : x.effectiveStatus === "invalid" ? ` — TIDAK SAH: ${x.problems[0]}` : ""}`);
-    }
-    else if (cmd === "decision-history") { if (!arg) throw new Error("Pemakaian: decision-history DEC-xx"); console.log(JSON.stringify(decisionHistory(d.db, arg), null, 2)); }
-    else if (cmd === "decision-verify") { const bad = invalidApprovals(d); console.log(JSON.stringify({ ok: !bad.length, invalid: bad }, null, 2)); process.exitCode = bad.length ? 1 : 0; }
-    else if (cmd === "decision-record") {
-      // Jalur lama DITUTUP: operator server bukan pemilik program; identitas CLI hanya dinyatakan sendiri.
-      throw new Error("decision-record tidak lagi tersedia: keputusan pemilik program hanya dapat disetujui lewat API /ipit/governance oleh akun approver yang DITUNJUK (re-autentikasi kata sandi, kuorum GOVERNANCE_REQUIRED_APPROVALS). Lihat docs/GOVERNANCE-APPROVAL-INTEGRITY.md.");
-    }
-    else if (cmd === "approver-grant") {
-      const f = flag("--appointment-file"); const decs = flag("--decisions") ?? "";
-      const id = designateApprover(d, { userEmail: flag("--email") ?? "", decisions: decs.toUpperCase() === "ALL" ? "*" : decs.split(","), title: flag("--title") ?? "", appointmentRef: flag("--appointment-ref") ?? "",
-        appointmentSha256: f ? createHash("sha256").update(readFileSync(f)).digest("hex") : "" }, actor);
-      console.log(JSON.stringify({ designationId: id, note: "Pemilik program wajib memverifikasi penunjukan ini terhadap surat aslinya (preflight GOV-APPROVERS)." }, null, 2));
-    }
-    else if (cmd === "mfa-reset") { const r = operatorResetMfa(d, flag("--email") ?? "", flag("--reason") ?? "", actor); console.log(`MFA direset untuk pengguna ${r.userId}. Semua sesi dicabut; tindakan governance ditahan ${cfg.governance.mfaRecoveryHoldHours} jam. Pengguna wajib mendaftar ulang.`); }
-    else if (cmd === "approver-revoke") { revokeApprover(d, flag("--id") ?? "", flag("--reason") ?? "", actor); console.log("Penunjukan dicabut (tercatat di audit)."); }
-    else if (cmd === "approver-list") { console.log(JSON.stringify(listApprovers(d.db), null, 2)); }
+    else if (cmd === "mfa-reset") { const r = operatorResetMfa(d, flag("--email") ?? "", flag("--reason") ?? "", actor); console.log(`MFA direset untuk pengguna ${r.userId}. Semua sesi dicabut; tindakan ber-step-up (sign-off pilot) ditahan ${cfg.mfa.recoveryHoldHours} jam. Pengguna wajib mendaftar ulang.`); }
     else if (cmd === "legal-hold-place") { console.log(JSON.stringify({ holdId: placeHold(d.db, { scope: (flag("--scope") ?? "") as HoldScope, scopeId: flag("--scope-id") ?? "", reason: flag("--reason") ?? "", reference: flag("--ref") }, actor, d.now()) })); }
     else if (cmd === "legal-hold-release") { releaseHold(d.db, flag("--hold-id") ?? "", flag("--reason") ?? "", actor, d.now()); console.log("Hold dilepas (tercatat di audit)."); }
     else if (cmd === "legal-hold-list") { console.log(JSON.stringify(activeHolds(d.db), null, 2)); }

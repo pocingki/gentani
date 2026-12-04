@@ -51,7 +51,7 @@ Bukti: keluaran `lsblk -f`/`cryptsetup status` atau konfigurasi penyedia. Baru s
 
 Hasil: ______
 
-## S-05 Rahasia & kustodi kunci (DEC-15 menentukan kustodian final)
+## S-05 Rahasia & kustodi kunci (kustodian final ditetapkan operator)
 
 1. Buat kunci staging baru (base64 32 byte). **Jangan** memakai kunci produksi atau kunci dari dokumen/tiket.
 2. Simpan di secret manager atau berkas 0400 di `/run/secrets`. Catat kustodian (jabatan, ≥ 2 orang) dan lokasi salinan kunci untuk pemulihan backup.
@@ -146,31 +146,26 @@ Skenario: dugaan kebocoran kunci data.
 2. Kumpulkan log dan audit.
 3. `keys:rotate` dengan kunci baru (diizinkan saat darurat).
 4. `db:check` + `db:verify-anchor`.
-5. Laporan sesuai SOP-12 (DRAFT, menunggu DEC-05).
+5. Laporan sesuai SOP-12 (DRAFT).
 6. `ops:emergency-stop off`.
 
 Catat waktu tiap langkah.
 
 Hasil: ______
 
-## S-15 Persetujuan keputusan pemilik (governance)
+## S-15 Step-up MFA penanda tangan pilot
 
-1. `GOVERNANCE_REQUIRED_APPROVALS` diisi (minimal 2 di produksi; server menolak start bila kurang).
-2. Uji dengan akun dan SK **sintetis** di staging:
-   - `governance:approver-grant` untuk dua akun uji pada satu keputusan uji;
-   - kedua approver uji mendaftarkan MFA di **Dashboard → Keamanan Akun (MFA)** dengan **memindai QR** memakai aplikasi autentikator **nyata** di ponsel (bukan simulasi). Prosedur lengkap RA-01..RA-13: `docs/REAL-AUTHENTICATOR-VALIDATION.md`;
-   - proposal lewat UI **Dashboard → Keputusan Pemilik** (Super Admin);
-   - Super Admin yang tidak ditunjuk tidak diberi tombol setujui; panggilan API langsung → 403;
+1. `MFA_REQUIRED=true` dan `PILOT_SIGNOFFS_REQUIRED` diisi (minimal 2 di produksi; server menolak start bila kurang).
+2. Uji dengan akun **sintetis** di staging:
+   - dua akun Super Admin/Admin Provinsi uji mendaftarkan MFA di **Dashboard → Keamanan Akun (MFA)** dengan **memindai QR** memakai aplikasi autentikator **nyata** di ponsel (bukan simulasi). Prosedur lengkap RA-01..RA-13: `docs/REAL-AUTHENTICATOR-VALIDATION.md`;
+   - sign-off pilot (Dashboard → Pilot) tanpa MFA aktif → ditolak `MFA_ENROLLMENT_REQUIRED`; akun reviewer/pendamping → 403 `PILOT_SIGNER`;
    - OTP salah → ditolak; 5× salah → terkunci 15 menit;
-   - dua approver menyetujui lewat UI (kata sandi + OTP) → APPROVED & terverifikasi;
-   - drill pemulihan: satu approver memakai kode pemulihan → wajib daftar ulang, persetujuan ditahan `MFA_RECOVERY_HOLD_HOURS`;
-   - `npm run governance:verify` → ok.
-3. Cabut penunjukan uji (`governance:approver-revoke`) dan cabut keputusan uji (`/revoke`) **sebelum** data pilot masuk. Catatan uji tetap ada (append-only), jadi DB staging gladi pilot sebaiknya dibuat ulang.
-4. Pemilik program menerima `governance:approvers` dan memverifikasinya terhadap SK asli.
-5. `pilot:preflight`: `GOV-APPROVER-MFA` = PASS (semua approver aktif ber-MFA).
+   - drill pemulihan: satu akun memakai kode pemulihan → wajib daftar ulang, sign-off ditahan `MFA_RECOVERY_HOLD_HOURS`.
+3. Catatan uji sign-off bersifat append-only, jadi DB staging gladi pilot sebaiknya dibuat ulang sebelum data pilot masuk.
+4. `pilot:preflight`: `SEC-MFA` = PASS (cukup penanda tangan aktif ber-MFA).
 
 Hasil: ______
 
 ## Kriteria selesai staging
 
-Semua butir S-01..S-15 punya bukti, dan `pilot:preflight` di staging tanpa FAIL teknis. Ini **bukan** Gate B: Gate B tetap memerlukan keputusan pemilik (DEC-xx) dan uji perangkat lapangan.
+Semua butir S-01..S-15 punya bukti, dan `pilot:preflight` di staging tanpa FAIL teknis. Ini belum berarti pilot siap: tahapan pilot tetap memerlukan hasil uji aktual, evidence, dan uji perangkat lapangan (`docs/PILOT-TEST-PLAN.md`).

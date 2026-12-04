@@ -1,5 +1,7 @@
 # Independent Security Review — 2026-12-04
 
+> **Catatan 2026-12-05 (dokumen historis):** sistem register Keputusan Pemilik Program (DEC-01..18, proposal/kuorum approver, rute `/ipit/governance/*`) telah dihapus — migrasi `016_remove_owner_decisions`. Rujukan DEC, approver governance, dan dokumen governance yang dihapus di bawah ini hanya mencatat keadaan saat dokumen ditulis. Keadaan terkini: `README.md` bagian "Operasi pilot" dan `docs/CONTROLLED-PILOT-EXECUTION.md`.
+
 **Metode:**
 - Kode sumber backend diperiksa langsung, tidak mengandalkan laporan audit sebelumnya.
 - Setiap dugaan **direproduksi** dengan tes atau skrip lebih dulu, lalu diperbaiki.

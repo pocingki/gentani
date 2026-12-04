@@ -2,7 +2,7 @@
 
 > Mode demo, store data contoh di browser, sesi/peran tiruan, dan fallback mock **dihapus dari kode**, bukan sekadar disembunyikan.
 > Semua halaman membaca dan menulis lewat backend IPIT. Tanpa `NEXT_PUBLIC_IPIT_API_URL` setiap layanan mengembalikan galat konfigurasi nyata, tanpa data pengganti.
-> DEC-01..18 tetap PENDING. Reward produksi tetap DISABLED. Tidak ada data nyata yang diubah atau dihapus. Tidak ada deployment.
+> Reward produksi tetap DISABLED. (Sistem register Keputusan Pemilik DEC-01..18 dihapus 2026-12-05, migrasi 016.) Tidak ada data nyata yang diubah atau dihapus. Tidak ada deployment.
 
 ## 1. Yang dihapus atau diganti
 
@@ -29,7 +29,7 @@
 
 | Fitur | Backend | Frontend |
 |---|---|---|
-| Notifikasi | Migrasi `012_notifications` (pemilik saja; hanya `read_at` dapat diubah, sekali, trigger DB). Dibuat **dalam transaksi peristiwa sumber**: keputusan tinjauan laporan, permintaan koreksi, tinjauan lahan, usulan keputusan governance (ke approver yang cakupannya cocok). Aktor & akun nonaktif tidak menerima. `GET /ipit/notifications`, `GET …/unread-count`, `POST …/{id}/read`, `POST …/read-all` | Halaman Notifikasi (berhalaman, filter belum dibaca, tandai dibaca), lencana jumlah, daftar di overview dengan tautan |
+| Notifikasi | Migrasi `012_notifications` (pemilik saja; hanya `read_at` dapat diubah, sekali, trigger DB). Dibuat **dalam transaksi peristiwa sumber**: keputusan tinjauan laporan, permintaan koreksi, tinjauan lahan. Aktor & akun nonaktif tidak menerima. `GET /ipit/notifications`, `GET …/unread-count`, `POST …/{id}/read`, `POST …/read-all` | Halaman Notifikasi (berhalaman, filter belum dibaca, tandai dibaca), lencana jumlah, daftar di overview dengan tautan |
 | Ganti kata sandi | `POST /ipit/auth/password`: wajib sandi saat ini (salah → dihitung ke penguncian), 10–200, berbeda; sesi lain dicabut; diaudit; rate-limit | Halaman Profil dan Pengaturan |
 | Atur ulang kata sandi oleh Super Admin | `POST /ipit/admin/users/{id}/password-reset`: alasan wajib; bukan akun sendiri; semua sesi target dicabut; diaudit | Halaman Pengguna |
 | Administrasi pengguna | Endpoint `/ipit/admin/users` yang sudah ada | Halaman Pengguna: daftar, cari, buat, ubah peran/provinsi/batas tinjau, aktif/nonaktif |

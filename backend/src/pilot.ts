@@ -5,7 +5,7 @@
 // - PASS hanya bila evidence terakhir = PASS, dari lingkungan NYATA (staging/field), memenuhi syarat uji (lampiran ber-SHA-256, perangkat,
 //   autentikator, laporan diagnostik Android nyata bila diwajibkan), DAN diterima verifikator pihak kedua (bukan pencatat).
 // - local/ci tidak pernah menghasilkan PASS (tes otomatis ≠ bukti pilot). Diagnostik yang dibuat otomasi (navigator.webdriver) ditolak sebagai bukti perangkat.
-// - Keputusan DEC-01..18 dibaca dari register governance resmi (effectiveDecision); modul ini tidak dapat menyetujui keputusan apa pun.
+// - Status pilot ditentukan oleh kesiapan infrastruktur, hasil uji nyata, evidence terverifikasi, dan penanda tangan ber-MFA (dihitung dari sistem).
 // - Evidence ditolak bila memuat kredensial/rahasia MFA/kode pemulihan/NIK/kunci (findSensitive).
 // - Modul ini tidak mengubah data operasional (petani, lahan, laporan, reward).
 import { createHash } from "node:crypto";
@@ -15,15 +15,15 @@ import { q, tx } from "./db";
 import { sha256, uuid } from "./crypto";
 import { audit } from "./audit";
 import { HttpError, bad, conflict, forbidden, notFound } from "./http";
-import { DECISIONS, effectiveDecision } from "./decisions";
-import { requireGovernanceMfa, mfaHoldUntil } from "./mfa";
-import { reauth } from "./governance-approval";
+import { reauth, requireStepUpMfa, mfaHoldUntil } from "./mfa";
 import { PILOT_PLAN_VERSION, PILOT_STAGES, PILOT_TESTS, REAL_ENVS, SIGNOFF_AREAS, testDef, type PilotEnv, type StageDef, type TestDef } from "./pilot-plan";
 
 export type PilotStatus = "NOT STARTED" | "BLOCKED" | "READY" | "IN PROGRESS" | "PASS" | "FAIL" | "NOT VERIFIED";
 export const PILOT_STATUSES: PilotStatus[] = ["NOT STARTED", "BLOCKED", "READY", "IN PROGRESS", "PASS", "FAIL", "NOT VERIFIED"];
 type Result = "PASS" | "FAIL" | "BLOCKED";
 const OPS: Role[] = ["super_admin", "provincial_admin"];
+/** Peran yang boleh memberi sign-off area pilot (kata sandi + MFA). */
+const SIGNERS: Role[] = OPS;
 const ALL: Role[] = ["super_admin", "provincial_admin", "reviewer", "youth_companion"];
 
 // ------------------------------------------------------------------ Penyaringan data sensitif
@@ -257,33 +257,28 @@ function aggregate(tests: TestState[], prereqOk: boolean): { status: PilotStatus
 }
 export type StageState = { id: string; n: number; title: string; description: string; status: PilotStatus; reasons: string[]; prerequisites: string[]; tests: TestState[]; computed?: Record<string, unknown> };
 export type AreaState = { id: string; title: string; status: PilotStatus; reasons: string[]; snapshotHash: string; required: number; approvals: { by: string; at: string; note: string }[]; rejections: { by: string; at: string; note: string }[]; staleSignoffs: number; signed: boolean };
-export type Workflow = { planVersion: string; generatedAt: string; stages: StageState[]; areas: AreaState[]; chain: ReturnType<typeof verifyPilotChain>; attachments: Awaited<ReturnType<typeof verifyPilotAttachments>> | null; decisions: { id: string; title: string; gateB: boolean; status: string }[]; approverReadiness: { required: number; ready: number; approvers: { name: string; mfa: boolean; hold: string | null }[] }; pilotComplete: boolean; rewardProduction: { status: "DISABLED"; reason: string } };
+export type Workflow = { planVersion: string; generatedAt: string; stages: StageState[]; areas: AreaState[]; chain: ReturnType<typeof verifyPilotChain>; attachments: Awaited<ReturnType<typeof verifyPilotAttachments>> | null; signerReadiness: { required: number; ready: number; signers: { name: string; role: string; mfa: boolean; hold: string | null }[] }; pilotComplete: boolean; rewardProduction: { status: "DISABLED"; reason: string } };
 
 export async function computeWorkflow(d: Pick<Deps, "db" | "cfg" | "now" | "store">, o: { verifyFiles?: boolean } = {}): Promise<Workflow> {
   const recs = load(d.db);
   const states = new Map(PILOT_TESTS.map((t) => [t.id, testStateFrom(d.db, t, recs)]));
   const chain = verifyPilotChain(d.db);
   const attachments = o.verifyFiles === false ? null : await verifyPilotAttachments(d);
-  const decisions = DECISIONS.map((x) => ({ id: x.id, title: x.title, gateB: x.gateB, status: effectiveDecision(d, x.id).status as string }));
-  const required = d.cfg.governance.requiredApprovals;
-  const approverRows = q.all<{ user_id: string; name: string; mfa: string | null }>(d.db, "SELECT DISTINCT g.user_id, u.name, m.status AS mfa FROM governance_approvers g JOIN users u ON u.id = g.user_id LEFT JOIN user_mfa m ON m.user_id = g.user_id WHERE g.revoked_at IS NULL AND u.active = 1");
-  const approvers = approverRows.map((a) => ({ name: a.name, mfa: a.mfa === "active", hold: mfaHoldUntil(d, a.user_id) }));
-  const readyApprovers = approvers.filter((a) => (a.mfa || !d.cfg.governance.mfaRequired) && !a.hold).length;
+  const required = d.cfg.pilotSignoffsRequired;
+  // Penanda tangan sign-off = akun aktif Super Admin / Admin Provinsi; siap bila MFA aktif dan tidak dalam masa tahan pemulihan.
+  const signerRows = q.all<{ id: string; name: string; role: string; mfa: string | null }>(d.db, `SELECT u.id, u.name, u.role, m.status AS mfa FROM users u LEFT JOIN user_mfa m ON m.user_id = u.id WHERE u.active = 1 AND u.role IN (${SIGNERS.map(() => "?").join(",")}) ORDER BY u.name`, ...SIGNERS);
+  const signers = signerRows.map((a) => ({ name: a.name, role: a.role, mfa: a.mfa === "active", hold: mfaHoldUntil(d, a.id) }));
+  const readySigners = signers.filter((a) => (a.mfa || !d.cfg.mfa.required) && !a.hold).length;
 
   const out: StageState[] = []; const byId = new Map<string, StageState>();
   const prereqOk = (st: StageDef) => st.prerequisites.every((p) => byId.get(p)?.status === "PASS");
-  const evidenceStages = PILOT_STAGES.filter((x) => x.n <= 8).map((x) => x.id);
+  const evidenceStages = PILOT_STAGES.filter((x) => !x.computed || x.computed === "signer-mfa").map((x) => x.id);
   for (const st of PILOT_STAGES) {
     const tests = st.tests.map((id) => states.get(id)!);
     let res = aggregate(tests, prereqOk(st)); let computed: Record<string, unknown> | undefined;
-    if (st.computed === "governance-decisions") {
-      const gate = decisions.filter((x) => x.gateB); const invalid = decisions.filter((x) => x.status === "invalid"); const open = gate.filter((x) => x.status !== "approved");
-      computed = { gateBDecisions: gate.length, approved: decisions.filter((x) => x.status === "approved").length, pending: decisions.filter((x) => x.status !== "approved").map((x) => x.id) };
-      res = invalid.length ? { status: "FAIL", reasons: [`Catatan keputusan tidak sah: ${invalid.map((x) => x.id).join(", ")}`] }
-        : open.length ? { status: "BLOCKED", reasons: [`Keputusan pemilik belum APPROVED lewat governance resmi: ${open.map((x) => x.id).join(", ")}`] } : { status: "PASS", reasons: [] };
-    } else if (st.computed === "approver-mfa") {
-      computed = { required, ready: readyApprovers };
-      if (readyApprovers < required && res.status !== "FAIL") res = { status: "BLOCKED", reasons: [`Approver ditunjuk ber-MFA aktif (tanpa masa tahan): ${readyApprovers}/${required}.`, ...res.reasons] };
+    if (st.computed === "signer-mfa") {
+      computed = { required, ready: readySigners };
+      if (readySigners < required && res.status !== "FAIL") res = { status: "BLOCKED", reasons: [`Penanda tangan (Super Admin/Admin Provinsi) ber-MFA aktif tanpa masa tahan: ${readySigners}/${required}.`, ...res.reasons] };
     } else if (st.computed === "evidence-integrity") {
       const pending = evidenceStages.filter((id) => byId.get(id)?.status !== "PASS");
       computed = { chainIntact: chain.intact, entries: chain.entries, attachmentsOk: attachments?.ok ?? null };
@@ -299,8 +294,7 @@ export async function computeWorkflow(d: Pick<Deps, "db" | "cfg" | "now" | "stor
   const signoffs = recs.filter((r) => r.kind === "signoff");
   const areas: AreaState[] = SIGNOFF_AREAS.map((a) => {
     const ts = a.tests.map((id) => states.get(id)!); const sts = a.stages.map((id) => byId.get(id)!);
-    const snapshotHash = sha256(JSON.stringify(["ipit-pilot-area-v1", a.id, ts.map((t) => [t.id, t.status, t.latest?.id ?? null, t.acceptedReviewIds]), sts.map((x) => [x.id, x.status]),
-      a.stages.includes("governance") ? decisions.map((x) => [x.id, x.status]) : []]));
+    const snapshotHash = sha256(JSON.stringify(["ipit-pilot-area-v2", a.id, ts.map((t) => [t.id, t.status, t.latest?.id ?? null, t.acceptedReviewIds]), sts.map((x) => [x.id, x.status])]));
     const notPass = [...ts.filter((t) => t.status !== "PASS").map((t) => `${t.id}: ${t.status}`), ...sts.filter((x) => x.status !== "PASS").map((x) => `Tahap ${x.n}: ${x.status}`)];
     const cur = signoffs.filter((r) => r.ref_id === a.id && r.body.snapshotHash === snapshotHash);
     const approvals = cur.filter((r) => r.body.decision === "approve").map((r) => ({ by: name(d.db, r.actor_id), at: r.at, note: r.body.note as string, uid: r.actor_id }));
@@ -315,30 +309,29 @@ export async function computeWorkflow(d: Pick<Deps, "db" | "cfg" | "now" | "stor
     const opsPass = so.tests.every((t) => t.status === "PASS"); const evOk = byId.get("evidence")!.status === "PASS";
     if (areas.some((a) => a.rejections.length)) { so.status = "FAIL"; so.reasons = areas.filter((a) => a.rejections.length).map((a) => `Sign-off ditolak: ${a.title}`); }
     else if (opsPass && evOk && areas.every((a) => a.signed)) { so.status = "PASS"; so.reasons = []; }
-    else if (so.status === "PASS") { so.status = "IN PROGRESS"; so.reasons = areas.filter((a) => !a.signed).map((a) => `Belum sign-off: ${a.title} (${a.approvals.length}/${a.required})`); if (!evOk) so.reasons.unshift("Tahap 9 (evidence) belum PASS."); }
+    else if (so.status === "PASS") { so.status = "IN PROGRESS"; so.reasons = areas.filter((a) => !a.signed).map((a) => `Belum sign-off: ${a.title} (${a.approvals.length}/${a.required})`); if (!evOk) so.reasons.unshift(`Tahap ${byId.get("evidence")!.n} (evidence) belum PASS.`); }
   }
   const pilotComplete = so.status === "PASS";
-  return { planVersion: PILOT_PLAN_VERSION, generatedAt: d.now().toISOString(), stages: out, areas, chain, attachments, decisions, approverReadiness: { required, ready: readyApprovers, approvers }, pilotComplete,
-    rewardProduction: { status: "DISABLED", reason: "Modul pilot tidak mengaktifkan reward. Reward produksi tetap nonaktif sampai DEC-01/DEC-02/DEC-17 APPROVED lewat governance resmi, kebijakan reward disetujui, dan preflight DATA-REWARD-* PASS." } };
+  return { planVersion: PILOT_PLAN_VERSION, generatedAt: d.now().toISOString(), stages: out, areas, chain, attachments, signerReadiness: { required, ready: readySigners, signers }, pilotComplete,
+    rewardProduction: { status: "DISABLED", reason: "Modul pilot tidak mengaktifkan reward. Reward produksi mengikuti konfigurasi dan kebijakan reward yang disetujui (empat mata); preflight DATA-REWARD-* harus PASS." } };
 }
 
 // ------------------------------------------------------------------ Sign-off
 export async function signOff(d: Deps, user: User | null, b: Record<string, unknown>) {
   const u = need(user, ALL);
-  const isApprover = !!q.one(d.db, "SELECT 1 FROM governance_approvers WHERE user_id = ? AND revoked_at IS NULL", u.id);
-  if (u.role !== "super_admin" && !isApprover) throw forbidden("Sign-off pilot hanya oleh Super Admin atau approver governance yang ditunjuk.", "PILOT_SIGNER");
+  if (!SIGNERS.includes(u.role)) throw forbidden("Sign-off pilot hanya oleh Super Admin atau Admin Provinsi.", "PILOT_SIGNER");
   const area = SIGNOFF_AREAS.find((a) => a.id === s(b.area, 40)); if (!area) throw notFound("Area sign-off");
   const decision = s(b.decision, 10); if (decision !== "approve" && decision !== "reject") throw bad("Keputusan sign-off: approve atau reject.", { decision: "approve/reject" });
   const note = s(b.note, 1000); if (note.length < 10) throw bad("Catatan sign-off wajib (min. 10 karakter): dasar keputusan.", { note: "Catatan wajib." });
   rejectSensitive("catatan sign-off", [note]);
   await reauth(d, u, b.password, "pilot.signoff");
-  requireGovernanceMfa(d, u, b.otp, "pilot.signoff");
+  requireStepUpMfa(d, u, b.otp, "pilot.signoff");
   const wf = await computeWorkflow(d);
   const st = wf.areas.find((a) => a.id === area.id)!;
   if (decision === "approve" && st.status !== "PASS") throw conflict("PILOT_AREA_NOT_PASS", `Area belum dapat disetujui — hasil aktual belum PASS (${st.reasons.slice(0, 5).join("; ")}). Tes otomatis yang lulus tidak cukup.`, { reasons: st.reasons });
   if (q.all<RecordRow>(d.db, "SELECT * FROM pilot_records WHERE kind = 'signoff' AND ref_id = ? AND actor_id = ?", area.id, u.id).some((r) => (JSON.parse(r.body_json) as Record<string, unknown>).snapshotHash === st.snapshotHash))
     throw conflict("PILOT_ALREADY_SIGNED", "Anda sudah memberi sign-off untuk hasil area ini.");
-  const rec = tx(d.db, () => { const r = append(d, u, "signoff", null, area.id, { area: area.id, decision, note, snapshotHash: st.snapshotHash, areaStatus: st.status, signerIsApprover: isApprover }); audit(d.db, u, "pilot.signoff", "pilot_record", r.id, { area: area.id, decision, snapshotHash: st.snapshotHash }, d.now()); return r; });
+  const rec = tx(d.db, () => { const r = append(d, u, "signoff", null, area.id, { area: area.id, decision, note, snapshotHash: st.snapshotHash, areaStatus: st.status, signerRole: u.role }); audit(d.db, u, "pilot.signoff", "pilot_record", r.id, { area: area.id, decision, snapshotHash: st.snapshotHash }, d.now()); return r; });
   return { id: rec.id, area: (await computeWorkflow(d, { verifyFiles: false })).areas.find((a) => a.id === area.id)! };
 }
 
@@ -375,9 +368,7 @@ export function reportMarkdown(r: PilotReport): string {
     `- Lampiran: ${r.attachments ? (r.attachments.ok ? `utuh (${r.attachments.total})` : `RUSAK/HILANG ${[...r.attachments.missing, ...r.attachments.mismatch, ...r.attachments.unreadable].length}`) : "tidak diperiksa"}`,
     `- **Pilot selesai: ${r.pilotComplete ? "YA" : "TIDAK"}** · Reward produksi: **${r.rewardProduction.status}**`, "", `> ${r.statement}`, "", "## Tahapan", "", "| # | Tahap | Status | Catatan |", "|---|---|---|---|");
   for (const s of r.stages) L.push(`| ${s.n} | ${md(s.title)} | **${s.status}** | ${md(s.reasons.slice(0, 3).join("; "))} |`);
-  L.push("", "## Keputusan pemilik (register governance)", "", "| ID | Gate B | Status |", "|---|---|---|");
-  for (const x of r.decisions) L.push(`| ${x.id} | ${x.gateB ? "ya" : "—"} | ${x.status} |`);
-  L.push("", `Approver ber-MFA siap: ${r.approverReadiness.ready}/${r.approverReadiness.required}`, "", "## Sign-off", "", "| Area | Hasil aktual | Sign-off | Catatan |", "|---|---|---|---|");
+  L.push("", `Penanda tangan ber-MFA siap: ${r.signerReadiness.ready}/${r.signerReadiness.required}`, "", "## Sign-off", "", "| Area | Hasil aktual | Sign-off | Catatan |", "|---|---|---|---|");
   for (const a of r.areas) L.push(`| ${md(a.title)} | **${a.status}** | ${a.signed ? "TERTANDA" : `${a.approvals.length}/${a.required}`}${a.rejections.length ? ` · DITOLAK ${a.rejections.length}` : ""}${a.staleSignoffs ? ` · ${a.staleSignoffs} kedaluwarsa` : ""} | ${md([...a.approvals.map((x) => `${x.by} (${x.at})`), ...a.reasons.slice(0, 3)].join("; "))} |`);
   L.push("", "## Uji & evidence", "", "| Uji | Judul | Status | Evidence terakhir | Alasan |", "|---|---|---|---|---|");
   for (const t of r.evidence) { const h = t.history.at(-1); L.push(`| ${t.id} | ${md(t.title)} | **${t.state.status}** | ${h ? `${h.result} · ${h.environment} · ${md(h.target)} · ${md(h.operator)} · ${h.executedAt} · v${md(h.appVersion)} · ${h.attachments.length} lampiran · #${h.hash.slice(0, 12)}` : "—"} | ${md(t.state.reasons.slice(0, 2).join("; "))} |`); }

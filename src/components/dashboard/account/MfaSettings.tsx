@@ -4,21 +4,21 @@ import { useState } from "react";
 import { PageHeader } from "../shell/PageHeader";
 import { Card, Gate, Notice, useReview } from "../review/shared";
 import { inputClass } from "@/components/ui/form";
-import { governanceService } from "@/services/ipit/governance/governance.service";
-import { isOtp, isSafeQrDataUri } from "@/features/ipit/governance/types";
-import type { MfaEnrollment, MfaStatus } from "@/features/ipit/governance/types";
+import { mfaService } from "@/services/ipit/account/mfa.service";
+import { isOtp, isSafeQrDataUri } from "@/features/ipit/account/mfa";
+import type { MfaEnrollment, MfaStatus } from "@/features/ipit/account/mfa";
 import type { ReviewResult } from "@/features/ipit/review/types";
-import { ActionResult, btn, when } from "./shared";
+import { ActionResult, btn, when } from "../shared/actions";
 
 /**
  * Pendaftaran & pengelolaan MFA (TOTP). Rahasia ditampilkan SEKALI saat pendaftaran (untuk dimasukkan ke aplikasi autentikator),
  * hanya di state komponen, disembunyikan secara bawaan, dan dibuang setelah aktivasi. Server tidak pernah mengembalikannya lagi.
  */
 export function MfaSettings() {
-  const { result, reload } = useReview(() => governanceService.mfaStatus(), []);
+  const { result, reload } = useReview(() => mfaService.mfaStatus(), []);
   return (
     <div className="space-y-6">
-      <PageHeader title="Keamanan Akun (MFA)" description="Autentikasi dua faktor dengan aplikasi autentikator (TOTP, mis. Google Authenticator, Microsoft Authenticator, Aegis). Wajib untuk approver keputusan pemilik program." />
+      <PageHeader title="Keamanan Akun (MFA)" description="Autentikasi dua faktor dengan aplikasi autentikator (TOTP, mis. Google Authenticator, Microsoft Authenticator, Aegis). Wajib untuk sign-off pilot (Super Admin / Admin Provinsi)." />
       <Gate result={result} subject="Status MFA" onRetry={reload}>{(s) => <Body s={s} reload={reload} />}</Gate>
     </div>
   );
@@ -27,8 +27,7 @@ export function MfaSettings() {
 function Body({ s, reload }: { s: MfaStatus; reload: () => void }) {
   return (
     <div className="space-y-6">
-      {s.isApprover && !s.enrolled && <Notice>Akun Anda ditunjuk sebagai approver governance. Persetujuan keputusan pemilik program tidak dapat dilakukan sebelum MFA aktif.</Notice>}
-      {s.holdUntil && <Notice>MFA baru dipulihkan/direset. Tindakan governance ditahan sampai {when(s.holdUntil)} demi keamanan.</Notice>}
+      {s.holdUntil && <Notice>MFA baru dipulihkan/direset. Tindakan ber-step-up (mis. sign-off pilot) ditahan sampai {when(s.holdUntil)} demi keamanan.</Notice>}
       {s.lockedUntil && <Notice>Terlalu banyak kode salah. Verifikasi MFA terkunci sampai {when(s.lockedUntil)}.</Notice>}
       {s.enrolled ? <Enrolled s={s} reload={reload} /> : <Enroll reload={reload} />}
     </div>
@@ -39,14 +38,14 @@ function Enroll({ reload }: { reload: () => void }) {
   const [pw, setPw] = useState(""); const [secret, setSecret] = useState<MfaEnrollment | null>(null); const [reveal, setReveal] = useState(false);
   const [code, setCode] = useState(""); const [codes, setCodes] = useState<string[] | null>(null); const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false); const [r, setR] = useState<ReviewResult<unknown> | null>(null);
-  const start = async (e: React.FormEvent) => { e.preventDefault(); setBusy(true); const res = await governanceService.mfaEnroll(pw); setBusy(false); setPw(""); setR(res); if (res.kind === "ok") setSecret(res.data); };
+  const start = async (e: React.FormEvent) => { e.preventDefault(); setBusy(true); const res = await mfaService.mfaEnroll(pw); setBusy(false); setPw(""); setR(res); if (res.kind === "ok") setSecret(res.data); };
   const activate = async (e: React.FormEvent) => {
-    e.preventDefault(); setBusy(true); const res = await governanceService.mfaActivate(code); setBusy(false); setCode(""); setR(res);
+    e.preventDefault(); setBusy(true); const res = await mfaService.mfaActivate(code); setBusy(false); setCode(""); setR(res);
     if (res.kind === "ok") { setSecret(null); setReveal(false); setCodes(res.data.recoveryCodes); }
   };
   if (codes) return (
     <Card title="Simpan kode pemulihan" id="kode">
-      <p className="text-sm">MFA aktif. Kode di bawah hanya ditampilkan <strong>sekali</strong>. Simpan di tempat aman yang terpisah dari ponsel Anda. Setiap kode sekali pakai; memakainya MENGHAPUS MFA (wajib daftar ulang) dan menahan tindakan governance sementara.</p>
+      <p className="text-sm">MFA aktif. Kode di bawah hanya ditampilkan <strong>sekali</strong>. Simpan di tempat aman yang terpisah dari ponsel Anda. Setiap kode sekali pakai; memakainya MENGHAPUS MFA (wajib daftar ulang) dan menahan tindakan ber-step-up sementara.</p>
       <ul className="grid grid-cols-2 gap-2 font-mono text-sm sm:grid-cols-5" aria-label="Kode pemulihan">{codes.map((c) => <li key={c} className="rounded bg-paper px-2 py-1 text-center">{c}</li>)}</ul>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="size-4" /> Saya sudah menyimpan kode pemulihan.</label>
       <button type="button" className={btn.primary} disabled={!saved} onClick={() => { setCodes(null); reload(); }}>Selesai</button>
@@ -100,7 +99,7 @@ function Enrolled({ s, reload }: { s: MfaStatus; reload: () => void }) {
   const reset = () => { setPw(""); setVal(""); setR(null); };
   const go = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true);
-    const res = mode === "recover" ? await governanceService.mfaRecover(pw, val) : await governanceService.mfaDisable(pw, val);
+    const res = mode === "recover" ? await mfaService.mfaRecover(pw, val) : await mfaService.mfaDisable(pw, val);
     setBusy(false); setPw(""); setVal(""); setR(res); if (res.kind === "ok") { setMode(null); reload(); }
   };
   return (
@@ -109,17 +108,16 @@ function Enrolled({ s, reload }: { s: MfaStatus; reload: () => void }) {
         <dl className="grid gap-2 sm:grid-cols-[14rem_1fr]">
           <dt className="text-muted">Aktif sejak</dt><dd>{when(s.activatedAt)}</dd>
           <dt className="text-muted">Sisa kode pemulihan</dt><dd>{s.recoveryCodesRemaining}</dd>
-          <dt className="text-muted">Wajib untuk governance</dt><dd>{s.requiredForGovernance ? "Ya" : "Tidak (hanya lingkungan non-produksi)"}</dd>
+          <dt className="text-muted">Wajib untuk tindakan ber-step-up</dt><dd>{s.required ? "Ya" : "Tidak (hanya lingkungan non-produksi)"}</dd>
         </dl>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={btn.outline} onClick={() => { reset(); setMode("recover"); }}>Ponsel hilang? Gunakan kode pemulihan</button>
-          {!s.isApprover && <button type="button" className={btn.danger} onClick={() => { reset(); setMode("disable"); }}>Nonaktifkan MFA</button>}
+          <button type="button" className={btn.danger} onClick={() => { reset(); setMode("disable"); }}>Nonaktifkan MFA</button>
         </div>
-        {s.isApprover && <p className="text-sm text-muted">Approver governance tidak dapat menonaktifkan MFA.</p>}
       </Card>
       {mode && (
         <Card title={mode === "recover" ? "Pemulihan MFA" : "Nonaktifkan MFA"} id="kelola">
-          {mode === "recover" && <Notice>Pemulihan menghapus faktor MFA saat ini dan semua kode pemulihan, mencabut sesi di perangkat lain, dan menahan tindakan governance sementara. Anda wajib mendaftar ulang.</Notice>}
+          {mode === "recover" && <Notice>Pemulihan menghapus faktor MFA saat ini dan semua kode pemulihan, mencabut sesi di perangkat lain, dan menahan tindakan ber-step-up sementara. Anda wajib mendaftar ulang.</Notice>}
           <form onSubmit={go} className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <div><label htmlFor="m-pw" className="mb-1.5 block text-sm font-semibold">Kata sandi akun</label><input id="m-pw" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} className={inputClass} /></div>

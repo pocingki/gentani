@@ -2,7 +2,7 @@
 
 > **Status: DISIAPKAN, BELUM DIJALANKAN.** Belum ada server, domain, atau akses staging. Semua berkas di `deploy/` hanya lolos validasi **statis** dan uji lokal (Windows, tanpa Docker/nginx). Status staging tetap **NOT VERIFIED** sampai runbook ini dijalankan di server Linux nyata dan bukti S-01..S-15 terkumpul (`docs/STAGING-DEPLOYMENT-CHECKLIST.md`).
 > Tidak ada domain, IP, kredensial, atau server yang dikarang. Templat memakai `CONTOH.invalid`; skrip **menolak berjalan** selama placeholder masih ada.
-> Ini staging dengan data **sintetis**. Tidak ada deployment produksi. Reward produksi tidak diaktifkan. DEC-01..18 tetap PENDING.
+> Ini staging dengan data **sintetis**. Tidak ada deployment produksi. Reward produksi tidak diaktifkan.
 
 ## 0. Arsitektur
 
@@ -53,7 +53,7 @@ deploy/scripts/preflight.sh --host-only
 Aturan rahasia:
 - Kunci **tidak pernah** berada di env, image, repo, atau backup.
 - Kunci dibaca lewat `*_FILE` dari Docker secrets.
-- Simpan salinan kunci di lokasi kustodi terpisah (≥ 2 kustodian; DEC-15).
+- Simpan salinan kunci di lokasi kustodi terpisah (≥ 2 kustodian).
 - Catat **sidik jari** dari `deploy/scripts/keys-fingerprint.sh`, bukan kuncinya.
 
 ## 3. Deploy (`deploy/scripts/deploy.sh`)
@@ -79,7 +79,7 @@ deploy/scripts/preflight.sh
 Perintah ini sama dengan `--host-only`, ditambah `pilot-preflight --verify-files` di image terpasang.
 
 - Hasil yang diharapkan: **tanpa FAIL teknis**.
-- `ready=false` karena keputusan pemilik terbuka. Ini **benar**.
+- `ready` hanya `true` bila tidak ada FAIL; butir MANUAL (mis. versi pemberitahuan masih draft) dibuktikan terpisah.
 
 ## 4. Readiness, health, log, shutdown
 

@@ -6,7 +6,7 @@ import { Badge, type Tone } from "@/components/ui/Badge";
 import { inputClass } from "@/components/ui/form";
 import { PageHeader } from "../shell/PageHeader";
 import { Gate, Pager, useReview } from "../review/shared";
-import { when } from "../governance/shared";
+import { when } from "../shared/actions";
 import { useSession } from "../shell/SessionContext";
 import { adminService } from "@/services/ipit/admin/admin.service";
 import { OUTCOME_LABEL, type CheckOutcome } from "@/features/ipit/registration-checks";

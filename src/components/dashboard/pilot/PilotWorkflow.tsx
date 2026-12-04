@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useState } from "react";
 import { PageHeader } from "../shell/PageHeader";
 import { Card, Gate, Notice, useReview } from "../review/shared";
-import { ActionResult, StepUpFields, btn } from "../governance/shared";
+import { ActionResult, StepUpFields, btn } from "../shared/actions";
 import { inputClass } from "@/components/ui/form";
 import { pilotService } from "@/services/ipit/pilot/pilot.service";
 import type { AreaState, StageState, Workflow } from "@/features/ipit/pilot/types";
 import type { ReviewResult } from "@/features/ipit/review/types";
 import { PilotBadge, saveBlob, utc } from "./shared";
 
-/** Workflow Controlled Pilot: 10 tahap, status dihitung server dari evidence; ekspor laporan; sign-off per area (kata sandi + MFA). */
+/** Workflow Controlled Pilot: 9 tahap, status dihitung server dari evidence; ekspor laporan; sign-off per area (kata sandi + MFA). */
 export function PilotWorkflow() {
   const { result, reload } = useReview(() => pilotService.workflow(), []);
   return (
@@ -29,7 +29,7 @@ function Body({ wf, reload }: { wf: Workflow; reload: () => void }) {
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Ringkasan pilot">
         <Summary label="Pilot selesai" value={wf.pilotComplete ? "YA" : "TIDAK"} testId="pilot-complete" />
         <Summary label="Rantai evidence" value={wf.chain.intact ? `Utuh (${wf.chain.entries})` : `RUSAK di #${wf.chain.firstBrokenSeq}`} />
-        <Summary label="Approver ber-MFA siap" value={`${wf.approverReadiness.ready}/${wf.approverReadiness.required}`} />
+        <Summary label="Penanda tangan ber-MFA siap" value={`${wf.signerReadiness.ready}/${wf.signerReadiness.required}`} />
         <Summary label="Reward produksi" value={wf.rewardProduction.status} hint={wf.rewardProduction.reason} />
       </section>
       <Export />
@@ -48,7 +48,7 @@ function Export() {
   const go = async (kind: "md" | "json") => { setBusy(true); const x = kind === "md" ? await pilotService.reportMarkdown() : await pilotService.reportJson(); setBusy(false); setR(x); if (x.kind === "ok") saveBlob(x.data.blob, x.data.fileName); };
   return (
     <Card title="Laporan pilot" id="laporan-pilot">
-      <p className="text-sm text-muted">Ekspor seluruh tahapan, evidence (dengan hash), verifikasi, sign-off, dan status keputusan pemilik. Hanya Super Admin / Admin Provinsi.</p>
+      <p className="text-sm text-muted">Ekspor seluruh tahapan, evidence (dengan hash), verifikasi, dan sign-off. Hanya Super Admin / Admin Provinsi.</p>
       <div className="flex flex-wrap gap-2"><button type="button" className={btn.outline} disabled={busy} onClick={() => go("md")}>Unduh laporan (Markdown)</button><button type="button" className={btn.outline} disabled={busy} onClick={() => go("json")}>Unduh laporan (JSON)</button></div>
       <ActionResult r={r} ok="Laporan diunduh." />
     </Card>
@@ -64,7 +64,7 @@ function Stage({ s, wf }: { s: StageState; wf: Workflow }) {
       </div>
       <p className="mt-1 text-sm text-muted">{s.description}</p>
       {s.reasons.length > 0 && <ul className="mt-2 list-disc pl-5 text-sm">{s.reasons.slice(0, 4).map((r) => <li key={r}>{r}</li>)}</ul>}
-      {s.id === "governance" && <p className="mt-2 text-sm">Keputusan disetujui: {wf.decisions.filter((d) => d.status === "approved").length}/{wf.decisions.length}. Persetujuan hanya lewat <Link className="font-semibold text-leaf underline" href="/ipit/dashboard/keputusan">Keputusan Pemilik</Link> (proposal + kuorum approver + MFA).</p>}
+      {s.id === "mfa" && <p className="mt-2 text-sm">Penanda tangan (Super Admin/Admin Provinsi) ber-MFA aktif: {wf.signerReadiness.ready}/{wf.signerReadiness.required}. Daftarkan MFA di <Link className="font-semibold text-leaf underline" href="/ipit/dashboard/keamanan">Keamanan Akun (MFA)</Link>.</p>}
       {s.tests.length > 0 && (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[34rem] text-sm">
@@ -88,7 +88,7 @@ function Signoff({ wf, onDone }: { wf: Workflow; onDone: () => void }) {
   const submit = async (e: React.FormEvent) => { e.preventDefault(); setBusy(true); const x = await pilotService.signoff(area, decision, note, { password: pw, otp }); setBusy(false); setR(x); setPw(""); setOtp(""); if (x.kind === "ok") { setNote(""); onDone(); } };
   return (
     <Card title="Sign-off pilot (berbasis hasil aktual)" id="signoff">
-      <p className="text-sm text-muted">Persetujuan area hanya diterima bila hasil aktual area PASS. Tes otomatis yang lulus tidak cukup. Sign-off terikat potret hasil; bila evidence berubah, sign-off lama kedaluwarsa. Kuorum = jumlah persetujuan governance.</p>
+      <p className="text-sm text-muted">Persetujuan area hanya diterima bila hasil aktual area PASS. Tes otomatis yang lulus tidak cukup. Sign-off terikat potret hasil; bila evidence berubah, sign-off lama kedaluwarsa. Setiap area membutuhkan persetujuan dari sejumlah penanda tangan berbeda (Super Admin/Admin Provinsi, kata sandi + MFA).</p>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[34rem] text-sm">
           <thead><tr className="text-left text-xs uppercase text-muted"><th className="py-1 pr-3">Area</th><th className="py-1 pr-3">Hasil aktual</th><th className="py-1 pr-3">Sign-off</th><th className="py-1">Catatan</th></tr></thead>

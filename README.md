@@ -603,40 +603,26 @@ API baru: persetujuan (`/ipit/farmers/{id}/consents`), kebijakan reward, kode al
 Laporan: `docs/FIELD-PILOT-READINESS-REPORT.md`. Runbook & batas laju: `docs/PILOT-OPERATIONS-HARDENING.md`.
 ```
 cd backend
-npm run pilot:preflight [-- --verify-files] [-- --json]   # pemeriksaan pra-pilot READ-ONLY (PASS/FAIL/DECISION/MANUAL)
+npm run pilot:preflight [-- --verify-files] [-- --json]   # pemeriksaan pra-pilot READ-ONLY (PASS/FAIL/MANUAL)
 npm run pilot:load -- --companions 30 --rounds 2           # uji beban N pendamping dari SATU IP (data sintetis)
 ```
 Batas laju kini berlapis (per pengguna + anonim per IP + plafon IP): `RATE_API_PER_USER_PER_MIN`, `RATE_API_PER_MIN`, `RATE_API_PER_IP_CEILING_PER_MIN`.
 
-## Governance Closure & Real Field Validation (2026-12-04) — gerbang: **A. NOT READY** (Gate B tidak direkomendasikan)
+## Operasi pilot: data, keamanan, dan gerbang (2026-12-05)
 
-Laporan: `docs/GOVERNANCE-CLOSURE-REPORT.md`, `docs/GATE-B-REVIEW.md`, `docs/REAL-FIELD-VALIDATION-STATUS.md`.
-Register keputusan: `docs/PILOT-OWNER-DECISION-REGISTER.md` (sumber kebenaran = tabel DB `owner_decision_records`).
+Sistem register Keputusan Pemilik Program (DEC-01..18: proposal, kuorum approver, versi keputusan, cabut) **telah dihapus** (migrasi `016_remove_owner_decisions`).
+Status pilot kini hanya dari kesiapan infrastruktur, hasil uji aktual, dan evidence (`docs/PILOT-TEST-PLAN.md`); sign-off area oleh Super Admin/Admin Provinsi
+dengan kata sandi + MFA (`PILOT_SIGNOFFS_REQUIRED`, min. 2 di produksi). Nilai operasional (kapasitas pendamping, versi pemberitahuan persetujuan, retensi, AI)
+diisi operator lewat env sesuai kebijakan yang berlaku. Reward produksi tetap mengikuti kebijakan reward yang disetujui (empat mata) dan konfigurasi.
 ```
 cd backend
-npm run governance:decisions                 # status 18 keputusan pemilik program
-npm run governance:approver-grant -- --email <akun> --decisions ALL --title .. --appointment-ref .. --appointment-file <SK>   # penunjukan approver (bukan persetujuan)
-npm run governance:verify                    # verifikasi setiap APPROVED (persetujuan hanya lewat API /ipit/governance, kuorum approver)
-npm run governance:hold -- --scope farmer --scope-id <id> --reason "..."   # legal hold (teraudit)
+npm run data:hold -- --scope farmer --scope-id <id> --reason "..."        # legal hold (teraudit); data:holds, data:release-hold
+npm run security:mfa-reset -- --email .. --reason ..                      # reset MFA oleh operator (teraudit)
 npm run db:retention-report [-- --assume land_photo=365]                    # read-only; nilai --assume = HIPOTETIS
 npm run ops:emergency-stop -- on|off --reason "..." | status                # mode hanya-baca tanpa restart
 npm run ops:env-drill -- --base <url-staging> --i-confirm-staging           # drill HTTP read-only (staging saja)
+npm run ops:prod-mode-verify                                                # verifikasi mode produksi lokal (bukan staging)
 ```
-
-## Governance Implementation Audit & Staging Preparation (2026-12-04) — gerbang: **A. NOT READY**
-
-Ringkasan: `docs/FINAL-TECHNICAL-READINESS.md`. Temuan (15, semuanya diperbaiki + tes): `docs/GOVERNANCE-IMPLEMENTATION-AUDIT.md`.
-Emergency stop: `docs/EMERGENCY-STOP-COVERAGE.md` · Retensi: `docs/RETENTION-SAFETY-AUDIT.md` · Tanggal WIB (UTC+7): `docs/TIMEZONE-REGRESSION-REPORT.md`
-· Staging (belum dijalankan): `docs/STAGING-DEPLOYMENT-CHECKLIST.md`, `docs/staging/`.
-
-## Independent Security Review & Governance Approval Integrity (2026-12-04) — gerbang: **A. NOT READY** · staging: **NOT VERIFIED**
-
-Ringkasan: `docs/FINAL-TECHNICAL-READINESS.md`. Review: `docs/INDEPENDENT-SECURITY-REVIEW.md`. Persetujuan keputusan pemilik: `docs/GOVERNANCE-APPROVAL-INTEGRITY.md`
-(API `/ipit/governance/*`, approver yang ditunjuk + re-autentikasi + kuorum `GOVERNANCE_REQUIRED_APPROVALS`; CLI tidak dapat menyetujui).
-Verifikasi mode produksi lokal (bukan staging): `cd backend && npm run ops:prod-mode-verify`. Status staging: `docs/STAGING-VERIFICATION-STATUS.md`.
-
-## UI Persetujuan Keputusan Pemilik & MFA Approver (2026-12-04) — gerbang: **A. NOT READY** · staging: **NOT VERIFIED**
-
-Dashboard → **Keputusan Pemilik** (register DEC-01..18, proposal, dokumen bukti terverifikasi hash, persetujuan berkuorum, riwayat, cabut) dan
-**Keamanan Akun (MFA)** (TOTP, kode pemulihan). MFA wajib untuk approve/reject/revoke (`GOVERNANCE_MFA_REQUIRED`, wajib di produksi).
-Rincian & batasan: `docs/GOVERNANCE-APPROVAL-UI-MFA.md`. Reset MFA oleh operator: `cd backend && npm run governance:mfa-reset -- --email .. --reason ..`.
+Retensi berkas: `RETENTION_ATTACHMENTS_DAYS`, `RETENTION_LAND_PHOTOS_DAYS`, `RETENTION_CONSENT_EVIDENCE_DAYS`, `RETENTION_REGISTRATION_DOCUMENTS_DAYS`
+(kosong = tidak di-purge; legal hold selalu dikecualikan). MFA: Dashboard → **Keamanan Akun (MFA)** (TOTP, kode pemulihan; `MFA_REQUIRED`, wajib di produksi).
+Emergency stop: `docs/EMERGENCY-STOP-COVERAGE.md` · Retensi: `docs/RETENTION-SAFETY-AUDIT.md` · Staging: `docs/STAGING-DEPLOYMENT-CHECKLIST.md`, `docs/STAGING-VERIFICATION-STATUS.md`.

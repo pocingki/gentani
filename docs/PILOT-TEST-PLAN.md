@@ -1,4 +1,4 @@
-# Rencana Uji Controlled Pilot (pilot-plan/1 (2026-12-04))
+# Rencana Uji Controlled Pilot (pilot-plan/2 (2026-12-05))
 
 > Dibangkitkan dari `backend/src/pilot-plan.ts` (`npm run pilot:plan-doc`). Jangan diedit manual; tes memeriksa sinkronisasi.
 > Status tidak ada di dokumen ini: status dihitung dari evidence di **Dashboard → Uji Lapangan → Pilot Terkendali** / `npm run pilot:status`.
@@ -31,33 +31,25 @@ Prasyarat: tahap 1.
 | S-02 | Build & instalasi (Docker) | Image backend/frontend dibangun dari commit bersih dan dijalankan Compose.<br>deploy/scripts/build.sh<br>docker compose ps (healthy) | build.sh sukses dengan tag commit; kontainer healthy. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); pencatat: super_admin, provincial_admin | docs/STAGING-DEPLOYMENT-CHECKLIST.md S-02 |
 | S-03 | Reverse proxy, TLS, CORS (Nginx) | Nginx + sertifikat valid; HTTP→HTTPS; CORS hanya origin app.<br>deploy/scripts/tls.sh status<br>curl -I https://<api>/ipit/ready (HSTS)<br>curl -H 'Origin: https://asing' (ditolak) | HTTPS valid; HSTS; origin asing ditolak; host asing ditolak handshake. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); pencatat: super_admin, provincial_admin | docs/STAGING-DEPLOYMENT-CHECKLIST.md S-03 |
 | S-06 | Migrasi, akun, login/sesi, RBAC, CSRF | Migrasi eksplisit tercatat; akun uji; smoke login/sesi/RBAC/CSRF di staging.<br>ipit_cli migrate --status<br>login/logout di browser<br>RBAC: pendamping → /ipit/dashboard/jejak-audit ditolak<br>CSRF: curl mutasi tanpa header → 403 | migrate --status 0 tertunda; login berhasil, logout mencabut sesi; pendamping 403 ke admin; mutasi ber-cookie tanpa header CSRF 403. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); pencatat: super_admin, provincial_admin | docs/STAGING-DEPLOYMENT-CHECKLIST.md S-06 |
-| S-07 | Preflight mode produksi | Preflight di image terpasang.<br>deploy/scripts/preflight.sh | deploy/scripts/preflight.sh tanpa FAIL teknis (ready=false karena keputusan pemilik terbuka = benar). | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); pencatat: super_admin, provincial_admin | docs/STAGING-DEPLOYMENT-RUNBOOK.md §10 |
+| S-07 | Preflight mode produksi | Preflight di image terpasang.<br>deploy/scripts/preflight.sh | deploy/scripts/preflight.sh tanpa FAIL; butir MANUAL dibuktikan terpisah. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); pencatat: super_admin, provincial_admin | docs/STAGING-DEPLOYMENT-RUNBOOK.md §10 |
 | S-11 | Pemantauan dasar | monitor.sh via timer; alarm ke webhook.<br>systemctl list-timers ipit-*<br>deploy/scripts/monitor.sh<br>monitor.sh --deep | Baris JSON monitor di journald; alarm uji diterima. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); pencatat: super_admin, provincial_admin | docs/STAGING-DEPLOYMENT-RUNBOOK.md §9 |
 | S-12 | Emergency stop | Aktifkan/nonaktifkan lewat CLI; diverifikasi lewat HTTPS.<br>deploy/scripts/emergency-stop.sh on --reason …<br>emergency-stop.sh off --reason … | on → /ipit/ready emergencyStop=true ≤ 10 dtk, mutasi 503; off → pulih; tercatat di audit. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); pencatat: super_admin, provincial_admin | docs/STAGING-DEPLOYMENT-RUNBOOK.md §8 |
 | S-13 | Rollback | Deploy N → rollback N-1 → deploy N.<br>deploy/scripts/rollback.sh --reason …<br>/var/lib/ipit-deploy/releases.log | Rollback memulihkan rilis sebelumnya, readiness OK, tercatat di releases.log. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); pencatat: super_admin, provincial_admin | docs/STAGING-DEPLOYMENT-RUNBOOK.md §7 |
 | S-14 | Respons insiden (tabletop) | Latihan skenario insiden (kebocoran kredensial, host hilang).<br>notulen tabletop | Notulen tabletop: peran, langkah, waktu, tindak lanjut. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); pencatat: super_admin, provincial_admin | docs/STAGING-DEPLOYMENT-CHECKLIST.md S-14 |
 
-## Tahap 3 — Kesiapan keputusan governance
+## Tahap 3 — Kesiapan penanda tangan & MFA
 
-DEC-01..18 dihitung dari register governance resmi (proposal + kuorum approver + MFA). Tidak dapat ditandai manual.
-
-Prasyarat: —
-
-Pemeriksaan terhitung: `governance-decisions` (dibaca dari sistem, tidak dapat ditandai manual).
-
-## Tahap 4 — Kesiapan approver & MFA
-
-Approver ditunjuk dengan MFA aktif ≥ kuorum (terhitung) + uji S-15.
+Super Admin/Admin Provinsi ber-MFA aktif ≥ jumlah sign-off yang diwajibkan (terhitung) + uji S-15.
 
 Prasyarat: tahap 2.
 
-Pemeriksaan terhitung: `approver-mfa` (dibaca dari sistem, tidak dapat ditandai manual).
+Pemeriksaan terhitung: `signer-mfa` (dibaca dari sistem, tidak dapat ditandai manual).
 
 | ID | Uji | Langkah / pemeriksaan | Hasil yang diharapkan | Syarat bukti | Rujukan |
 |---|---|---|---|---|---|
-| S-15 | Persetujuan governance + MFA (data sintetis) | Dua approver uji ditunjuk, MFA aktif, menyetujui keputusan UJI lewat UI.<br>governance:approver-grant (uji)<br>UI Keputusan Pemilik<br>governance:verify ok<br>pencabutan uji | APPROVED & terverifikasi dengan 2 OTP; non-approver 403; penunjukan & keputusan uji dicabut setelahnya. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); pencatat: super_admin, provincial_admin | docs/STAGING-DEPLOYMENT-CHECKLIST.md S-15 |
+| S-15 | Step-up MFA penanda tangan (akun uji) | Dua akun penanda tangan (Super Admin/Admin Provinsi) mendaftarkan MFA lalu mencoba sign-off area uji tanpa OTP, dengan OTP salah, dan dengan OTP benar.<br>Dashboard → Keamanan Akun (MFA)<br>Dashboard → Pilot Terkendali → Sign-off<br>audit mfa.verify / pilot.signoff | Tanpa OTP/OTP salah ditolak; OTP benar diterima hanya bila area PASS; reviewer/pendamping 403 PILOT_SIGNER. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); pencatat: super_admin, provincial_admin | docs/STAGING-DEPLOYMENT-CHECKLIST.md S-15 |
 
-## Tahap 5 — Validasi backup & restore
+## Tahap 4 — Validasi backup & restore
 
 Backup otomatis, restore ke host berbeda, jangkar audit.
 
@@ -69,7 +61,7 @@ Prasyarat: tahap 2.
 | S-09 | Restore ke host BERBEDA | restore-to-new-host.sh di host target terpisah dengan kunci dari kustodian.<br>deploy/scripts/restore-to-new-host.sh<br>restore-reports/*.json | Laporan restore ok: integritas, potret tabel, legal hold, sidik jari kunci cocok; rtoSec & dataAgeAtRestoreSec tercatat; pencarian NIK sintetis berfungsi. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); pencatat: super_admin, provincial_admin | docs/CROSS-HOST-BACKUP-RESTORE.md |
 | S-10 | Jangkar audit | Jangkar + cermin di disk/host lain; verify-anchor.<br>ipit_cli verify-anchor<br>monitor.sh --deep | verify-anchor lulus; cermin di lokasi terpisah. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); pencatat: super_admin, provincial_admin | docs/STAGING-DEPLOYMENT-CHECKLIST.md S-10 |
 
-## Tahap 6 — Validasi autentikator nyata
+## Tahap 5 — Validasi autentikator nyata
 
 RA-01..RA-13 dengan aplikasi autentikator di ponsel.
 
@@ -80,18 +72,18 @@ Prasyarat: tahap 2.
 | RA-01 | Enrollment dengan QR | Mulai pendaftaran MFA di UI staging. | QR + kunci tersembunyi tampil; respons enroll Cache-Control: no-store. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; autentikator + versi wajib; pencatat: super_admin, provincial_admin | docs/REAL-AUTHENTICATOR-VALIDATION.md RA-01 |
 | RA-02 | Scan QR oleh aplikasi autentikator | Pindai QR dengan aplikasi #1; kunci manual di aplikasi #2 (ponsel lain). | Akun 'GENTANI IPIT', 6 digit/30 dtk; kedua aplikasi menampilkan kode sama. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; autentikator + versi wajib; pencatat: super_admin, provincial_admin | docs/REAL-AUTHENTICATOR-VALIDATION.md RA-02 |
 | RA-03 | OTP valid → aktif | Masukkan kode dari aplikasi. | MFA aktif; 10 kode pemulihan sekali; QR/kunci tidak dapat diambil lagi (enroll → 409). | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; autentikator + versi wajib; pencatat: super_admin, provincial_admin | docs/REAL-AUTHENTICATOR-VALIDATION.md RA-03 |
-| RA-04 | Approval dengan MFA | Dua approver menyetujui keputusan uji dengan OTP masing-masing. | 1 dari 2 → Disetujui & terverifikasi. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; autentikator + versi wajib; pencatat: super_admin, provincial_admin | docs/REAL-AUTHENTICATOR-VALIDATION.md RA-04 |
+| RA-04 | Step-up MFA pada sign-off | Penanda tangan memasukkan kata sandi + OTP pada sign-off pilot. | OTP benar → sign-off tercatat (audit mfa.verify purpose pilot.signoff); tanpa OTP → ditolak. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; autentikator + versi wajib; pencatat: super_admin, provincial_admin | docs/REAL-AUTHENTICATOR-VALIDATION.md RA-04 |
 | RA-05 | OTP salah & penguncian | OTP salah 1×, lalu 5× berturut-turut. | Ditolak; 5× → MFA_LOCKED 15 menit (kode benar pun ditolak). | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; autentikator + versi wajib; pencatat: super_admin, provincial_admin | docs/REAL-AUTHENTICATOR-VALIDATION.md RA-05 |
 | RA-06 | OTP replay | Kode yang sama dipakai dua kali dalam jendela yang sama. | Pemakaian kedua ditolak; audit possibleReplay. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; autentikator + versi wajib; pencatat: super_admin, provincial_admin | docs/REAL-AUTHENTICATOR-VALIDATION.md RA-06 |
 | RA-07 | Jam perangkat bergeser | Geser jam ponsel +3 menit. | Ditolak; jam otomatis → diterima. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; autentikator + versi wajib; pencatat: super_admin, provincial_admin | docs/REAL-AUTHENTICATOR-VALIDATION.md RA-07 |
 | RA-08 | Recovery code | Pulihkan dengan satu kode pemulihan. | Faktor dihapus, sesi lain dicabut, kode sama tidak dapat dipakai ulang. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; autentikator + versi wajib; pencatat: super_admin, provincial_admin | docs/REAL-AUTHENTICATOR-VALIDATION.md RA-08 |
-| RA-09 | Recovery hold | Daftar ulang (QR baru) lalu coba setujui. | MFA_RECOVERY_HOLD sampai holdUntil; QR lama tidak berlaku. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; autentikator + versi wajib; pencatat: super_admin, provincial_admin | docs/REAL-AUTHENTICATOR-VALIDATION.md RA-09 |
+| RA-09 | Recovery hold | Daftar ulang (QR baru) lalu coba sign-off. | MFA_RECOVERY_HOLD sampai holdUntil; QR lama tidak berlaku. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; autentikator + versi wajib; pencatat: super_admin, provincial_admin | docs/REAL-AUTHENTICATOR-VALIDATION.md RA-09 |
 | RA-10 | Reset MFA resmi | ipit_cli mfa-reset dengan alasan. | Sesi dicabut; audit mfa.reset; masa tahan berlaku; ditolak saat emergency stop. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; autentikator + versi wajib; pencatat: super_admin, provincial_admin | docs/REAL-AUTHENTICATOR-VALIDATION.md RA-10 |
 | RA-11 | Session revocation | Login di 2 perangkat, pemulihan di perangkat A. | Perangkat B 401 pada aksi berikutnya. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; autentikator + versi wajib; pencatat: super_admin, provincial_admin | docs/REAL-AUTHENTICATOR-VALIDATION.md RA-11 |
-| RA-12 | Non-approver ditolak | Super Admin tak ditunjuk memanggil approve. | 403 NOT_DESIGNATED_APPROVER. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; autentikator + versi wajib; pencatat: super_admin, provincial_admin | docs/REAL-AUTHENTICATOR-VALIDATION.md RA-12 |
+| RA-12 | Peran tanpa wewenang ditolak | Reviewer/pendamping memanggil sign-off pilot. | 403 PILOT_SIGNER. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; autentikator + versi wajib; pencatat: super_admin, provincial_admin | docs/REAL-AUTHENTICATOR-VALIDATION.md RA-12 |
 | RA-13 | Tanpa kebocoran rahasia | Periksa log backend/nginx & audit selama uji. | Tidak ada kunci TOTP, otpauth://, data:image, kata sandi, OTP, kode pemulihan; rantai audit utuh. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; autentikator + versi wajib; pencatat: super_admin, provincial_admin | docs/REAL-AUTHENTICATOR-VALIDATION.md RA-13 |
 
-## Tahap 7 — Validasi perangkat Android
+## Tahap 6 — Validasi perangkat Android
 
 D1–D15 di ponsel Android fisik.
 
@@ -115,11 +107,11 @@ Prasyarat: tahap 2.
 | D14 | Emergency stop saat kirim | Operator mengaktifkan emergency stop saat pendamping mengirim.<br>Diagnostik: localDrafts | Pesan mode darurat; draf tetap; setelah off terkirim sekali. | lingkungan: field/staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; diagnostik Android nyata: android, idb; pencatat: super_admin, provincial_admin, reviewer, youth_companion | docs/ANDROID-FIELD-VALIDATION.md D14 |
 | D15 | Baterai & data | 1 jam kerja lapangan berkelanjutan.<br>Diagnostik awal & akhir: battery | Baterai awal/akhir & data seluler tercatat. | lingkungan: field/staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; diagnostik Android nyata: android, battery; pencatat: super_admin, provincial_admin, reviewer, youth_companion | docs/ANDROID-FIELD-VALIDATION.md D15 |
 
-## Tahap 8 — Validasi alur lapangan
+## Tahap 7 — Validasi alur lapangan
 
 Registri petani, unit usaha, lahan, laporan, sinkron, review — data sintetis di staging.
 
-Prasyarat: tahap 7.
+Prasyarat: tahap 6.
 
 | ID | Uji | Langkah / pemeriksaan | Hasil yang diharapkan | Syarat bukti | Rujukan |
 |---|---|---|---|---|---|
@@ -129,21 +121,21 @@ Prasyarat: tahap 7.
 | F-04 | Laporan aktivitas + unggah bukti | Laporan aktivitas dengan foto bukti. | Laporan masuk antrean review; lampiran utuh. | lingkungan: field/staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; pencatat: super_admin, provincial_admin, reviewer, youth_companion | docs/REAL-DEVICE-FIELD-TEST-PLAN.md |
 | F-05 | Draf offline → sinkron | Isi laporan offline, sinkron saat online.<br>Diagnostik: idb | Draf bertahan (IndexedDB) dan terkirim sekali. | lingkungan: field/staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; diagnostik Android nyata: android, idb; pencatat: super_admin, provincial_admin, reviewer, youth_companion | docs/REAL-DEVICE-FIELD-TEST-PLAN.md |
 | F-06 | Review & koreksi end-to-end | Reviewer menyetujui/mengembalikan laporan lapangan. | Status & audit konsisten. | lingkungan: field/staging; bukti ≥ 1 (lampiran/rujukan SHA-256); perangkat wajib; pencatat: super_admin, provincial_admin, reviewer, youth_companion | docs/REAL-DEVICE-FIELD-TEST-PLAN.md |
-| F-07 | Reward tetap nonaktif (produksi) | Periksa ledger reward selama pilot.<br>preflight DATA-REWARD-* | Tidak ada pembayaran produksi; hanya simulasi/estimasi; DEC-01/02/17 belum disetujui → preflight menolak. | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); pencatat: super_admin, provincial_admin | docs/CONTROLLED-PILOT-PLAN.md |
+| F-07 | Reward tetap nonaktif (produksi) | Periksa ledger reward selama pilot.<br>preflight DATA-REWARD-* | Tidak ada pembayaran produksi; hanya simulasi/estimasi; aturan reward aktif hanya di bawah kebijakan disetujui (preflight DATA-REWARD-*). | lingkungan: staging; bukti ≥ 1 (lampiran/rujukan SHA-256); pencatat: super_admin, provincial_admin | docs/CONTROLLED-PILOT-PLAN.md |
 
-## Tahap 9 — Pengumpulan evidence
+## Tahap 8 — Pengumpulan evidence
 
-Rantai evidence utuh, lampiran utuh, semua uji tahap 1–8 PASS terverifikasi.
+Rantai evidence utuh, lampiran utuh, semua uji tahap 1–7 PASS terverifikasi.
 
 Prasyarat: —
 
 Pemeriksaan terhitung: `evidence-integrity` (dibaca dari sistem, tidak dapat ditandai manual).
 
-## Tahap 10 — Penyelesaian pilot & sign-off
+## Tahap 9 — Penyelesaian pilot & sign-off
 
 SOP & operator siap, lalu sign-off per area oleh penanda tangan berwenang (kata sandi + MFA), berbasis hasil aktual.
 
-Prasyarat: tahap 9.
+Prasyarat: tahap 8.
 
 Pemeriksaan terhitung: `signoff` (dibaca dari sistem, tidak dapat ditandai manual).
 
@@ -158,9 +150,8 @@ Pemeriksaan terhitung: `signoff` (dibaca dari sistem, tidak dapat ditandai manua
 
 | Area | Uji | Tahap terhitung |
 |---|---|---|
-| Kesiapan keputusan pemilik (DEC-01..18) | — | 3 |
 | Validasi staging (S-01..S-15) | S-01, S-04, S-05, S-02, S-03, S-06, S-07, S-11, S-12, S-13, S-14, S-15, S-08, S-09, S-10 | — |
-| Validasi MFA (RA-01..RA-13 + approver) | RA-01, RA-02, RA-03, RA-04, RA-05, RA-06, RA-07, RA-08, RA-09, RA-10, RA-11, RA-12, RA-13 | 4 |
+| Validasi MFA (RA-01..RA-13 + penanda tangan) | RA-01, RA-02, RA-03, RA-04, RA-05, RA-06, RA-07, RA-08, RA-09, RA-10, RA-11, RA-12, RA-13 | 3 |
 | Validasi Android & alur lapangan (D1–D15, F-xx) | D1, D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D12, D13, D14, D15, F-01, F-02, F-03, F-04, F-05, F-06, F-07 | — |
 | Validasi backup & restore | S-08, S-09, S-10, D13, INF-01 | — |
 | Kesiapan SOP operasional | OPS-01, OPS-02 | — |

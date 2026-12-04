@@ -29,7 +29,7 @@ async function main() {
   const h = await health.json().catch(() => null) as Record<string, any> | null;
   add("HEALTH", h?.status === "ok" && h?.database === true ? "PASS" : "FAIL", `status=${h?.status} db=${h?.database} env=${h?.env} ai=${h?.ai?.provider} emergencyStop=${h?.emergencyStop}`);
   add("ENV-PROD-MODE", h?.env === "production" ? "PASS" : "FAIL", `env=${h?.env} (staging sebaiknya berjalan dengan NODE_ENV=production agar pengaman produksi ikut diuji).`);
-  add("AI-DEFAULT", h?.ai?.provider === "none" ? "PASS" : "MANUAL", `AI provider=${h?.ai?.provider}; selain none butuh DEC-14 APPROVED.`);
+  add("AI-DEFAULT", h?.ai?.provider === "none" ? "PASS" : "MANUAL", `AI provider=${h?.ai?.provider}; selain none butuh validasi live AI (MANUAL).`);
   add("EMERGENCY-OFF", h?.emergencyStop === false ? "PASS" : h?.emergencyStop === true ? "FAIL" : "FAIL", "emergencyStop harus false saat operasi normal (dan field harus ada = EMERGENCY_STOP_FILE dikonfigurasi).");
   // 3. Header keamanan
   const hs = health.headers;

@@ -24,7 +24,6 @@ export function ProfileView() {
           <div><dt className="font-semibold text-muted">Email</dt><dd className="mt-0.5" data-testid="profile-email">{user.email ?? "—"}</dd></div>
           <div><dt className="font-semibold text-muted">Peran</dt><dd className="mt-0.5" data-testid="profile-role">{ROLE_LABEL[user.ipitRole ?? "youth_companion"]}</dd></div>
           <div><dt className="font-semibold text-muted">Provinsi</dt><dd className="mt-0.5">{user.province || "Semua provinsi / tidak dibatasi"}</dd></div>
-          {user.governanceApprover && <div><dt className="font-semibold text-muted">Penunjukan</dt><dd className="mt-0.5">Approver keputusan pemilik program</dd></div>}
         </dl>
         <p className="mt-4 text-xs text-muted">Perubahan nama, email, peran, atau provinsi dilakukan oleh Super Admin dan tercatat di jejak audit.</p>
       </section>

@@ -15,7 +15,7 @@ export function LedgerView() {
   return (
     <div className="space-y-6">
       <PageHeader title="Ledger Reward" description="Catatan reward yang hanya bertambah (append-only). Pembalikan dicatat sebagai entri baru. Tidak ada pembayaran di sistem ini." />
-      <Notice>Sistem ini hanya mencatat reward; pembayaran tidak diproses di sini. Reward produksi tetap nonaktif sampai keputusan pemilik program disetujui melalui governance.</Notice>
+      <Notice>Sistem ini hanya mencatat reward; pembayaran tidak diproses di sini. Reward produksi hanya mengikuti kebijakan reward yang disetujui (empat mata) dan konfigurasi yang berlaku.</Notice>
       <div className="md:max-w-xs"><label htmlFor="l-st" className="mb-1 block text-sm font-semibold">Status</label><select id="l-st" className={inputClass} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}><option value="">Semua</option><option value="pending">Menunggu</option><option value="on-hold">Ditahan</option><option value="approved">Disahkan</option><option value="rejected">Ditolak</option></select></div>
       <Gate result={result} subject="Ledger reward" onRetry={reload}>
         {(d) => (

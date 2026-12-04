@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { X } from "lucide-react";
 import { Logo } from "@/components/ui/Logo";
 import { cn } from "@/lib/cn";
-import { adminNav, dashboardNav, fieldTestNav, governanceNav, isActive, navVisible, operationsNav } from "@/content/dashboard-nav";
+import { adminNav, dashboardNav, fieldTestNav, isActive, navVisible, operationsNav, securityNav } from "@/content/dashboard-nav";
 import { useSession } from "./SessionContext";
 
 export type RailState = "auto" | "collapsed" | "expanded";
@@ -41,8 +41,8 @@ export function Sidebar({
   const pathname = usePathname() ?? "";
   const label = railLabel[rail];
   const user = useSession().user;
-  // Menu tinjauan/operasi/tata kelola hanya muncul bila backend memberi peran IPIT (atau penunjukan approver) yang berhak.
-  const groups = [...dashboardNav.slice(0, -1), ...operationsNav, ...governanceNav, ...fieldTestNav, ...adminNav, ...dashboardNav.slice(-1)]
+  // Menu tinjauan/operasi/keamanan hanya muncul bila backend memberi peran IPIT yang berhak.
+  const groups = [...dashboardNav.slice(0, -1), ...operationsNav, ...securityNav, ...fieldTestNav, ...adminNav, ...dashboardNav.slice(-1)]
     .map((g) => ({ ...g, items: g.items.filter((i) => navVisible(i, user)) }))
     .filter((g) => g.items.length > 0);
 

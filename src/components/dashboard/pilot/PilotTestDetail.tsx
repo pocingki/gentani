@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { PageHeader } from "../shell/PageHeader";
 import { BackLink, Card, Gate, Notice, useReview } from "../review/shared";
-import { ActionResult, btn } from "../governance/shared";
+import { ActionResult, btn } from "../shared/actions";
 import { inputClass } from "@/components/ui/form";
 import { pilotService } from "@/services/ipit/pilot/pilot.service";
 import { evidenceErrors, localToUtcIso, type EvidenceInput, type PilotEnv, type TestDetail } from "@/features/ipit/pilot/types";

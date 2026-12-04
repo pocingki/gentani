@@ -30,11 +30,9 @@ import * as BU from "./units";
 import * as REG from "./registrations";
 import * as RC from "./registration-checks";
 import * as OV from "./overview";
-import * as GA from "./governance-approval";
 import * as PL from "./pilot";
 import * as NT from "./notifications";
 import * as MFA from "./mfa";
-import { hmac } from "./crypto";
 import { startAnchorScheduler } from "./anchor";
 import { FileIntegrityError } from "./storage";
 
@@ -73,8 +71,6 @@ export function buildRouter(d: Deps) {
     id: u.id, name: u.name, email: u.email, accountStatus: "aktif",
     role: u.role === "youth_companion" ? "pemuda-pendamping" : "admin", // kompatibel dengan frontend lama
     ipitRole: u.role, province: u.province, reviewLimitIdr: u.reviewLimitIdr, mustChangePassword: !!u.mustChangePassword,
-    // Hanya untuk menampilkan menu governance; setiap aksi diotorisasi ulang di server.
-    governanceApprover: !!q.one(d.db, "SELECT 1 FROM governance_approvers WHERE user_id = ? AND revoked_at IS NULL", u.id),
   });
 
   // ---- Sistem
@@ -259,25 +255,6 @@ export function buildRouter(d: Deps) {
   r.post("/ipit/reward-policies", (c) => ({ status: 201, json: G.createPolicy(d, c.user, obj(c.body)) }));
   r.post("/ipit/reward-policies/:id/approve", (c) => ({ json: G.approvePolicy(d, c.user, c.params.id!, obj(c.body)) }));
   r.post("/ipit/reward-policies/:id/retire", (c) => ({ json: G.retirePolicy(d, c.user, c.params.id!, obj(c.body)) }));
-  // ---- Keputusan pemilik program (DEC-01..18): proposal → persetujuan approver yang DITUNJUK (bukan peran) + re-autentikasi. Tanpa CLI approve.
-  r.get("/ipit/governance/decisions", (c) => ({ json: GA.governanceRegister(d, c.user) }));
-  r.get("/ipit/governance/decisions/:id", (c) => ({ json: GA.governanceDecision(d, c.user, c.params.id!) }));
-  r.post("/ipit/governance/decisions/:id/proposals", async (c) => {
-    if (!c.contentType.startsWith("multipart/form-data") || !c.raw) throw bad("Kirim multipart: bagian 'payload' (JSON) dan 'file' (dokumen keputusan).");
-    const parts = parseMultipart(c.raw, c.contentType); const file = parts.find((p) => p.name === "file" && p.filename !== undefined); const pl = parts.find((p) => p.name === "payload" && p.filename === undefined);
-    let body: Record<string, unknown> = {}; try { body = obj(pl ? JSON.parse(pl.data.toString("utf8")) : {}); } catch { throw bad("payload bukan JSON yang valid."); }
-    return { status: 201, json: await GA.proposeDecision(d, c.user, c.params.id!, body, file ? { data: file.data, name: file.filename } : null) };
-  });
-  r.get("/ipit/governance/me", (c) => ({ json: GA.governanceMe(d, c.user) }));
-  r.get("/ipit/governance/proposals/:id/evidence", async (c) => {
-    const f = await GA.proposalEvidence(d, c.user, c.params.id!);
-    const inline = f.mime === "application/pdf" || f.mime === "image/png" || f.mime === "image/jpeg";
-    return { raw: f.data, contentType: f.mime, headers: { "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${f.fileName}"`, "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; sandbox", "X-Content-SHA256": f.sha256 } };
-  });
-  r.post("/ipit/governance/proposals/:id/approve", async (c) => (mfaLimit(c), { json: await GA.approveProposal(d, c.user, c.params.id!, obj(c.body), { via: "api", ipHash: hmac(d.cfg.hmacKey, `ip:${c.ip}`).slice(0, 16) }) }));
-  r.post("/ipit/governance/proposals/:id/reject", async (c) => (mfaLimit(c), { json: await GA.rejectProposal(d, c.user, c.params.id!, obj(c.body)) }));
-  r.post("/ipit/governance/proposals/:id/withdraw", (c) => ({ json: GA.withdrawProposal(d, c.user, c.params.id!, obj(c.body)) }));
-  r.post("/ipit/governance/decisions/:id/revoke", async (c) => (mfaLimit(c), { json: await GA.revokeDecision(d, c.user, c.params.id!, obj(c.body)) }));
   // ---- Controlled Pilot: evidence append-only berantai hash; status DIHITUNG (tidak dapat ditandai manual); sign-off kata sandi + MFA.
   r.get("/ipit/pilot/workflow", async (c) => ({ json: await PL.pilotWorkflow(d, c.user) }));
   r.get("/ipit/pilot/tests/:id", (c) => ({ json: PL.pilotTest(d, c.user, c.params.id!) }));

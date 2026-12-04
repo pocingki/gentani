@@ -6,8 +6,8 @@
 
 | Syarat | Status | Bukti |
 |---|---|---|
-| Tidak ada penghapusan tanpa keputusan retensi APPROVED | ✅ Foto lahan, bukti consent, dokumen pendaftaran: masa **hanya** dari DEC-06/08/09 APPROVED. Lampiran aktivitas di produksi: env harus = DEC-07. Tidak ada job terjadwal; purge hanya lewat `retention --execute` manual. | GOV-RET1, GOV-RET2 |
-| Legal hold tidak dapat dilewati | ✅ Dikecualikan di rencana **dan** diperiksa ulang per baris di dalam transaksi (**diperbaiki**, lihat R-1). Hold tidak dapat dihapus (trigger), hanya dilepas dengan alasan + audit. | RS-RACE, GOV-RET1 |
+| Tidak ada penghapusan tanpa masa retensi yang dikonfigurasi | ✅ (diperbarui 2026-12-05) Foto lahan, bukti consent, dokumen pendaftaran, lampiran aktivitas: masa dari `RETENTION_*_DAYS` env yang diisi operator; kosong = tidak pernah di-purge. Tidak ada job terjadwal; purge hanya lewat `retention --execute` manual. | RET-FILES, RET-ATTACH |
+| Legal hold tidak dapat dilewati | ✅ Dikecualikan di rencana **dan** diperiksa ulang per baris di dalam transaksi (**diperbaiki**, lihat R-1). Hold tidak dapat dihapus (trigger), hanya dilepas dengan alasan + audit. | RS-RACE, RET-FILES |
 | Dry-run menghasilkan inventaris akurat | ✅ `retention-report` = rencana = hasil eksekusi; dry-run tidak mengubah data. | RS-INVENTORY |
 | Penghapusan memiliki audit trail | ✅ `retention.purge` (ID yang **benar-benar** di-purge, jumlah yang dilewati sejak rencana), `retention.file_delete_failed`, tabel `retention_runs`. | RS-RACE, DP-RETENTION |
 | Kegagalan audit/DB tidak menyebabkan purge tak terkendali | ✅ Audit ditulis di dalam transaksi purge. Audit gagal → rollback dan tidak ada berkas dihapus (berkas dihapus hanya setelah commit). | RS-AUDITFAIL |
@@ -24,11 +24,11 @@
 | R-3 | Sedang | Kegagalan hapus berkas hanya dicatat; tidak ada deteksi atau coba ulang, sehingga objek tertinggal permanen. | `checkIntegrity` melaporkan `purgedButPresent`; setiap `--execute` mencoba ulang semua objek ber-metadata purged (hapus idempoten). | RS-ORPHAN |
 | R-4 | Rendah | Audit eksekusi mencantumkan ID **rencana**, bukan ID yang benar-benar di-purge. | Dicatat `fileIds`/`attachmentIds` aktual + `skippedSincePlan`. | RS-RACE |
 
-## Yang tidak berubah (keputusan pemilik)
+## Yang tidak ditetapkan sistem
 
-- Masa retensi DEC-06..09 dan kebijakan legal hold DEC-18 belum diputuskan. Sistem tidak menetapkan angka.
+- Angka masa retensi dan kebijakan legal hold ditetapkan operator sesuai kebijakan yang berlaku. Sistem tidak menetapkan angka.
 - Retensi dihitung sejak unggah untuk foto lahan, bukti consent, dan dokumen pendaftaran. Bila pemilik program menetapkan titik mulai lain (mis. sejak pencabutan persetujuan), implementasi perlu disesuaikan lewat perubahan kode dan tes.
-- Hasil AI, sesi, dan kunci idempotensi memakai `RETENTION_*_DAYS` env (data teknis, bukan berkas bukti). Nilai produksinya tetap perlu dikonfirmasi dalam keputusan retensi.
+- Hasil AI, sesi, dan kunci idempotensi memakai `RETENTION_*_DAYS` env (data teknis, bukan berkas bukti). Nilai produksinya ditetapkan operator.
 
 ## Belum divalidasi
 

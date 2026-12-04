@@ -1,17 +1,18 @@
 // Retensi data yang dapat dikonfigurasi + job purge dengan jejak audit. Nilai hari diisi OPERATOR (RETENTION_*_DAYS); kosong = tidak dihapus.
-// Sistem TIDAK menetapkan masa retensi resmi; nilai yang dipakai harus disetujui pemilik program (lihat docs/DATA-PROTECTION-IMPLEMENTATION.md).
+// Sistem TIDAK menetapkan masa retensi bawaan; nilai diisi operator sesuai kebijakan retensi yang berlaku (lihat docs/DATA-PROTECTION-IMPLEMENTATION.md).
 import type { Deps } from "./types";
 import { q, tx } from "./db";
 import { uuid } from "./crypto";
 import { audit } from "./audit";
 import { isEmergencyStopped } from "./emergency";
-import { NOT_HELD, RETENTION_DECISION, approvedDays, effectiveDecision } from "./decisions";
+import { NOT_HELD } from "./legal-hold";
 
-/** Sumber berkas di luar lampiran aktivitas. Masa retensi HANYA dari keputusan pemilik program berstatus APPROVED di register (bukan env, tidak ada angka bawaan). */
+type Days = Deps["cfg"]["retentionDays"];
+/** Sumber berkas di luar lampiran aktivitas. Masa retensi dari env operator (kosong = tidak di-purge; tidak ada angka bawaan). */
 export const FILE_SOURCES = {
-  land_photo: { table: "land_photos", decision: RETENTION_DECISION.land_photo },
-  consent_evidence: { table: "farmer_consent_evidence", decision: RETENTION_DECISION.consent_evidence },
-  registration_document: { table: "youth_registration_documents", decision: RETENTION_DECISION.registration_document },
+  land_photo: { table: "land_photos", env: "RETENTION_LAND_PHOTOS_DAYS", days: (p: Days) => p.landPhotos },
+  consent_evidence: { table: "farmer_consent_evidence", env: "RETENTION_CONSENT_EVIDENCE_DAYS", days: (p: Days) => p.consentEvidence },
+  registration_document: { table: "youth_registration_documents", env: "RETENTION_REGISTRATION_DOCUMENTS_DAYS", days: (p: Days) => p.registrationDocuments },
 } as const;
 export type FileSource = keyof typeof FILE_SOURCES;
 
@@ -25,19 +26,14 @@ export type RetentionPlan = {
   policy: Deps["cfg"]["retentionDays"]; cutoffs: Record<string, string | null>;
   attachments: { id: string; reportId: string; storageKey: string }[]; aiResults: string[]; sessions: number; idempotencyKeys: number;
   files: { source: FileSource; id: string; storageKey: string }[];
-  fileSources: Record<FileSource, { decision: string; decisionStatus: string; days: number | null; cutoff: string | null; candidates: number }>;
+  fileSources: Record<FileSource, { env: string; days: number | null; cutoff: string | null; candidates: number }>;
   notes: string[];
 };
 const cutoff = (now: Date, days: number | null) => (days === null ? null : new Date(now.getTime() - days * 86_400_000).toISOString());
 
 export function planRetention(d: Pick<Deps, "db" | "cfg" | "now">): RetentionPlan {
   const p = d.cfg.retentionDays; const now = d.now(); const notes: string[] = [];
-  // Produksi: masa retensi lampiran aktivitas dari env HARUS sama dengan keputusan DEC-07 yang APPROVED; bila tidak, lampiran tidak di-purge.
-  let attDays = p.attachments;
-  if (attDays !== null && d.cfg.env === "production") {
-    const ok = approvedDays(d, RETENTION_DECISION.activity_attachment);
-    if (ok !== attDays) { notes.push(`Lampiran aktivitas dilewati: RETENTION_ATTACHMENTS_DAYS=${attDays} tidak sesuai keputusan ${RETENTION_DECISION.activity_attachment} yang disetujui (${ok ?? "belum ada"}).`); attDays = null; }
-  }
+  const attDays = p.attachments;
   const c = { attachments: cutoff(now, attDays), aiResults: cutoff(now, p.aiResults), sessions: cutoff(now, p.sessions), idempotency: cutoff(now, p.idempotency) };
   const attachments = c.attachments ? q.all<{ id: string; report_id: string; storage_key: string }>(d.db,
     `SELECT a.id, a.report_id, a.storage_key FROM activity_attachments a JOIN activity_reports r ON r.id = a.report_id
@@ -48,11 +44,11 @@ export function planRetention(d: Pick<Deps, "db" | "cfg" | "now">): RetentionPla
   const idempotencyKeys = c.idempotency ? q.one<{ n: number }>(d.db, "SELECT COUNT(*) AS n FROM idempotency_keys WHERE created_at < ?", c.idempotency)!.n : 0;
   const files: RetentionPlan["files"] = []; const fileSources = {} as RetentionPlan["fileSources"];
   for (const [src, def] of Object.entries(FILE_SOURCES) as [FileSource, (typeof FILE_SOURCES)[FileSource]][]) {
-    const days = approvedDays(d, def.decision); const cut = cutoff(now, days);
+    const days = def.days(p); const cut = cutoff(now, days);
     const rows = cut ? q.all<{ id: string; storage_key: string }>(d.db, `SELECT f.id, f.storage_key FROM ${def.table} f WHERE f.purged_at IS NULL AND f.uploaded_at < ? AND ${NOT_HELD[src]} ORDER BY f.uploaded_at`, cut) : [];
     for (const x of rows) files.push({ source: src, id: x.id, storageKey: x.storage_key });
-    fileSources[src] = { decision: def.decision, decisionStatus: ((st) => st === "none" ? "belum-dicatat" : st)(effectiveDecision(d, def.decision).status), days, cutoff: cut, candidates: rows.length };
-    if (days === null) notes.push(`${src}: tidak di-purge — keputusan ${def.decision} belum APPROVED.`);
+    fileSources[src] = { env: def.env, days, cutoff: cut, candidates: rows.length };
+    if (days === null) notes.push(`${src}: tidak di-purge — ${def.env} kosong.`);
   }
   return { policy: p, cutoffs: c, attachments, aiResults, sessions, idempotencyKeys, files, fileSources, notes };
 }
@@ -105,21 +101,21 @@ export async function runRetention(d: Deps, o: { execute: boolean; actor: string
 }
 
 /**
- * Laporan inventaris retensi (READ-ONLY, tanpa purge): jumlah berkas per sumber per umur, status keputusan, legal hold,
+ * Laporan inventaris retensi (READ-ONLY, tanpa purge): jumlah berkas per sumber per umur, masa retensi terkonfigurasi, legal hold,
  * dan — bila operator memberi `assume` — jumlah yang AKAN terdampak pada masa HIPOTETIS (ditandai jelas, tidak pernah dieksekusi).
  */
 export function retentionReport(d: Pick<Deps, "db" | "cfg" | "now">, assume: Partial<Record<FileSource | "activity_attachment", number>> = {}) {
   const now = d.now(); const ageDays = (iso: string) => (now.getTime() - Date.parse(iso)) / 86_400_000;
   const buckets = (rows: { uploaded_at: string }[]) => { const b = { "<30": 0, "30-89": 0, "90-179": 0, "180-364": 0, ">=365": 0 }; for (const r of rows) { const a = ageDays(r.uploaded_at); b[a < 30 ? "<30" : a < 90 ? "30-89" : a < 180 ? "90-179" : a < 365 ? "180-364" : ">=365"]++; } return b; };
-  const sources = { activity_attachment: { table: "activity_attachments", decision: RETENTION_DECISION.activity_attachment }, ...FILE_SOURCES } as Record<string, { table: string; decision: string }>;
+  const sources = { activity_attachment: { table: "activity_attachments", env: "RETENTION_ATTACHMENTS_DAYS", days: (p: Days) => p.attachments }, ...FILE_SOURCES } as Record<string, { table: string; env: string; days: (p: Days) => number | null }>;
   const out = Object.entries(sources).map(([src, def]) => {
     const live = q.all<{ id: string; uploaded_at: string }>(d.db, `SELECT f.id, f.uploaded_at FROM ${def.table} f WHERE f.purged_at IS NULL`);
     const held = q.one<{ n: number }>(d.db, `SELECT COUNT(*) AS n FROM ${def.table} f WHERE f.purged_at IS NULL AND NOT (${NOT_HELD[src as keyof typeof NOT_HELD]})`)!.n;
-    const dec = effectiveDecision(d, def.decision); const days = approvedDays(d, def.decision); const hyp = assume[src as FileSource];
+    const days = def.days(d.cfg.retentionDays); const hyp = assume[src as FileSource];
     const count = (n: number) => q.one<{ n: number }>(d.db, `SELECT COUNT(*) AS n FROM ${def.table} f WHERE f.purged_at IS NULL AND f.uploaded_at < ? AND ${NOT_HELD[src as keyof typeof NOT_HELD]}`, cutoff(now, n))!.n;
-    return { source: src, decision: def.decision, decisionStatus: dec.status === "none" ? "belum-dicatat" : dec.status, approvedDays: days, liveFiles: live.length, underLegalHold: held, ageBuckets: buckets(live),
-      wouldBeAffectedUnderApproved: days === null ? null : count(days),
-      hypothetical: typeof hyp === "number" && hyp > 0 ? { days: hyp, label: "HIPOTETIS — bukan kebijakan; hanya untuk bahan keputusan pemilik program", wouldBeAffected: count(hyp) } : null,
+    return { source: src, env: def.env, configuredDays: days, liveFiles: live.length, underLegalHold: held, ageBuckets: buckets(live),
+      wouldBeAffectedUnderConfigured: days === null ? null : count(days),
+      hypothetical: typeof hyp === "number" && hyp > 0 ? { days: hyp, label: "HIPOTETIS — bukan kebijakan; hanya untuk bahan penetapan masa retensi", wouldBeAffected: count(hyp) } : null,
       note: src === "activity_attachment" ? "Lampiran aktivitas juga mensyaratkan laporan final tanpa reward pending & tanpa banding terbuka." : "Dihitung sejak unggah; legal hold dikecualikan." };
   });
   return { generatedAt: now.toISOString(), readOnly: true, sources: out };

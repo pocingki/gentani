@@ -153,7 +153,7 @@ test("DP-RETENTION: dry-run tidak mengubah apa pun; execute menghapus berkas buk
   const s = farmerFor(w, w.c1, 7); const open_ = A.createReport(w.d, w.c1, baseInput(s.f.id, { landParcelId: s.land.id, startTime: "14:00", endTime: "14:30" }));
   await A.addAttachment(w.d, w.c1, open_.id, { data: await jpeg(11), name: "draf.jpg", claimedMime: "image/jpeg" }, "att-dp-draft-000001");
   assert.equal(planRetention(w.d).attachments.length, 0, "tanpa RETENTION_ATTACHMENTS_DAYS tidak ada yang dihapus");
-  w.d.cfg.retentionDays = { attachments: 30, aiResults: 30, sessions: 1, idempotency: 1 }; w.clock.t = new Date(w.clock.t.getTime() + 40 * 86_400_000);
+  w.d.cfg.retentionDays = { ...w.d.cfg.retentionDays, attachments: 30, aiResults: 30, sessions: 1, idempotency: 1 }; w.clock.t = new Date(w.clock.t.getTime() + 40 * 86_400_000);
   const dry = await runRetention(w.d, { execute: false, actor: "cli:uji" });
   assert.equal(dry.plan.attachments.length, 1, "hanya laporan final; draf tidak disentuh"); assert.equal(dry.plan.attachments[0]!.reportId, done);
   assert.equal(q.one<{ n: number }>(w.d.db, "SELECT COUNT(*) AS n FROM activity_attachments WHERE purged_at IS NOT NULL")!.n, 0);

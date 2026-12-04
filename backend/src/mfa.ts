@@ -1,12 +1,10 @@
-// MFA berbasis TOTP (RFC 6238: HMAC-SHA1, 6 digit, langkah 30 detik, toleransi ±1 langkah) — wajib untuk tindakan approver governance.
-// Lihat docs/GOVERNANCE-APPROVAL-UI-MFA.md.
+// MFA berbasis TOTP (RFC 6238: HMAC-SHA1, 6 digit, langkah 30 detik, toleransi ±1 langkah) — wajib untuk tindakan berisiko (sign-off pilot).
 //
 // - Rahasia TOTP dienkripsi keyring (AES-256-GCM, AAD = "user_mfa:<userId>") dan TIDAK pernah dikembalikan lagi setelah pendaftaran.
 // - Anti-replay: kode untuk langkah waktu yang sudah dipakai ditolak (last_step).
 // - Penguncian: 5 kode salah berturut-turut → terkunci 15 menit (per akun, terpisah dari penguncian kata sandi) + pembatas laju per akun di rute.
 // - Pemulihan: kode pemulihan sekali pakai (hanya SHA-256 disimpan) + kata sandi → faktor DIHAPUS dan masa tahan (MFA_RECOVERY_HOLD_HOURS)
-//   mulai berlaku: selama masa tahan, akun TIDAK dapat melakukan tindakan governance walau sudah mendaftar ulang. Pemulihan bukan pengganti OTP.
-// - Approver aktif tidak dapat menonaktifkan MFA-nya sendiri.
+//   mulai berlaku: selama masa tahan, akun TIDAK dapat melakukan tindakan ber-step-up walau sudah mendaftar ulang. Pemulihan bukan pengganti OTP.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Deps } from "./types";
 import type { User } from "./auth";
@@ -62,14 +60,13 @@ type MfaRow = { user_id: string; secret_enc: string; status: "pending" | "active
 const AAD = (userId: string) => `user_mfa:${userId}`;
 const row = (d: Pick<Deps, "db">, userId: string) => q.one<MfaRow>(d.db, "SELECT * FROM user_mfa WHERE user_id = ?", userId);
 const need = (user: User | null) => { if (!user) throw new HttpError(401, "UNAUTHENTICATED", "Sesi Anda telah berakhir. Silakan login kembali."); return user; };
-const isApprover = (d: Pick<Deps, "db">, userId: string) => !!q.one(d.db, "SELECT 1 FROM governance_approvers WHERE user_id = ? AND revoked_at IS NULL", userId);
 const normCode = (v: unknown) => (typeof v === "string" ? v.replace(/\s/g, "") : "");
 
 /** Masa tahan setelah pemulihan/reset MFA: waktu akhir (ISO) bila masih berlaku, selain itu null. */
 export function mfaHoldUntil(d: Pick<Deps, "db" | "cfg" | "now">, userId: string): string | null {
   const last = q.one<{ at: string }>(d.db, "SELECT at FROM audit_logs WHERE entity_type = 'user' AND entity_id = ? AND action IN ('mfa.recovery','mfa.reset') ORDER BY seq DESC LIMIT 1", userId);
   if (!last) return null;
-  const until = new Date(Date.parse(last.at) + d.cfg.governance.mfaRecoveryHoldHours * 3600_000);
+  const until = new Date(Date.parse(last.at) + d.cfg.mfa.recoveryHoldHours * 3600_000);
   return until > d.now() ? until.toISOString() : null;
 }
 export function mfaStatus(d: Pick<Deps, "db" | "cfg" | "now">, user: User | null) {
@@ -78,7 +75,7 @@ export function mfaStatus(d: Pick<Deps, "db" | "cfg" | "now">, user: User | null
   return {
     enrolled: r?.status === "active", pending: r?.status === "pending", activatedAt: r?.activated_at ?? null,
     lockedUntil: r?.locked_until && r.locked_until > d.now().toISOString() ? r.locked_until : null,
-    recoveryCodesRemaining: remaining, requiredForGovernance: d.cfg.governance.mfaRequired, isApprover: isApprover(d, u.id),
+    recoveryCodesRemaining: remaining, required: d.cfg.mfa.required,
     holdUntil: mfaHoldUntil(d, u.id),
   };
 }
@@ -122,11 +119,14 @@ export function verifyTotpFor(d: Deps, u: User, code: unknown, purpose: string):
   audit(d.db, u, "mfa.verify", "user", u.id, { purpose }, d.now());
 }
 
-/** Step-up untuk tindakan governance: kata sandi sudah diperiksa pemanggil; di sini MFA wajib (bila dikonfigurasi) + masa tahan pemulihan. */
-export function requireGovernanceMfa(d: Deps, u: User, code: unknown, purpose: string) {
-  if (!d.cfg.governance.mfaRequired) return; // hanya non-produksi; produksi menolak start bila false (config.ts)
+/** Re-autentikasi kata sandi untuk tindakan berisiko (berbagi penghitung & penguncian dengan login). */
+export async function reauth(d: Deps, u: User, password: unknown, action: string) { await checkPassword(d, u, password, action); }
+
+/** Step-up untuk tindakan berisiko: kata sandi sudah diperiksa pemanggil; di sini MFA wajib (bila dikonfigurasi) + masa tahan pemulihan. */
+export function requireStepUpMfa(d: Deps, u: User, code: unknown, purpose: string) {
+  if (!d.cfg.mfa.required) return; // hanya non-produksi; produksi menolak start bila false (config.ts)
   const hold = mfaHoldUntil(d, u.id);
-  if (hold) throw forbidden(`MFA akun ini baru dipulihkan/direset. Tindakan governance ditahan sampai ${hold} (UTC).`, "MFA_RECOVERY_HOLD");
+  if (hold) throw forbidden(`MFA akun ini baru dipulihkan/direset. Tindakan ber-step-up ditahan sampai ${hold} (UTC).`, "MFA_RECOVERY_HOLD");
   verifyTotpFor(d, u, code, purpose);
 }
 
@@ -175,7 +175,7 @@ export function activateEnrollment(d: Deps, user: User | null, b: Record<string,
 }
 
 // ------------------------------------------------------------------ Pemulihan & penonaktifan
-/** Kode pemulihan + kata sandi → faktor & sisa kode DIHAPUS, sesi lain dicabut, masa tahan governance berlaku. Wajib daftar ulang. */
+/** Kode pemulihan + kata sandi → faktor & sisa kode DIHAPUS, sesi lain dicabut, masa tahan berlaku. Wajib daftar ulang. */
 export async function recoverMfa(d: Deps, user: User | null, b: Record<string, unknown>, currentTokenHash: string | null) {
   const u = need(user); const r = row(d, u.id);
   if (!r || r.status !== "active") throw conflict("MFA_NOT_ACTIVE", "MFA tidak aktif pada akun ini.");
@@ -196,14 +196,13 @@ export async function recoverMfa(d: Deps, user: User | null, b: Record<string, u
     q.run(d.db, "DELETE FROM user_mfa_recovery_codes WHERE user_id = ?", u.id);
     q.run(d.db, "DELETE FROM user_mfa WHERE user_id = ?", u.id);
     const n = q.run(d.db, "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND token_hash IS NOT ?", at, u.id, currentTokenHash);
-    audit(d.db, u, "mfa.recovery", "user", u.id, { holdHours: d.cfg.governance.mfaRecoveryHoldHours, otherSessionsRevoked: Number(n.changes) }, d.now());
+    audit(d.db, u, "mfa.recovery", "user", u.id, { holdHours: d.cfg.mfa.recoveryHoldHours, otherSessionsRevoked: Number(n.changes) }, d.now());
   });
   return { recovered: true, reenrollRequired: true, holdUntil: mfaHoldUntil(d, u.id) };
 }
-/** Menonaktifkan MFA: kata sandi + kode TOTP sah. Approver governance aktif TIDAK boleh menonaktifkan (cabut penunjukan dulu). */
+/** Menonaktifkan MFA: kata sandi + kode TOTP sah. */
 export async function disableMfa(d: Deps, user: User | null, b: Record<string, unknown>) {
   const u = need(user);
-  if (isApprover(d, u.id)) throw conflict("MFA_REQUIRED_FOR_APPROVER", "Akun yang ditunjuk sebagai approver governance wajib memakai MFA dan tidak dapat menonaktifkannya.");
   const r = row(d, u.id); if (!r) throw conflict("MFA_NOT_ACTIVE", "MFA tidak aktif pada akun ini.");
   await checkPassword(d, u, b.password, "mfa.disable");
   if (r.status === "active") verifyTotpFor(d, u, b.code, "disable");
@@ -214,7 +213,7 @@ export async function disableMfa(d: Deps, user: User | null, b: Record<string, u
   });
   return { enrolled: false };
 }
-/** Reset oleh operator (CLI, mis. perangkat hilang DAN kode pemulihan hilang). Tercatat + masa tahan governance + semua sesi dicabut. */
+/** Reset oleh operator (CLI, mis. perangkat hilang DAN kode pemulihan hilang). Tercatat + masa tahan + semua sesi dicabut. */
 export function operatorResetMfa(d: Pick<Deps, "db" | "now">, email: string, reason: string, operator: string) {
   if (reason.trim().length < 10) throw bad("Alasan reset wajib (min. 10 karakter).", { reason: "Min. 10 karakter." });
   const u = q.one<{ id: string; role: string }>(d.db, "SELECT id, role FROM users WHERE email = ?", email.toLowerCase());

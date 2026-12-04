@@ -1,5 +1,7 @@
 # Laporan Regresi Zona Waktu — 2026-12-04
 
+> **Catatan 2026-12-05 (dokumen historis):** sistem register Keputusan Pemilik Program (DEC-01..18, proposal/kuorum approver, rute `/ipit/governance/*`) telah dihapus — migrasi `016_remove_owner_decisions`. Rujukan DEC, approver governance, dan dokumen governance yang dihapus di bawah ini hanya mencatat keadaan saat dokumen ditulis. Keadaan terkini: `README.md` bagian "Operasi pilot" dan `docs/CONTROLLED-PILOT-EXECUTION.md`.
+
 ## Aturan yang berlaku
 
 **Tanggal input** (tanggal aktivitas, tanggal persetujuan, tanggal lahir, tanggal siklus produksi, tanggal keputusan pemilik/kebijakan) mengikuti **kalender Indonesia WIB (UTC+7)**.

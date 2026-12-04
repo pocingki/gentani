@@ -10,7 +10,6 @@ import { createHash } from "node:crypto";
 import { makeWorld, q, PW, enrollMfa, otpFor, envFor, BACKEND_DIR } from "./helpers";
 import { startApi } from "./http-helper";
 import { createUser } from "../src/auth";
-import { designateApprover } from "../src/governance-approval";
 import { openDb } from "../src/db";
 import { checkIntegrity } from "../src/maintenance";
 import { PILOT_STAGES, PILOT_TESTS, SIGNOFF_AREAS, pilotPlanMarkdown } from "../src/pilot-plan";
@@ -42,29 +41,30 @@ async function world() {
   return { w, api, post, get, attach, ev, status, wf, stage };
 }
 
-test("PILOT-PLAN: S-01..S-15, RA-01..RA-13, D1..D15 lengkap; 10 tahap; 7 area sign-off; dokumen rencana sinkron", () => {
+test("PILOT-PLAN: S-01..S-15, RA-01..RA-13, D1..D15 lengkap; 9 tahap; 6 area sign-off; dokumen rencana sinkron", () => {
   const ids = PILOT_TESTS.map((t) => t.id);
   assert.deepEqual(ids.filter((x) => /^S-/.test(x)).sort(), Array.from({ length: 15 }, (_, i) => `S-${String(i + 1).padStart(2, "0")}`));
   assert.deepEqual(ids.filter((x) => /^RA-/.test(x)), Array.from({ length: 13 }, (_, i) => `RA-${String(i + 1).padStart(2, "0")}`));
   assert.deepEqual(ids.filter((x) => /^D\d/.test(x)), Array.from({ length: 15 }, (_, i) => `D${i + 1}`));
-  assert.equal(new Set(ids).size, ids.length); assert.deepEqual(PILOT_STAGES.map((s) => s.n), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(new Set(ids).size, ids.length); assert.deepEqual(PILOT_STAGES.map((s) => s.n), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
   for (const t of PILOT_TESTS) { assert.ok(PILOT_STAGES.some((s) => s.tests.includes(t.id)), t.id); assert.ok(!t.req.envs.includes("local") && !t.req.envs.includes("ci"), `${t.id}: lokal tidak boleh jadi bukti`); assert.ok(t.req.minEvidence >= 1); }
   for (const t of PILOT_TESTS.filter((x) => /^(D\d|RA-)/.test(x.id))) assert.ok(t.req.device, `${t.id} wajib perangkat`);
   for (const t of PILOT_TESTS.filter((x) => /^RA-/.test(x.id))) assert.ok(t.req.authenticator);
-  assert.equal(SIGNOFF_AREAS.length, 7);
+  assert.equal(SIGNOFF_AREAS.length, 6);
   assert.equal(readFileSync(join(BACKEND_DIR, "..", "docs", "PILOT-TEST-PLAN.md"), "utf8"), pilotPlanMarkdown(), "jalankan npm run pilot:plan-doc");
 });
 
-test("PILOT-DEFAULT: tanpa evidence semua uji NOT VERIFIED; governance BLOCKED (DEC pending); approver BLOCKED; reward produksi DISABLED", async () => {
+test("PILOT-DEFAULT: tanpa evidence semua uji NOT VERIFIED; tahap MFA BLOCKED (penanda tangan ber-MFA kurang); tidak ada tahap DEC; reward produksi DISABLED", async () => {
   const x = await world();
   try {
     const wf = await x.wf();
     const tests = wf.stages.flatMap((s: { tests: { status: string }[] }) => s.tests);
     assert.equal(tests.length, PILOT_TESTS.length); assert.ok(tests.every((t: { status: string }) => t.status === "NOT VERIFIED"));
     const st = Object.fromEntries(wf.stages.map((s: { id: string; status: string }) => [s.id, s.status]));
-    assert.deepEqual(st, { infra: "READY", staging: "NOT STARTED", governance: "BLOCKED", "approver-mfa": "BLOCKED", backup: "NOT STARTED", authenticator: "NOT STARTED", android: "NOT STARTED", field: "NOT STARTED", evidence: "NOT STARTED", signoff: "NOT STARTED" });
+    assert.deepEqual(st, { infra: "READY", staging: "NOT STARTED", mfa: "BLOCKED", backup: "NOT STARTED", authenticator: "NOT STARTED", android: "NOT STARTED", field: "NOT STARTED", evidence: "NOT STARTED", signoff: "NOT STARTED" });
     for (const s of wf.stages) assert.ok(PILOT_STATUSES.includes(s.status));
-    assert.match(wf.stages[2].reasons[0], /DEC-01/); assert.equal(wf.decisions.length, 18); assert.ok(wf.decisions.every((d: { status: string }) => d.status !== "approved"));
+    assert.match(wf.stages[2].reasons[0], /Penanda tangan .* 0\/2/); assert.equal(wf.decisions, undefined); assert.deepEqual([wf.signerReadiness.required, wf.signerReadiness.ready], [2, 0]);
+    assert.ok(!wf.areas.some((a: { id: string }) => a.id === "owner-decisions")); assert.doesNotMatch(JSON.stringify(wf), /DEC-\d/);
     assert.equal(wf.rewardProduction.status, "DISABLED"); assert.equal(wf.pilotComplete, false);
     assert.equal((await x.get("c1@t.id", "/ipit/pilot/workflow")).status, 200, "semua peran IPIT dapat melihat");
   } finally { await x.api.close(); }
@@ -187,32 +187,30 @@ test("PILOT-INTEGRITY: append-only (trigger), perubahan isi terdeteksi rantai ha
   } finally { await x.api.close(); }
 });
 
-test("PILOT-SIGNOFF: hanya bila hasil aktual area PASS; kata sandi + MFA; Super Admin/approver; kuorum; terikat potret (kedaluwarsa saat evidence berubah); DEC tidak dapat di-sign-off", async () => {
+test("PILOT-SIGNOFF: hanya bila hasil aktual area PASS; kata sandi + MFA; Super Admin/Admin Provinsi; kuorum; terikat potret (kedaluwarsa saat evidence berubah)", async () => {
   const x = await world();
   try {
-    const ap = await createUser(x.w.d.db, { email: "ap1@t.id", name: "Approver Satu", password: PW, role: "reviewer", province: "Jawa Barat" }, x.w.clock.t);
-    designateApprover(x.w.d, { userEmail: "ap1@t.id", decisions: "*", title: "Pemilik Program (sintetis)", appointmentRef: "SK-SINTETIS-PILOT", appointmentSha256: sha("sk") }, "cli:uji");
+    const ap = await createUser(x.w.d.db, { email: "ap1@t.id", name: "Admin Provinsi Dua", password: PW, role: "provincial_admin", province: "Jawa Barat" }, x.w.clock.t);
     await enrollMfa(x.w, x.w.sa); await enrollMfa(x.w, ap);
     const so = (e: string, u: { id: string }, body: Record<string, unknown>) => x.post(e, "/ipit/pilot/signoffs", { password: PW, otp: otpFor(x.w, u), note: "Hasil aktual area ditinjau lengkap.", decision: "approve", ...body });
     let r = await so("sa@t.id", x.w.sa, { area: "sop" }); assert.equal(r.status, 409); assert.equal(r.json.code, "PILOT_AREA_NOT_PASS");
     for (const id of ["OPS-01", "OPS-02"]) { const e = await x.ev("pa@t.id", id); await x.post("sa@t.id", `/ipit/pilot/evidence/${e.json.id}/review`, { decision: "accept" }); }
     assert.equal((await x.post("sa@t.id", "/ipit/pilot/signoffs", { area: "sop", decision: "approve", note: "Hasil aktual area ditinjau lengkap.", password: PW })).status, 403, "tanpa OTP");
     assert.equal((await x.post("sa@t.id", "/ipit/pilot/signoffs", { area: "sop", decision: "approve", note: "Hasil aktual area ditinjau lengkap.", password: "salah", otp: "000000" })).json.code, "REAUTH_FAILED");
-    assert.equal((await x.post("pa@t.id", "/ipit/pilot/signoffs", { area: "sop", decision: "approve", note: "Hasil aktual area ditinjau lengkap.", password: PW })).json.code, "PILOT_SIGNER");
+    assert.equal((await x.post("rv@t.id", "/ipit/pilot/signoffs", { area: "sop", decision: "approve", note: "Hasil aktual area ditinjau lengkap.", password: PW })).json.code, "PILOT_SIGNER");
     r = await so("sa@t.id", x.w.sa, { area: "sop" }); assert.equal(r.status, 201, JSON.stringify(r.json)); assert.equal(r.json.area.signed, false); assert.equal(r.json.area.approvals.length, 1);
     assert.equal((await so("sa@t.id", x.w.sa, { area: "sop" })).json.code, "PILOT_ALREADY_SIGNED");
     r = await so("ap1@t.id", ap, { area: "sop" }); assert.equal(r.status, 201); assert.equal(r.json.area.signed, true);
-    let wf = await x.wf(); assert.equal(wf.areas.find((a: { id: string }) => a.id === "sop").signed, true); assert.notEqual(wf.stages[9].status, "PASS", "area lain & tahap 1–9 belum PASS"); assert.equal(wf.pilotComplete, false);
+    let wf = await x.wf(); assert.equal(wf.areas.find((a: { id: string }) => a.id === "sop").signed, true); assert.notEqual(wf.stages[8].status, "PASS", "area lain & tahap 1–8 belum PASS"); assert.equal(wf.pilotComplete, false);
     // evidence berubah → sign-off lama kedaluwarsa
     await x.ev("pa@t.id", "OPS-01", { result: "FAIL", reason: "SOP backup belum mencakup restore lintas host." });
     wf = await x.wf(); const sop = wf.areas.find((a: { id: string }) => a.id === "sop"); assert.equal(sop.status, "FAIL"); assert.equal(sop.signed, false); assert.equal(sop.staleSignoffs, 2);
-    // keputusan pemilik tidak dapat "di-sign-off" — hanya lewat governance resmi
-    r = await so("sa@t.id", x.w.sa, { area: "owner-decisions" }); assert.equal(r.json.code, "PILOT_AREA_NOT_PASS"); assert.match(r.json.message, /DEC|Tahap 3/);
-    // reject selalu boleh (tercatat) dan membuat tahap 10 FAIL
+    // area keputusan pemilik sudah tidak ada
+    assert.equal((await so("sa@t.id", x.w.sa, { area: "owner-decisions" })).status, 404);
+    // reject selalu boleh (tercatat) dan membuat tahap sign-off FAIL
     r = await so("ap1@t.id", ap, { area: "android", decision: "reject", note: "Belum ada uji di ponsel fisik." }); assert.equal(r.status, 201);
     assert.equal((await x.stage("signoff")).status, "FAIL");
     assert.equal(q.one<{ n: number }>(x.w.d.db, "SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'pilot.signoff'")!.n, 3);
-    assert.equal(q.one<{ n: number }>(x.w.d.db, "SELECT COUNT(*) AS n FROM owner_decision_records")!.n, 0, "pilot tidak menyentuh keputusan pemilik");
   } finally { await x.api.close(); }
 });
 

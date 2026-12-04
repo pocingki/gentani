@@ -1,18 +1,16 @@
 // Keamanan retensi: race legal hold, kegagalan audit, kegagalan hapus berkas (orphan) + coba ulang, akurasi inventaris,
-// dan register/legal hold bertahan melalui backup → restore. Data sintetis; penyimpanan di disk (EncryptedFileStore).
+// dan legal hold bertahan melalui backup → restore. Data sintetis; penyimpanan di disk (EncryptedFileStore).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
-import { otpFor, makeWorld, farmerFor, q, approveDecision } from "./helpers";
+import { makeWorld, farmerFor, q } from "./helpers";
 import { openDb, migrate } from "../src/db";
 import { KeyRing } from "../src/keys";
 import { EncryptedFileStore, LocalFileStore } from "../src/storage";
-import { DECISIONS, placeHold, currentDecision, effectiveDecision } from "../src/decisions";
-import { revokeDecision } from "../src/governance-approval";
-import { PW } from "./helpers";
+import { placeHold } from "../src/legal-hold";
 import { planRetention, retentionReport, runRetention } from "../src/retention";
 import { checkIntegrity, backupEncrypted, restoreEncrypted } from "../src/maintenance";
 
@@ -29,7 +27,7 @@ async function world() {
       id, land, id, "batas-1", "a.jpg", "image/jpeg", 10, `land/${id}`, "0".repeat(64), w.c1.id, at);
   }
   w.clock.t = new Date(w.clock.t.getTime() + 400 * 86_400_000);
-  await approveDecision(w, "DEC-06", { days: 365 });
+  w.d.cfg.retentionDays = { ...w.d.cfg.retentionDays, landPhotos: 365 }; // masa retensi foto lahan dari env operator
   return { w, dir, store, s1, s2, cleanup: () => { try { w.d.db.close(); } catch { /* sudah ditutup */ } rmSync(dir, { recursive: true, force: true }); } };
 }
 
@@ -81,15 +79,15 @@ test("RS-INVENTORY: inventaris dry-run = rencana eksekusi = hasil eksekusi; dry-
   const { w, cleanup } = await world();
   try {
     const rep = retentionReport(w.d).sources.find((s) => s.source === "land_photo")!;
-    assert.equal(rep.liveFiles, 2); assert.equal(rep.wouldBeAffectedUnderApproved, planRetention(w.d).fileSources.land_photo.candidates);
+    assert.equal(rep.liveFiles, 2); assert.equal(rep.wouldBeAffectedUnderConfigured, planRetention(w.d).fileSources.land_photo.candidates);
     const dry = await runRetention(w.d, { execute: false, actor: "cli:uji" });
-    assert.equal(dry.plan.files.length, rep.wouldBeAffectedUnderApproved);
+    assert.equal(dry.plan.files.length, rep.wouldBeAffectedUnderConfigured);
     assert.equal(q.one<{ n: number }>(w.d.db, "SELECT COUNT(*) AS n FROM land_photos WHERE purged_at IS NOT NULL")!.n, 0);
-    assert.equal((await runRetention(w.d, { execute: true, actor: "cli:uji" })).purged.files, rep.wouldBeAffectedUnderApproved);
+    assert.equal((await runRetention(w.d, { execute: true, actor: "cli:uji" })).purged.files, rep.wouldBeAffectedUnderConfigured);
   } finally { cleanup(); }
 });
 
-test("RS-BACKUP: register keputusan, legal hold, dan trigger append-only bertahan melalui backup → restore", async () => {
+test("RS-BACKUP: legal hold dan trigger append-only bertahan melalui backup → restore", async () => {
   const { w, dir, s1, cleanup } = await world();
   const out = mkdtempSync(join(tmpdir(), "ipit-rs-bk-"));
   try {
@@ -99,40 +97,10 @@ test("RS-BACKUP: register keputusan, legal hold, dan trigger append-only bertaha
     await restoreEncrypted(w.d.cfg.keyring, join(out, "bk"), join(out, "restored.sqlite"), store2);
     const db2 = openDb(join(out, "restored.sqlite")); migrate(db2);
     try {
-      assert.equal(currentDecision(db2, "DEC-06")?.status, "approved");
-      assert.equal(effectiveDecision({ db: db2, cfg: w.d.cfg }, "DEC-06").status, "approved", "persetujuan tetap terverifikasi (MAC) setelah restore dengan kunci yang sama");
-      assert.equal(effectiveDecision({ db: db2, cfg: { ...w.d.cfg, keyring: new KeyRing(new Map([["k1", randomBytes(32)]]), "k1", null) } }, "DEC-06").status, "invalid", "kunci berbeda → MAC tidak cocok → persetujuan tidak berlaku");
       assert.equal(q.one<{ n: number }>(db2, "SELECT COUNT(*) AS n FROM legal_holds WHERE released_at IS NULL")!.n, 1);
-      assert.throws(() => q.run(db2, "UPDATE owner_decision_records SET status = 'draft'"), /append-only/);
+      assert.equal(q.one(db2, "SELECT 1 AS x FROM sqlite_master WHERE name = 'owner_decision_records'"), null, "tabel DEC tidak ada setelah restore + migrasi");
       assert.throws(() => q.run(db2, "DELETE FROM legal_holds"), /release/);
     } finally { db2.close(); }
     void dir;
   } finally { rmSync(out, { recursive: true, force: true }); cleanup(); }
-});
-
-test("REG-CONSISTENCY: DEC-01..18 konsisten antara kode (CLI & preflight memakai DECISIONS) dan docs/PILOT-OWNER-DECISION-REGISTER.md", () => {
-  const md = readFileSync(join(import.meta.dirname, "..", "..", "docs", "PILOT-OWNER-DECISION-REGISTER.md"), "utf8");
-  const rows = [...md.matchAll(/^\| (DEC-\d{2}) \| ([^|]+) \|.*\| (PENDING OWNER[^|]*|APPROVED[^|]*|DRAFT[^|]*) \|/gm)].map((m) => ({ id: m[1]!, status: m[3]!.trim() }));
-  assert.deepEqual(rows.map((r) => r.id), DECISIONS.map((d) => d.id), "ID & urutan sama");
-  for (const d of DECISIONS) {
-    const r = rows.find((x) => x.id === d.id)!;
-    assert.equal(/tidak wajib Gate B/.test(r.status), !d.gateB, `${d.id}: penanda wajib Gate B konsisten`);
-    assert.ok(!/^APPROVED/.test(r.status), `${d.id}: dokumen tidak boleh menyatakan APPROVED tanpa catatan DB`);
-  }
-});
-
-test("REG-TRANSITION: approved hanya dapat di-supersede (versi baru berkuorum) atau di-revoke (dengan alasan); aturan sama di aplikasi & DB", async () => {
-  const w = await makeWorld(); const db = w.d.db;
-  const { approvers } = await approveDecision(w, "DEC-05", {}, { summary: "SOP-01..12 versi 1 (sintetis)" });
-  await approveDecision(w, "DEC-05", {}, { summary: "SOP-01..12 revisi 2 (sintetis)" });
-  assert.deepEqual(q.all<{ status: string }>(db, "SELECT status FROM owner_decision_records WHERE decision_id = 'DEC-05' ORDER BY rowid").map((r) => r.status), ["approved", "superseded", "approved"], "setiap perubahan = baris baru (versi & histori)");
-  await assert.rejects(revokeDecision(w.d, approvers[0]!, "DEC-05", { reason: "x", password: PW, otp: otpFor(w, approvers[0]!) }), /Alasan/);
-  await revokeDecision(w.d, approvers[0]!, "DEC-05", { reason: "Dicabut pemilik program (sintetis)", password: PW, otp: otpFor(w, approvers[0]!) });
-  assert.equal(effectiveDecision(w.d, "DEC-05").status, "revoked");
-  await assert.rejects(revokeDecision(w.d, approvers[0]!, "DEC-05", { reason: "Dicabut dua kali (sintetis)", password: PW, otp: otpFor(w, approvers[0]!) }), /tidak sedang/);
-  // Lewat SQL langsung (melewati aplikasi/CLI): trigger DB menegakkan aturan yang sama.
-  assert.throws(() => q.run(db, "INSERT INTO owner_decision_records(id,decision_id,status,recorded_by,recorded_at) VALUES ('s0','DEC-05','superseded','sql','2026-01-01')"), /transisi tidak sah/);
-  await approveDecision(w, "DEC-06", { days: 30 });
-  assert.throws(() => q.run(db, "INSERT INTO owner_decision_records(id,decision_id,status,recorded_by,recorded_at) VALUES ('s1','DEC-06','draft','sql','2026-01-01')"), /transisi tidak sah/);
-  assert.throws(() => q.run(db, "INSERT INTO owner_decision_records(id,decision_id,status,approver_name,approver_role,decided_on,evidence_ref,evidence_sha256,recorded_by,recorded_at) VALUES ('s2','DEC-02','approved','a','b','2026-01-01','c','BUKAN-HEX','sql','2026-01-01')"), /evidence_sha256|kuorum/);
 });

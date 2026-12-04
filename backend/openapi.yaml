@@ -103,7 +103,7 @@ paths:
   /ipit/auth/mfa:
     get:
       tags: [Auth]
-      summary: "Status MFA (TOTP) akun saat ini: enrolled, pending, lockedUntil, recoveryCodesRemaining, isApprover, holdUntil. Tidak pernah memuat rahasia."
+      summary: "Status MFA (TOTP) akun saat ini: enrolled, pending, lockedUntil, recoveryCodesRemaining, required, holdUntil. Tidak pernah memuat rahasia."
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       responses:
         "200": { description: OK }
@@ -139,7 +139,7 @@ paths:
   /ipit/auth/mfa/recover:
     post:
       tags: [Auth]
-      summary: "Pemulihan: password + recoveryCode → faktor DIHAPUS, sesi lain dicabut, masa tahan governance MFA_RECOVERY_HOLD_HOURS; wajib daftar ulang"
+      summary: "Pemulihan: password + recoveryCode → faktor DIHAPUS, sesi lain dicabut, masa tahan tindakan ber-step-up MFA_RECOVERY_HOLD_HOURS; wajib daftar ulang"
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       requestBody: { content: { application/json: { schema: { type: object } } } }
       responses:
@@ -153,7 +153,7 @@ paths:
   /ipit/auth/mfa/disable:
     post:
       tags: [Auth]
-      summary: "Nonaktifkan MFA: password + code. Approver governance aktif → 409 MFA_REQUIRED_FOR_APPROVER"
+      summary: "Nonaktifkan MFA: password + code"
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       requestBody: { content: { application/json: { schema: { type: object } } } }
       responses:
@@ -294,52 +294,10 @@ paths:
         "403": { $ref: "#/components/responses/Err" }
         "400": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
-  /ipit/governance/decisions:
-    get:
-      tags: [Governance]
-      summary: "Register DEC-01..18 dengan status EFEKTIF terverifikasi (Super Admin atau approver yang ditunjuk)"
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
-      responses:
-        "200": { description: OK }
-        "401": { $ref: "#/components/responses/Err" }
-        "403": { $ref: "#/components/responses/Err" }
-        "404": { $ref: "#/components/responses/Err" }
-        "409": { $ref: "#/components/responses/Err" }
-        "422": { $ref: "#/components/responses/Err" }
-        "503": { $ref: "#/components/responses/Err" }
-  /ipit/governance/decisions/{id}:
-    get:
-      tags: [Governance]
-      summary: "Detail keputusan: histori append-only, proposal, persetujuan"
-      parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: "^DEC-[0-9]{2}$" } }]
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
-      responses:
-        "200": { description: OK }
-        "401": { $ref: "#/components/responses/Err" }
-        "403": { $ref: "#/components/responses/Err" }
-        "404": { $ref: "#/components/responses/Err" }
-        "409": { $ref: "#/components/responses/Err" }
-        "422": { $ref: "#/components/responses/Err" }
-        "503": { $ref: "#/components/responses/Err" }
-  /ipit/governance/decisions/{id}/proposals:
-    post:
-      tags: [Governance]
-      summary: "Ajukan proposal keputusan (Super Admin). multipart: payload (JSON value/summary/decidedOn/evidenceRef) + file (dokumen; SHA-256 dihitung server)"
-      parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: "^DEC-[0-9]{2}$" } }]
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
-      requestBody: { content: { multipart/form-data: { schema: { type: object, required: [payload, file], properties: { payload: { type: string }, file: { type: string, format: binary } } } } } }
-      responses:
-        "200": { description: OK }
-        "401": { $ref: "#/components/responses/Err" }
-        "403": { $ref: "#/components/responses/Err" }
-        "404": { $ref: "#/components/responses/Err" }
-        "409": { $ref: "#/components/responses/Err" }
-        "422": { $ref: "#/components/responses/Err" }
-        "503": { $ref: "#/components/responses/Err" }
   /ipit/pilot/workflow:
     get:
       tags: [Pilot]
-      summary: "Workflow Controlled Pilot (10 tahap, status NOT STARTED/BLOCKED/READY/IN PROGRESS/PASS/FAIL/NOT VERIFIED) DIHITUNG dari evidence append-only; keputusan DEC dibaca dari register governance; area sign-off. Semua peran IPIT"
+      summary: "Workflow Controlled Pilot (9 tahap, status NOT STARTED/BLOCKED/READY/IN PROGRESS/PASS/FAIL/NOT VERIFIED) DIHITUNG dari kesiapan infrastruktur, hasil uji aktual, dan evidence append-only; kesiapan penanda tangan ber-MFA; area sign-off. Semua peran IPIT"
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       responses:
         "200": { description: OK }
@@ -413,7 +371,7 @@ paths:
   /ipit/pilot/signoffs:
     post:
       tags: [Pilot]
-      summary: "Sign-off area pilot (Super Admin atau approver governance aktif). Body: area, decision approve|reject, note, password (re-autentikasi), otp (MFA governance). approve ditolak 409 PILOT_AREA_NOT_PASS bila hasil aktual area belum PASS; sign-off terikat potret hasil (kedaluwarsa bila evidence berubah). Kuorum = GOVERNANCE_REQUIRED_APPROVALS"
+      summary: "Sign-off area pilot (Super Admin atau Admin Provinsi; selain itu 403 PILOT_SIGNER). Body: area, decision approve|reject, note, password (re-autentikasi), otp (TOTP step-up). approve ditolak 409 PILOT_AREA_NOT_PASS bila hasil aktual area belum PASS; sign-off terikat potret hasil (kedaluwarsa bila evidence berubah). Jumlah penanda tangan berbeda per area = PILOT_SIGNOFFS_REQUIRED"
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       requestBody: { content: { application/json: { schema: { type: object } } } }
       responses:
@@ -444,86 +402,6 @@ paths:
         "200": { description: OK }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
-  /ipit/governance/me:
-    get:
-      tags: [Governance]
-      summary: "Konteks UI pengguna: canRead, canPropose (super_admin), isApprover + cakupan penunjukan, requiredApprovals, mfaRequired. HANYA untuk tampilan; setiap aksi diotorisasi ulang"
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
-      responses:
-        "200": { description: OK }
-        "401": { $ref: "#/components/responses/Err" }
-  /ipit/governance/proposals/{id}/evidence:
-    get:
-      tags: [Governance]
-      summary: "Dokumen bukti proposal (Super Admin / approver aktif). SHA-256 diverifikasi server sebelum dikirim (header X-Content-SHA256); PDF/PNG/JPEG inline dengan CSP sandbox, lainnya attachment. Tercatat di audit"
-      parameters: [{ $ref: "#/components/parameters/Id" }]
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
-      responses:
-        "200": { description: "Isi dokumen" }
-        "401": { $ref: "#/components/responses/Err" }
-        "403": { $ref: "#/components/responses/Err" }
-        "404": { $ref: "#/components/responses/Err" }
-        "500": { $ref: "#/components/responses/Err" }
-  /ipit/governance/proposals/{id}/approve:
-    post:
-      tags: [Governance]
-      summary: "Setujui proposal (HANYA akun approver yang ditunjuk; bukan pengusul). Body: contentSha256, password (re-autentikasi), otp (TOTP; wajib bila GOVERNANCE_MFA_REQUIRED, selalu di produksi), confirmOwnerApproved=true. Kuorum = GOVERNANCE_REQUIRED_APPROVALS"
-      parameters: [{ $ref: "#/components/parameters/Id" }]
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
-      requestBody: { content: { application/json: { schema: { type: object } } } }
-      responses:
-        "200": { description: OK }
-        "401": { $ref: "#/components/responses/Err" }
-        "403": { $ref: "#/components/responses/Err" }
-        "404": { $ref: "#/components/responses/Err" }
-        "409": { $ref: "#/components/responses/Err" }
-        "422": { $ref: "#/components/responses/Err" }
-        "503": { $ref: "#/components/responses/Err" }
-  /ipit/governance/proposals/{id}/reject:
-    post:
-      tags: [Governance]
-      summary: "Tolak proposal (approver yang ditunjuk; reason, password, otp)"
-      parameters: [{ $ref: "#/components/parameters/Id" }]
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
-      requestBody: { content: { application/json: { schema: { type: object } } } }
-      responses:
-        "200": { description: OK }
-        "401": { $ref: "#/components/responses/Err" }
-        "403": { $ref: "#/components/responses/Err" }
-        "404": { $ref: "#/components/responses/Err" }
-        "409": { $ref: "#/components/responses/Err" }
-        "422": { $ref: "#/components/responses/Err" }
-        "503": { $ref: "#/components/responses/Err" }
-  /ipit/governance/proposals/{id}/withdraw:
-    post:
-      tags: [Governance]
-      summary: "Tarik proposal (hanya pengusul; reason)"
-      parameters: [{ $ref: "#/components/parameters/Id" }]
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
-      requestBody: { content: { application/json: { schema: { type: object } } } }
-      responses:
-        "200": { description: OK }
-        "401": { $ref: "#/components/responses/Err" }
-        "403": { $ref: "#/components/responses/Err" }
-        "404": { $ref: "#/components/responses/Err" }
-        "409": { $ref: "#/components/responses/Err" }
-        "422": { $ref: "#/components/responses/Err" }
-        "503": { $ref: "#/components/responses/Err" }
-  /ipit/governance/decisions/{id}/revoke:
-    post:
-      tags: [Governance]
-      summary: "Cabut keputusan APPROVED (satu approver yang ditunjuk; reason, password, otp)"
-      parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: "^DEC-[0-9]{2}$" } }]
-      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
-      requestBody: { content: { application/json: { schema: { type: object } } } }
-      responses:
-        "200": { description: OK }
-        "401": { $ref: "#/components/responses/Err" }
-        "403": { $ref: "#/components/responses/Err" }
-        "404": { $ref: "#/components/responses/Err" }
-        "409": { $ref: "#/components/responses/Err" }
-        "422": { $ref: "#/components/responses/Err" }
-        "503": { $ref: "#/components/responses/Err" }
   /ipit/reward-policies:
     get:
       tags: [Reward]
@@ -1592,7 +1470,7 @@ paths:
   /ipit/notifications:
     get:
       tags: [Dashboard]
-      summary: "Notifikasi milik sesi ini, berhalaman. Query: page, pageSize (≤50), unread=1. Respons { items:[{id,kind,title,description,link,date,read}], total, page, pageSize, unread }. Notifikasi dibuat server di transaksi peristiwa sumber (keputusan tinjauan, permintaan koreksi, tinjauan lahan, usulan keputusan governance)."
+      summary: "Notifikasi milik sesi ini, berhalaman. Query: page, pageSize (≤50), unread=1. Respons { items:[{id,kind,title,description,link,date,read}], total, page, pageSize, unread }. Notifikasi dibuat server di transaksi peristiwa sumber (keputusan tinjauan, permintaan koreksi, tinjauan lahan, keputusan pendaftaran)."
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       responses:
         "200": { description: OK }

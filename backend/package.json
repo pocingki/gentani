@@ -37,16 +37,15 @@
     "ai:live": "tsx --tsconfig tsconfig.json scripts/ai-live-validation.ts",
     "pilot:preflight": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts pilot-preflight",
     "pilot:load": "tsx --tsconfig tsconfig.json scripts/pilot-load.ts",
-    "governance:decisions": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts decision-list",
-    "governance:verify": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts decision-verify",
-    "governance:approver-grant": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts approver-grant",
-    "governance:approver-revoke": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts approver-revoke",
-    "governance:approvers": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts approver-list",
-    "governance:mfa-reset": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts mfa-reset",
-    "governance:history": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts decision-history",
-    "governance:hold": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts legal-hold-place",
-    "governance:release-hold": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts legal-hold-release",
-    "governance:holds": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts legal-hold-list",
+    
+    
+    
+    
+    
+    "security:mfa-reset": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts mfa-reset",
+    "data:hold": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts legal-hold-place",
+    "data:release-hold": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts legal-hold-release",
+    "data:holds": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts legal-hold-list",
     "db:retention-report": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts retention-report",
     "ops:emergency-stop": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts emergency-stop",
     "ops:env-drill": "tsx --tsconfig tsconfig.json scripts/env-drill.ts",

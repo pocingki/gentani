@@ -39,17 +39,17 @@ Dijalankan di server sasaran dengan env produksi (`cd backend && npm run pilot:p
   - **DECISION**: butuh keputusan/persetujuan pemilik program; sistem tidak memutuskan.
   - **MANUAL**: bukti operasional di luar sistem.
 
-> **Diperbarui 2026-12-04 (governance closure):** setiap pemeriksaan kini punya kategori `technical | owner | manual`. Keputusan pemilik dibaca dari register DB (`docs/PILOT-OWNER-DECISION-REGISTER.md`), bukan dari env.
+> **Diperbarui 2026-12-05:** kategori `owner` (DEC-01..18) dihapus bersama sistem register Keputusan Pemilik. Kategori kini `technical | manual`; status PASS/FAIL/MANUAL.
 
 | Kategori | ID | Isi |
 |---|---|---|
 | technical | CFG-ENV, CFG-KEYS, CFG-CORS, CFG-RATE, CFG-ANCHOR, CFG-EMERGENCY | Konfigurasi produksi; FAIL bila salah |
-| technical | CFG-AI, CFG-CONSENT-VERSION, CFG-CAPACITY, CFG-RETENTION | Env dicocokkan dengan keputusan APPROVED; env tanpa keputusan = **FAIL** (tidak dapat dilewati lewat env) |
-| technical | DB-MIGRATIONS, DB-INTEGRITY, GOV-AUDIT, DATA-DEMO-USERS, DATA-REWARD-RULES, DATA-REWARD-POLICY | Migrasi, integritas, register append-only + teraudit, data demo, aturan reward |
-| owner | DEC-01 … DEC-18 | PASS hanya bila APPROVED dengan approver & bukti; selain itu DECISION |
+| technical | CFG-AI, CFG-CONSENT-VERSION, CFG-CAPACITY, CFG-RETENTION | Nilai operasional dari env: versi persetujuan kosong = FAIL, draft = MANUAL; kapasitas kosong = MANUAL; AI selain `none` = MANUAL (butuh validasi live) |
+| technical | DB-MIGRATIONS, DB-INTEGRITY, DB-APPEND-ONLY, DATA-DEMO-USERS, DATA-REWARD-RULES | Migrasi, integritas, trigger append-only, data demo, aturan reward hanya dari kebijakan yang disetujui |
+| technical | SEC-MFA | MFA wajib dan penanda tangan pilot ber-MFA ≥ `PILOT_SIGNOFFS_REQUIRED` |
 | manual | MAN-VOLUME, MAN-PROXY, MAN-BACKUP, MAN-DEVICE | Bukti di luar sistem |
 
-`ready=true` hanya bila tidak ada FAIL **dan** semua keputusan wajib Gate B APPROVED. Butir MANUAL tetap harus dibuktikan. Preflight tidak menaikkan gate.
+`ready=true` hanya bila tidak ada FAIL. Butir MANUAL tetap harus dibuktikan. Preflight tidak menaikkan gate.
 
 Tes: `backend/tests/preflight.test.ts`. Uji coba pada DB E2E sintetis: 5 PASS, 6 FAIL, 5 DECISION, 2 MANUAL → BELUM SIAP, seperti yang diharapkan untuk lingkungan demo.
 

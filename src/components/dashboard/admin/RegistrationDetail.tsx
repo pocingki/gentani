@@ -6,7 +6,7 @@ import { ArrowLeft, ExternalLink, UserCheck } from "lucide-react";
 import { inputClass } from "@/components/ui/form";
 import { PageHeader } from "../shell/PageHeader";
 import { Card, Gate, useReview } from "../review/shared";
-import { when } from "../governance/shared";
+import { when } from "../shared/actions";
 import { CheckBadge, RegStatusBadge } from "./RegistrationsAdmin";
 import { OUTCOME_LABEL, type CheckFinding } from "@/features/ipit/registration-checks";
 import type { ImageMetrics } from "@/features/ipit/image-quality";

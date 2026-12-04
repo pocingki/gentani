@@ -73,12 +73,12 @@ test("ES-RETENTION: retensi --execute ditolak selama darurat (dry-run tetap)", a
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("ES-CLI: decision-record, retention --execute, rollback ditolak (exit 3) selama darurat; legal hold tetap bisa (protektif)", async () => {
+test("ES-CLI: mfa-reset, retention --execute, rollback ditolak (exit 3) selama darurat; legal hold tetap bisa (protektif)", async () => {
   const { dir, file } = stopDir(); writeFileSync(file, "uji"); const k = Buffer.alloc(32, 5).toString("base64");
   const env = { ...process.env, NODE_ENV: "development", DATABASE_PATH: join(dir, "db.sqlite"), DATA_DIR: join(dir, "files"), AI_PROVIDER: "none", NIK_ENC_KEY: k, HMAC_KEY: k, DATA_ENC_KEYS: `t:${k}`, EMERGENCY_STOP_FILE: file };
   const run = (...a: string[]) => spawnSync(process.execPath, ["--import", "tsx", "src/maintenance-cli.ts", ...a], { cwd: join(import.meta.dirname, ".."), env, encoding: "utf8" });
   try {
-    assert.equal(run("decision-record", "--id", "DEC-02", "--status", "pending-owner").status, 3);
+    assert.equal(run("mfa-reset", "--email", "x@t.id", "--reason", "Perangkat hilang (sintetis)").status, 3);
     assert.equal(run("retention", "--execute").status, 3);
     assert.equal(run("rollback", "--yes-delete-data").status, 3);
     const hold = run("legal-hold-place", "--scope", "farmer", "--scope-id", "f-uji", "--reason", "Sengketa sintetis saat darurat");

@@ -1,35 +1,35 @@
 # Rencana Pilot Terkendali — IPIT
 
 > Status: **DRAFT usulan teknis.** Angka-angka di bawah adalah **usulan untuk dibahas**, bukan keputusan resmi.
-> Pilot hanya dimulai setelah Gate B disetujui. Lihat `docs/GATE-B-REVIEW.md`.
+> Pilot hanya dimulai bila tahapan pilot (infrastruktur, hasil uji aktual, evidence, sign-off) terpenuhi. Lihat `docs/CONTROLLED-PILOT-EXECUTION.md` dan `docs/PILOT-TEST-PLAN.md`.
 >
-> **Tidak ada transaksi reward nyata** sampai DEC-01 (kebijakan reward) dan DEC-17 (mekanisme pembayaran) berstatus APPROVED di register dan pembayaran uji telah diverifikasi. Selama itu, ledger reward hanya bersifat pencatatan.
+> **Tidak ada transaksi reward nyata** sampai kebijakan reward disetujui (empat mata, `REWARD-POLICY-GOVERNANCE.md`), mekanisme pembayaran ditetapkan, dan pembayaran uji telah diverifikasi. Selama itu, ledger reward hanya bersifat pencatatan.
 
 ## 1. Tahapan
 
 | Tahap | Lingkup (usulan) | Durasi (usulan) | Syarat masuk |
 |---|---|---|---|
-| T0 Persiapan | Staging drill P1–P13, uji perangkat D1–D15, pelatihan | 2–3 minggu | Register: keputusan wajib Gate B APPROVED |
-| T1 Pilot kecil | 1 kabupaten, 3–5 pendamping, 10–15 petani per pendamping (≤ batas DEC-10) | 4 minggu | Gate B disetujui; preflight produksi tanpa FAIL |
+| T0 Persiapan | Staging drill P1–P13, uji perangkat D1–D15, pelatihan | 2–3 minggu | Preflight tanpa FAIL; tahap staging & MFA PASS |
+| T1 Pilot kecil | 1 kabupaten, 3–5 pendamping, 10–15 petani per pendamping (≤ `COMPANION_MAX_ACTIVE_FARMERS`) | 4 minggu | Tahapan pilot PASS; preflight produksi tanpa FAIL |
 | T2 Evaluasi | Tinjauan kualitas data, insiden, umpan balik | 1–2 minggu | T1 selesai atau dihentikan |
 | T3 Perluasan terbatas | Hanya bila kriteria keluar T1 terpenuhi & disetujui pemilik program | — | Keputusan tertulis pemilik program |
 
 ## 2. Kriteria pemilihan peserta (usulan)
 
 - **Pendamping:** sudah terverifikasi, punya Android yang memenuhi matriks uji, bersedia mengikuti pelatihan dan pelaporan harian.
-- **Petani:** sukarela, menerima penjelasan dan memberi persetujuan sesuai teks DEC-03, berada di wilayah dengan cakupan seluler minimal (dicatat).
+- **Petani:** sukarela, menerima penjelasan dan memberi persetujuan sesuai teks pemberitahuan persetujuan (`CONSENT_NOTICE_VERSION`), berada di wilayah dengan cakupan seluler minimal (dicatat).
 - **Reviewer:** minimal 2 orang agar prinsip empat mata berlaku.
 
 ## 3. Pelatihan
 
-- Materi SOP-01, 02, 03, 05, 07 (setelah DEC-05).
+- Materi SOP-01, 02, 03, 05, 07 (setelah SOP final).
 - Praktik langsung: login, petani, lahan/poligon, laporan, foto, mode offline, emergency stop.
 - Pelatihan perlindungan data: NIK, foto, persetujuan.
 - Uji pemahaman sederhana sebelum akun pilot diaktifkan.
 
 ## 4. Persetujuan
 
-- Teks persetujuan versi DEC-03 dibacakan dan dijelaskan.
+- Teks persetujuan versi final dibacakan dan dijelaskan.
 - Bukti persetujuan diunggah.
 - Penolakan atau pencabutan dihormati dan dicatat.
 - Tidak ada pengumpulan data sebelum persetujuan tercatat. Produksi mewajibkan ini (`REQUIRE_CONSENT`).
@@ -42,7 +42,7 @@
 
 ## 6. Penanganan insiden
 
-- Mengikuti SOP-12 (setelah DEC-05) dan `docs/PRODUCTION-ENVIRONMENT-DRILL.md` P12/P13.
+- Mengikuti SOP-12 (setelah SOP final) dan `docs/PRODUCTION-ENVIRONMENT-DRILL.md` P12/P13.
 - Langkah pertama untuk insiden data: `ops:emergency-stop on`.
 - Semua insiden dicatat beserta waktu deteksi dan pemulihan.
 
@@ -59,7 +59,7 @@ Pilot dihentikan sementara (emergency stop dan evaluasi) bila:
 2. rantai audit atau integritas DB gagal (`db:check`);
 3. backup harian gagal 2 hari berturut-turut;
 4. lebih dari 20% laporan dalam seminggu hilang, ganda, atau tidak tersinkron;
-5. ada transaksi reward nyata yang terjadi tanpa DEC-01/DEC-17;
+5. ada transaksi reward nyata yang terjadi tanpa kebijakan reward yang disetujui dan mekanisme pembayaran yang ditetapkan;
 6. pemilik program meminta penghentian.
 
 ## 9. Kriteria keluar T1 (usulan)

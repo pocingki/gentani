@@ -1,7 +1,7 @@
 # Eksekusi Controlled Pilot & Pengumpulan Evidence (2026-12-04)
 
 > **Status pilot saat ini: BELUM DIMULAI di lingkungan nyata.** Tooling sudah tersedia. Belum ada evidence pilot nyata yang dicatat: tidak ada staging, ponsel uji, atau host kedua. Tes otomatis di repo membuktikan bahwa **aturan** workflow ditegakkan. Tes itu **bukan** hasil pilot.
-> DEC-01..18 tetap PENDING sampai disetujui lewat governance resmi (proposal + kuorum approver + MFA). Reward produksi tetap **DISABLED**. Tidak ada deployment produksi.
+> Status pilot hanya dari kesiapan infrastruktur, hasil uji aktual, dan evidence (sistem register Keputusan Pemilik DEC-01..18 dihapus 2026-12-05, migrasi 016). Reward produksi tetap **DISABLED** kecuali kebijakan reward yang disetujui dan konfigurasi mengizinkan. Tidak ada deployment produksi.
 
 ## 1. Komponen
 
@@ -13,20 +13,19 @@
 | UI | **Dashboard → Uji Lapangan → Pilot Terkendali** (`/ipit/dashboard/pilot`, detail `/ipit/dashboard/pilot/<ID>`) dan **Diagnostik Perangkat** |
 | CLI operator (di server) | `npm run pilot:status [-- --json]`, `npm run pilot:report -- [--md] [--out f]`, `npm run pilot:verify` (exit 1 bila rantai/lampiran rusak). Di Docker: `ipit_cli pilot-status`, dst. |
 
-## 2. Workflow 10 tahap
+## 2. Workflow 9 tahap
 
 | # | Tahap | Sumber status |
 |---|---|---|
 | 1 | Kesiapan infrastruktur | S-01, S-04, S-05, INF-01..03 |
 | 2 | Deployment staging | S-02, S-03, S-06 (migrasi, login/sesi, RBAC, CSRF), S-07, S-11..S-14 |
-| 3 | Kesiapan keputusan governance | **Dihitung** dari register governance (`effectiveDecision`). Semua DEC Gate B harus APPROVED; tidak dapat ditandai manual |
-| 4 | Kesiapan approver & MFA | **Dihitung**: jumlah approver aktif dengan MFA aktif dan tanpa masa tahan ≥ kuorum. Ditambah S-15 |
-| 5 | Backup & restore | S-08, S-09 (host berbeda), S-10 |
-| 6 | Autentikator nyata | RA-01..RA-13 |
-| 7 | Android | D1–D15 |
-| 8 | Alur lapangan | F-01..F-07 (registri petani, unit usaha, poligon + foto survei, laporan + unggah, draf offline → sinkron, review/koreksi, reward tetap nonaktif) |
-| 9 | Pengumpulan evidence | **Dihitung**: rantai hash utuh, hash lampiran cocok, tahap 1–8 PASS |
-| 10 | Penyelesaian & sign-off | OPS-01/02, OPR-01/02, ditambah sign-off 7 area |
+| 3 | Kesiapan penanda tangan & MFA | **Dihitung**: jumlah Super Admin/Admin Provinsi aktif dengan MFA aktif dan tanpa masa tahan ≥ `PILOT_SIGNOFFS_REQUIRED`. Ditambah S-15 |
+| 4 | Backup & restore | S-08, S-09 (host berbeda), S-10 |
+| 5 | Autentikator nyata | RA-01..RA-13 |
+| 6 | Android | D1–D15 |
+| 7 | Alur lapangan | F-01..F-07 (registri petani, unit usaha, poligon + foto survei, laporan + unggah, draf offline → sinkron, review/koreksi, reward tetap nonaktif) |
+| 8 | Pengumpulan evidence | **Dihitung**: rantai hash utuh, hash lampiran cocok, tahap 1–7 PASS |
+| 9 | Penyelesaian & sign-off | OPS-01/02, OPR-01/02, ditambah sign-off 6 area |
 
 ### Status
 
@@ -36,7 +35,7 @@
 | READY | Prasyarat PASS, belum ada evidence |
 | IN PROGRESS | Sebagian uji sudah punya evidence |
 | NOT VERIFIED | Status bawaan setiap uji. Juga dipakai bila evidence belum memenuhi syarat atau belum diverifikasi |
-| BLOCKED | Evidence terakhir BLOCKED, atau syarat sistem belum terpenuhi (DEC pending, approver/MFA kurang) |
+| BLOCKED | Evidence terakhir BLOCKED, atau syarat sistem belum terpenuhi (penanda tangan ber-MFA kurang) |
 | FAIL | Evidence terakhir FAIL, rantai/lampiran rusak, atau sign-off ditolak |
 | PASS | Lihat aturan di bawah |
 
@@ -83,14 +82,13 @@ Data yang ditolak (422 `PILOT_SENSITIVE_DATA`, di isian **dan** isi lampiran tek
 
 ## 4. Sign-off
 
-- Ada 7 area: keputusan pemilik, staging, MFA, Android & alur lapangan, backup/restore, SOP, dan operator.
-- Siapa yang boleh: **Super Admin atau approver governance aktif**, dengan kata sandi + MFA (step-up yang sama dengan governance).
+- Ada 6 area: staging, MFA, Android & alur lapangan, backup/restore, SOP, dan operator.
+- Siapa yang boleh: **Super Admin atau Admin Provinsi**, dengan kata sandi + MFA (step-up). Peran lain → 403 `PILOT_SIGNER`.
 - `approve` ditolak `409 PILOT_AREA_NOT_PASS` bila hasil aktual area belum PASS. Tes otomatis yang lulus tidak pernah cukup karena tidak menghasilkan evidence `staging`/`field`.
 - Sign-off terikat **potret hasil area** (`snapshotHash`). Bila evidence atau status berubah, sign-off lama **kedaluwarsa**.
-- Kuorum per area = `GOVERNANCE_REQUIRED_APPROVALS`.
-- `reject` selalu boleh dan membuat tahap 10 FAIL.
-- Area **keputusan pemilik** hanya PASS bila register governance menunjukkan semua DEC Gate B APPROVED. Modul pilot tidak dapat membuat atau menyetujui keputusan.
-- Pilot selesai = tahap 10 PASS, yaitu OPS/OPR PASS, tahap 9 PASS, dan semua area tertanda.
+- Jumlah penanda tangan berbeda per area = `PILOT_SIGNOFFS_REQUIRED` (min. 2 di produksi).
+- `reject` selalu boleh dan membuat tahap 9 FAIL.
+- Pilot selesai = tahap 9 PASS, yaitu OPS/OPR PASS, tahap 8 PASS, dan semua area tertanda.
 
 ## 5. Prosedur operator (ringkas)
 
@@ -118,4 +116,4 @@ Data yang ditolak (422 `PILOT_SENSITIVE_DATA`, di isian **dan** isi lampiran tek
 |---|---|
 | `backend/tests/pilot.test.ts`: rencana, status bawaan, aturan PASS (lokal/tanpa bukti/tanpa verifikasi/verifikasi sendiri/ditolak), FAIL/BLOCKED, data sensitif, diagnostik Android (webdriver/desktop/GPS/kamera), autentikator, append-only, rantai hash, lampiran diubah, akses unduh, sign-off (MFA, kuorum, potret kedaluwarsa, DEC tidak dapat di-sign-off), laporan, emergency stop, CLI | 9/9 PASS |
 | `tests/unit/pilot.test.ts` (status, validasi form, layanan tanpa mode demo, menu/breadcrumb) | 4/4 PASS |
-| `tests/e2e-live/pilot.spec.ts` (Next + backend nyata): 10 tahap, governance BLOCKED, evidence `ci` + verifikasi pihak kedua tetap NOT VERIFIED, verifikasi sendiri ditolak, BLOCKED dengan alasan | desktop 2/2 PASS; mobile 1 PASS + 1 SKIP (alur mutasi hanya desktop) |
+| `tests/e2e-live/pilot.spec.ts` (Next + backend nyata): 9 tahap, MFA penanda tangan BLOCKED, evidence `ci` + verifikasi pihak kedua tetap NOT VERIFIED, verifikasi sendiri ditolak, BLOCKED dengan alasan | desktop 2/2 PASS; mobile 1 PASS + 1 SKIP (alur mutasi hanya desktop) |

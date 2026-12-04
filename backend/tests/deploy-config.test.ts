@@ -46,10 +46,11 @@ test("DEPLOY-NEGATIVE: setiap aturan benar-benar menolak konfigurasi berbahaya",
   const badE = (t: string, kind: string, re: RegExp, what: string) => assert.ok((V.validateEnvTemplate(t, kind) as string[]).some((e) => re.test(e)), what);
   badE(be + "HMAC_KEY=abc\n", "backend", /rahasia HMAC_KEY/, "rahasia di templat");
   badE(be.replace("VOLUME_ENCRYPTION_ATTESTED=false", "VOLUME_ENCRYPTION_ATTESTED=true"), "backend", /atestasi/, "atestasi palsu di templat");
-  badE(be.replace("AI_PROVIDER=none", "AI_PROVIDER=openai"), "backend", /AI_PROVIDER/, "AI aktif tanpa DEC-14");
-  badE(be.replace("GOVERNANCE_MFA_REQUIRED=true", "GOVERNANCE_MFA_REQUIRED=false"), "backend", /MFA/, "MFA dimatikan");
-  badE(be.replace("GOVERNANCE_REQUIRED_APPROVALS=2", "GOVERNANCE_REQUIRED_APPROVALS=1"), "backend", /APPROVALS/, "kuorum 1");
-  badE(be + "COMPANION_MAX_ACTIVE_FARMERS=2\n", "backend", /keputusan pemilik/, "kebijakan DEC-10 tanpa persetujuan");
+  badE(be.replace("AI_PROVIDER=none", "AI_PROVIDER=openai"), "backend", /AI_PROVIDER/, "AI aktif di templat");
+  badE(be.replace("MFA_REQUIRED=true", "MFA_REQUIRED=false"), "backend", /MFA/, "MFA dimatikan");
+  badE(be.replace("PILOT_SIGNOFFS_REQUIRED=2", "PILOT_SIGNOFFS_REQUIRED=1"), "backend", /PILOT_SIGNOFFS_REQUIRED/, "sign-off satu orang");
+  badE(be + "COMPANION_MAX_ACTIVE_FARMERS=2\n", "backend", /angka operasional/, "angka operasional di templat");
+  badE(be + "RETENTION_LAND_PHOTOS_DAYS=30\n", "backend", /angka operasional/, "retensi di templat");
   badE(be.replace("PORT=4000", "PORT=4000 # komentar"), "backend", /komentar inline/, "komentar inline");
   badE(read("env/compose.env.example").replace("app-staging.CONTOH.invalid", "app.gentani.id"), "compose", /placeholder/, "domain dikarang di templat");
   badE(read("env/frontend.build.env.example") + "SECRET_X=1\n", "frontend", /NEXT_PUBLIC/, "variabel non-publik di build frontend");
@@ -84,7 +85,7 @@ test("DEPLOY-ENV ↔ CONFIG: templat env backend + secrets (*_FILE) + path compo
     assert.throws(() => loadConfig(env), /VOLUME_ENCRYPTION_ATTESTED/, "templat apa adanya: server menolak start sampai S-04 dibuktikan");
     const cfg = loadConfig({ ...env, VOLUME_ENCRYPTION_ATTESTED: "true" });
     assert.equal(cfg.env, "production"); assert.equal(cfg.cookieSecure, true); assert.equal(cfg.trustProxy, true); assert.equal(cfg.ai.provider, "none");
-    assert.equal(cfg.governance.mfaRequired, true); assert.ok(cfg.governance.requiredApprovals >= 2); assert.equal(cfg.reward.requireApprovedPolicy, true);
+    assert.equal(cfg.mfa.required, true); assert.ok(cfg.pilotSignoffsRequired >= 2); assert.equal(cfg.reward.requireApprovedPolicy, true);
     assert.equal(cfg.keyring.activeKid, "stg202612a"); assert.equal(cfg.emergencyStopFile, "/srv/ipit/run/EMERGENCY_STOP"); assert.equal(cfg.anchor.intervalMin, 60);
     assert.throws(() => loadConfig({ ...env, VOLUME_ENCRYPTION_ATTESTED: "true", NIK_ENC_KEY: "x" }), /tidak boleh diisi bersamaan/, "rahasia ganda (env + file) ditolak");
   } finally { rmSync(dir, { recursive: true, force: true }); }

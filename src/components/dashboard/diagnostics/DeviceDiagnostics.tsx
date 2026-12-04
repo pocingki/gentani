@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { PageHeader } from "../shell/PageHeader";
 import { Card, Notice } from "../review/shared";
-import { btn } from "../governance/shared";
+import { btn } from "../shared/actions";
 import { inputClass } from "@/components/ui/form";
 import { IPIT_API_URL } from "@/services/ipit/api-client";
 import {

@@ -130,5 +130,5 @@ secrets:
 
 networks:
   internal:
-    internal: true      # tanpa akses internet keluar; AI_PROVIDER=none (DEC-14 belum disetujui)
+    internal: true      # tanpa akses internet keluar; AI_PROVIDER=none
   edge: {}

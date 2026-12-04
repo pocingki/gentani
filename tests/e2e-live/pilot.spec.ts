@@ -14,12 +14,12 @@ async function login(page: Page, who: string) {
 }
 async function as(browser: Browser, who: string) { const ctx = await browser.newContext(); const page = await ctx.newPage(); await login(page, who); return { ctx, page }; }
 
-test("pilot: 10 tahap tampil dengan status terhitung; governance BLOCKED; reward produksi DISABLED; pilot belum selesai", async ({ page }) => {
+test("pilot: 9 tahap tampil dengan status terhitung; MFA penanda tangan BLOCKED; reward produksi DISABLED; pilot belum selesai", async ({ page }) => {
   await login(page, "admin");
   await page.goto("/ipit/dashboard/pilot");
   await expect(page.getByRole("heading", { name: "Pilot Terkendali (Controlled Pilot)" })).toBeVisible();
-  await expect(page.locator("[data-testid^=stage-]")).toHaveCount(10);
-  await expect(page.getByTestId("stage-governance").getByTestId("pilot-status").first()).toHaveText("BLOCKED");
+  await expect(page.locator("[data-testid^=stage-]")).toHaveCount(9);
+  await expect(page.getByTestId("stage-mfa").getByTestId("pilot-status").first()).toHaveText("BLOCKED");
   await expect(page.getByTestId("pilot-complete")).toHaveText("TIDAK");
   await expect(page.getByText("DISABLED", { exact: true })).toBeVisible();
 });

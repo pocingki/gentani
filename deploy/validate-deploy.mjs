@@ -79,12 +79,12 @@ export function validateEnvTemplate(text, kind) {
   }
   for (const k of ["NIK_ENC_KEY", "HMAC_KEY", "DATA_ENC_KEYS", "OPENAI_API_KEY", "SEED_ADMIN_PASSWORD", "SEED_DEMO_PASSWORD"]) if (kv[k]) errors.push(`nilai rahasia ${k} di templat`);
   if (kind === "backend") {
-    const want = { NODE_ENV: "production", AI_PROVIDER: "none", GOVERNANCE_MFA_REQUIRED: "true", REQUIRE_CONSENT: "true", TRUST_PROXY: "true", REWARD_REQUIRE_APPROVED_POLICY: "true", LOG_FORMAT: "json" };
+    const want = { NODE_ENV: "production", AI_PROVIDER: "none", MFA_REQUIRED: "true", REQUIRE_CONSENT: "true", TRUST_PROXY: "true", REWARD_REQUIRE_APPROVED_POLICY: "true", LOG_FORMAT: "json" };
     for (const [k, v] of Object.entries(want)) if (kv[k] !== v) errors.push(`${k} harus ${v}`);
-    if (!(Number(kv.GOVERNANCE_REQUIRED_APPROVALS) >= 2)) errors.push("GOVERNANCE_REQUIRED_APPROVALS ≥ 2");
+    if (!(Number(kv.PILOT_SIGNOFFS_REQUIRED) >= 2)) errors.push("PILOT_SIGNOFFS_REQUIRED ≥ 2");
     if (!(Number(kv.MFA_RECOVERY_HOLD_HOURS) >= 1)) errors.push("MFA_RECOVERY_HOLD_HOURS ≥ 1");
     if (kv.VOLUME_ENCRYPTION_ATTESTED === "true") errors.push("templat tidak boleh mengatestasi enkripsi volume (hanya operator setelah S-04)");
-    for (const k of ["COMPANION_MAX_ACTIVE_FARMERS", "RETENTION_ATTACHMENTS_DAYS"]) if (kv[k]) errors.push(`${k} hanya diisi setelah keputusan pemilik APPROVED`);
+    for (const k of ["COMPANION_MAX_ACTIVE_FARMERS", "RETENTION_ATTACHMENTS_DAYS", "RETENTION_LAND_PHOTOS_DAYS", "RETENTION_CONSENT_EVIDENCE_DAYS", "RETENTION_REGISTRATION_DOCUMENTS_DAYS"]) if (kv[k]) errors.push(`${k}: templat tidak menetapkan angka operasional (diisi operator di server)`);
     if (!/^https:\/\//.test(kv.CORS_ORIGINS ?? "")) errors.push("CORS_ORIGINS harus https://");
   }
   if (kind === "compose") for (const k of ["IPIT_APP_DOMAIN", "IPIT_API_DOMAIN"]) if (!/\.invalid$/.test(kv[k] ?? "")) errors.push(`${k} di templat harus placeholder .invalid (tidak mengarang domain)`);

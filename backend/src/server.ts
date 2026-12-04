@@ -18,7 +18,7 @@ const ai = aiAvailability(d, "report");
 log("info", "ipit-backend", { msg: "mulai", port: cfg.port, host: process.env.HOST || "*", env: cfg.env, storage: "local-filesystem", release: process.env.IPIT_RELEASE || null, node: process.version });
 log("info", "ipit-backend", { msg: "AI", available: ai.available, provider: cfg.ai.provider, reason: ai.available ? null : `${ai.reason} (laporan masuk antrean tinjauan manual)` });
 if (cfg.ephemeralDataKey) log("warn", "ipit-backend", { msg: "DATA_ENC_KEYS kosong → kunci data sementara per proses; berkas bukti TIDAK terbaca setelah restart. Isi DATA_ENC_KEYS (lihat .env.example)." });
-log("info", "ipit-backend", { msg: "konfigurasi", activeKid: cfg.keyring.activeKid, consentRequired: cfg.consent.required, anchor: cfg.anchor.intervalMin > 0 ? `tiap ${cfg.anchor.intervalMin} menit` : "manual/cron", emergencyStopConfigured: !!cfg.emergencyStopFile, mfaRequired: cfg.governance.mfaRequired });
+log("info", "ipit-backend", { msg: "konfigurasi", activeKid: cfg.keyring.activeKid, consentRequired: cfg.consent.required, anchor: cfg.anchor.intervalMin > 0 ? `tiap ${cfg.anchor.intervalMin} menit` : "manual/cron", emergencyStopConfigured: !!cfg.emergencyStopFile, mfaRequired: cfg.mfa.required });
 if (cfg.env !== "production" && cfg.corsOrigins.length === 0) log("info", "ipit-backend", { msg: "CORS_ORIGINS kosong: hanya same-origin. Isi CORS_ORIGINS untuk frontend terpisah." });
 
 // Graceful shutdown: (1) /ipit/ready → 503 (draining) agar proxy/pemantau berhenti mengirim trafik baru; (2) tunggu SHUTDOWN_DRAIN_MS;

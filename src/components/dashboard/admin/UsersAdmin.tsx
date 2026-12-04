@@ -4,7 +4,7 @@ import { useState } from "react";
 import { PageHeader } from "../shell/PageHeader";
 import { useSession } from "../shell/SessionContext";
 import { Card, Gate, useReview } from "../review/shared";
-import { ActionResult, btn } from "../governance/shared";
+import { ActionResult, btn } from "../shared/actions";
 import { Badge } from "@/components/ui/Badge";
 import { inputClass } from "@/components/ui/form";
 import type { ReviewResult } from "@/features/ipit/review/types";

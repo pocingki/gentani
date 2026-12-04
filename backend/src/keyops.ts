@@ -24,11 +24,8 @@ export async function keyStatus(d: Pick<Deps, "db" | "cfg" | "store">) {
     const raw = await d.store.getRaw(a.storage_key); if (!raw) { missing++; continue; } bump(files, KeyRing.blobKid(raw) ?? "plain");
   }
   const active = d.cfg.keyring.activeKid;
-  // MAC persetujuan keputusan pemilik program TIDAK di-MAC ulang saat rotasi (itu sama dengan memalsukan persetujuan). Kunci yang dirujuk WAJIB dipertahankan.
-  const hasApprovals = !!q.one(d.db, "SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='decision_approvals'");
-  const approvalMacKids = hasApprovals ? Object.fromEntries(q.all<{ kid: string; n: number }>(d.db, "SELECT mac_kid AS kid, COUNT(*) AS n FROM decision_approvals GROUP BY mac_kid").map((r) => [r.kid, r.n])) : {};
   const stale = Object.entries(fields).filter(([k]) => !k.endsWith(`v2:${active}`)).reduce((a, [, n]) => a + n, 0) + Object.entries(files).filter(([k]) => k !== active).reduce((a, [, n]) => a + n, 0);
-  return { activeKid: active, availableKids: d.cfg.keyring.kids(), fields, files, missingFiles: missing, notOnActiveKey: stale, approvalMacKids, retainKidsForApprovals: Object.keys(approvalMacKids),
+  return { activeKid: active, availableKids: d.cfg.keyring.kids(), fields, files, missingFiles: missing, notOnActiveKey: stale,
     note: stale ? "Ada data yang belum memakai kunci aktif: jalankan keys:rotate sebelum membuang kunci lama dari DATA_ENC_KEYS." : "Semua data memakai kunci aktif; kunci lama boleh dibuang dari DATA_ENC_KEYS (simpan arsipnya sesuai SOP)." };
 }
 

@@ -1,5 +1,7 @@
 # Status Validasi Lapangan Nyata (2026-12-04)
 
+> **Catatan 2026-12-05 (dokumen historis):** sistem register Keputusan Pemilik Program (DEC-01..18, proposal/kuorum approver, rute `/ipit/governance/*`) telah dihapus — migrasi `016_remove_owner_decisions`. Rujukan DEC, approver governance, dan dokumen governance yang dihapus di bawah ini hanya mencatat keadaan saat dokumen ditulis. Keadaan terkini: `README.md` bagian "Operasi pilot" dan `docs/CONTROLLED-PILOT-EXECUTION.md`.
+
 > Ringkasan jujur: **belum ada satu pun validasi di lingkungan nyata.** Semua bukti yang ada berasal dari data sintetis di satu mesin pengembangan.
 
 ## Test lulus (otomatis, data sintetis)

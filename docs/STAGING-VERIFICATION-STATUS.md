@@ -28,13 +28,13 @@ Tambahan fase ini (masing-masing PASS):
 | Cookie sesi `HttpOnly; Secure; SameSite=Lax` | PASS |
 | CSRF: mutasi ber-cookie tanpa header → 403 | PASS |
 | Kredensial salah → 401 seragam | PASS |
-| RBAC: pendamping 403 ke admin & governance | PASS |
-| Governance: penunjukan via CLI → proposal → Super Admin tak ditunjuk 403 → approver tanpa MFA ditolak → pendaftaran TOTP via API → OTP salah ditolak → 2 approver + OTP → APPROVED → `decision-verify` ok; CLI tidak dapat menyetujui | PASS (5) |
+| RBAC: pendamping 403 ke admin | PASS |
+| Step-up MFA (diperbarui 2026-12-05, menggantikan uji governance yang dihapus): reviewer → `PILOT_SIGNER`; penanda tangan tanpa MFA ditolak → pendaftaran TOTP via API → OTP salah ditolak → OTP benar diterima → OTP dipakai ulang ditolak | belum dijalankan ulang (`ops:prod-mode-verify`) |
 | Emergency stop on/off lewat CLI terhadap server berjalan (POST 503, GET 200, pulih) | PASS |
 | Log server tanpa kata sandi/token/kunci/rahasia TOTP | PASS |
 | Backup → verify → restore ke lokasi terpisah (integritas + kepala audit cocok) | PASS |
 | Jangkar audit + cermin ditulis penjadwal; `verify-anchor` | PASS |
-| Preflight: tanpa FAIL teknis; `ready=false` karena keputusan pemilik terbuka | PASS |
+| Preflight: tanpa FAIL teknis; tanpa pemeriksaan DEC/GOV; SEC-MFA PASS | belum dijalankan ulang |
 
 Dependensi produksi (`npm audit --omit=dev`, 2026-12-04): frontend 0 dan backend 0 kerentanan.
 
@@ -56,14 +56,14 @@ Dependensi produksi (`npm audit --omit=dev`, 2026-12-04): frontend 0 dan backend
 | Pemantauan & alarm | Tidak ada sistem pemantauan | S-11 |
 | Rollback versi N → N-1 → N | Tidak ada pipeline deploy | S-13 |
 | Respons insiden (tabletop) | Butuh tim operator | S-14 |
-| Governance + MFA dengan akun, SK uji, dan **aplikasi autentikator nyata** di staging; drill pemulihan MFA | Butuh staging & ponsel | S-15 |
+| Step-up MFA dengan akun uji dan **aplikasi autentikator nyata** di staging; drill pemulihan MFA | Butuh staging & ponsel | S-15 |
 | Perangkat Android, GPS, kamera, jaringan seluler | Tidak ada perangkat/lapangan | D1–D15 |
-| AI live | DEC-14 belum diputuskan; tidak ada kunci; transport tiruan | `ai:live` |
+| AI live | Tidak ada AI di produksi; tidak ada kunci; transport tiruan | `ai:live` |
 
 ## Prasyarat produksi yang belum terpenuhi
 
-1. DEC-01..18 belum APPROVED; belum ada approver yang ditunjuk (`GOV-APPROVERS` = DECISION).
+1. Penanda tangan pilot (Super Admin/Admin Provinsi) belum mendaftarkan MFA (`SEC-MFA`).
 2. Staging S-01..S-15 belum dijalankan.
 3. Uji perangkat lapangan belum dilakukan.
-4. Kustodian kunci dan jangkar (DEC-15) belum ditetapkan.
-5. MFA approver belum diuji dengan aplikasi autentikator nyata dan belum ada drill pemulihan oleh approver nyata.
+4. Kustodian kunci dan jangkar belum ditetapkan.
+5. MFA penanda tangan belum diuji dengan aplikasi autentikator nyata dan belum ada drill pemulihan nyata.

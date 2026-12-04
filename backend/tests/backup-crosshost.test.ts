@@ -13,7 +13,7 @@ import { loadConfig } from "../src/config";
 import { openDb } from "../src/db";
 import { EncryptedFileStore, LocalFileStore } from "../src/storage";
 import * as A from "../src/activity";
-import { placeHold } from "../src/decisions";
+import { placeHold } from "../src/legal-hold";
 import { compareSnapshot, dbSnapshot } from "../src/maintenance";
 
 const BACKEND = join(import.meta.dirname, "..");

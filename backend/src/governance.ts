@@ -10,7 +10,6 @@ import { bad, conflict, forbidden, notFound } from "./http";
 import { require_, type User } from "./auth";
 import { roleRank, adjustReward, ledgerView, type LedgerRow } from "./reward";
 import { assertReviewScope, getRow } from "./activity";
-import { approvedValue } from "./decisions";
 
 const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 const txt = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -53,8 +52,6 @@ export function approvePolicy(d: Deps, user: User | null, id: string, b: Record<
   const e: Record<string, string> = {}; if (ref.length < 3) e.ownerApprovalRef = "Rujukan dokumen persetujuan pemilik program wajib (nomor surat/notulen)."; if (!isDate(on) || on > todayIso(d.now())) e.ownerApprovedOn = "Tanggal persetujuan YYYY-MM-DD, tidak di masa depan.";
   if (b.confirmOwnerApproved !== true) e.confirmOwnerApproved = "Konfirmasi bahwa dokumen persetujuan pemilik program benar-benar ada.";
   if (Object.keys(e).length) throw bad("Persetujuan belum lengkap.", e);
-  // Produksi: reward tidak dapat diaktifkan sebelum keputusan pemilik program terkait APPROVED dan terverifikasi (kuorum approver yang ditunjuk).
-  if (d.cfg.env === "production") { const missing = ["DEC-01", "DEC-02", "DEC-17"].filter((x) => !approvedValue(d, x)); if (missing.length) throw conflict("OWNER_DECISION_REQUIRED", `Kebijakan reward tidak dapat diaktifkan di produksi sebelum ${missing.join(", ")} disetujui pemilik program (register keputusan).`, { missing }); }
   const rules = q.one<{ n: number }>(d.db, "SELECT COUNT(*) AS n FROM reward_rules WHERE policy_id = ?", id)!.n; if (!rules) throw conflict("POLICY_WITHOUT_RULES", "Kebijakan belum memiliki aturan reward.");
   return tx(d.db, () => {
     q.run(d.db, "UPDATE reward_policies SET status='approved', owner_approval_ref=?, owner_approved_on=?, approval_recorded_by=?, approval_recorded_at=? WHERE id=?", ref, on, u.id, d.now().toISOString(), id);

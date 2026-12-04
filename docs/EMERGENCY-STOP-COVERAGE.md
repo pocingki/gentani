@@ -21,10 +21,10 @@
 
 Efek samping yang tetap terjadi pada jalur baca: entri audit akses (mis. unduh berkas) dan sesi login baru. Keduanya disengaja, karena jejak akses justru dibutuhkan saat insiden.
 
-## Matriks rute mutasi (78 rute dari router, bukan daftar manual) — hasil uji
+## Matriks rute mutasi (73 rute dari router, bukan daftar manual) — hasil uji
 
-Diperbarui 2026-12-04 setelah rute `/ipit/governance/*` dan `/ipit/auth/mfa/*` ditambahkan. Hasil: **70 rute → 503 EMERGENCY_STOP**, **8 rute allowlist** tetap tersedia.
-Pendaftaran/pemulihan/penonaktifan MFA ikut diblokir (mode darurat = hanya-baca); status MFA (`GET /ipit/auth/mfa`) dan register governance tetap dapat dibaca.
+Diperbarui 2026-12-05: 5 rute `/ipit/governance/*` (sistem Keputusan Pemilik) dihapus bersama fiturnya. Hasil: **65 rute → 503 EMERGENCY_STOP**, **8 rute allowlist** tetap tersedia. Tes ES-* menghitung ulang dari router setiap kali dijalankan.
+Pendaftaran/pemulihan/penonaktifan MFA ikut diblokir (mode darurat = hanya-baca); status MFA (`GET /ipit/auth/mfa`) tetap dapat dibaca.
 
 Status allowlist (401/204) adalah respons normal: tes memanggil semua rute dengan `body: {}` setelah logout ikut dipanggil di loop. Yang diuji hanyalah bahwa respons **bukan** 503.
 
@@ -91,23 +91,18 @@ Status allowlist (401/204) adalah respons normal: tes memanggil semua rute denga
 | 59 | Tata kelola reward | `POST /ipit/reward-policies` | ✅ 503 EMERGENCY_STOP |  |
 | 60 | Tata kelola reward | `POST /ipit/reward-policies/:id/approve` | ✅ 503 EMERGENCY_STOP |  |
 | 61 | Tata kelola reward | `POST /ipit/reward-policies/:id/retire` | ✅ 503 EMERGENCY_STOP |  |
-| 62 | Keputusan pemilik (governance) | `POST /ipit/governance/decisions/:id/proposals` | ✅ 503 EMERGENCY_STOP | Unggahan: ditolak sebelum isi dibaca |
-| 63 | Keputusan pemilik (governance) | `POST /ipit/governance/proposals/:id/approve` | ✅ 503 EMERGENCY_STOP |  |
-| 64 | Keputusan pemilik (governance) | `POST /ipit/governance/proposals/:id/reject` | ✅ 503 EMERGENCY_STOP |  |
-| 65 | Keputusan pemilik (governance) | `POST /ipit/governance/proposals/:id/withdraw` | ✅ 503 EMERGENCY_STOP |  |
-| 66 | Keputusan pemilik (governance) | `POST /ipit/governance/decisions/:id/revoke` | ✅ 503 EMERGENCY_STOP |  |
-| 67 | Banding | `POST /ipit/appeals` | ✅ 503 EMERGENCY_STOP |  |
-| 68 | Banding | `POST /ipit/appeals/:id/start` | ✅ 503 EMERGENCY_STOP |  |
-| 69 | Banding | `POST /ipit/appeals/:id/resolve` | ✅ 503 EMERGENCY_STOP |  |
-| 70 | Banding | `POST /ipit/appeals/:id/withdraw` | ✅ 503 EMERGENCY_STOP |  |
-| 71 | Benchmark | `POST /ipit/benchmark/datasets` | ✅ 503 EMERGENCY_STOP |  |
-| 72 | Benchmark | `POST /ipit/benchmark/datasets/:id/freeze` | ✅ 503 EMERGENCY_STOP |  |
-| 73 | Benchmark | `POST /ipit/benchmark/datasets/:id/versions` | ✅ 503 EMERGENCY_STOP |  |
-| 74 | Benchmark | `POST /ipit/benchmark/datasets/:id/runs` | ✅ 503 EMERGENCY_STOP |  |
-| 75 | Benchmark | `POST /ipit/benchmark/items/:id/labels` | ✅ 503 EMERGENCY_STOP |  |
-| 76 | Tata kelola reward | `POST /ipit/reward-rules` | ✅ 503 EMERGENCY_STOP |  |
-| 77 | Tata kelola reward | `POST /ipit/reward-rules/:id/active` | ✅ 503 EMERGENCY_STOP |  |
-| 78 | Pendaftaran publik | `POST /ipit/registrations` | ✅ 503 EMERGENCY_STOP | Unggahan: ditolak sebelum isi dibaca |
+| 62 | Banding | `POST /ipit/appeals` | ✅ 503 EMERGENCY_STOP |  |
+| 63 | Banding | `POST /ipit/appeals/:id/start` | ✅ 503 EMERGENCY_STOP |  |
+| 64 | Banding | `POST /ipit/appeals/:id/resolve` | ✅ 503 EMERGENCY_STOP |  |
+| 65 | Banding | `POST /ipit/appeals/:id/withdraw` | ✅ 503 EMERGENCY_STOP |  |
+| 66 | Benchmark | `POST /ipit/benchmark/datasets` | ✅ 503 EMERGENCY_STOP |  |
+| 67 | Benchmark | `POST /ipit/benchmark/datasets/:id/freeze` | ✅ 503 EMERGENCY_STOP |  |
+| 68 | Benchmark | `POST /ipit/benchmark/datasets/:id/versions` | ✅ 503 EMERGENCY_STOP |  |
+| 69 | Benchmark | `POST /ipit/benchmark/datasets/:id/runs` | ✅ 503 EMERGENCY_STOP |  |
+| 70 | Benchmark | `POST /ipit/benchmark/items/:id/labels` | ✅ 503 EMERGENCY_STOP |  |
+| 71 | Tata kelola reward | `POST /ipit/reward-rules` | ✅ 503 EMERGENCY_STOP |  |
+| 72 | Tata kelola reward | `POST /ipit/reward-rules/:id/active` | ✅ 503 EMERGENCY_STOP |  |
+| 73 | Pendaftaran publik | `POST /ipit/registrations` | ✅ 503 EMERGENCY_STOP | Unggahan: ditolak sebelum isi dibaca |
 
 
 ## Di luar HTTP
@@ -116,10 +111,8 @@ Status allowlist (401/204) adalah respons normal: tes memanggil semua rute denga
 |---|---|---|
 | Worker AI (antrean) | Tidak memproses (tidak menulis DB / memanggil provider); lanjut otomatis setelah dimatikan | ES-WORKER |
 | Retensi `--execute` | Ditolak (fungsi & CLI); dry-run tetap boleh | ES-RETENTION, ES-CLI |
-| CLI `decision-record` (ditutup permanen), `approver-grant`, `rollback` | Ditolak, exit 3 | ES-CLI, GA-CLI |
-| CLI `approver-revoke` | **Tetap** (protektif: mencabut wewenang) | — |
-| CLI `mfa-reset` | Ditolak, exit 3 | — (daftar `BLOCKED_IN_EMERGENCY`) |
-| Persetujuan governance (propose/approve/reject/withdraw/revoke) | 503; baca register tetap | GA-CSRF & EMERGENCY |
+| CLI `mfa-reset`, `rollback` | Ditolak, exit 3 | ES-CLI (daftar `BLOCKED_IN_EMERGENCY`) |
+| Sign-off pilot (kata sandi + MFA) | 503 | MFA-SESSION/CSRF/EMERGENCY |
 | CLI `legal-hold-place/release` | **Tetap** (protektif: mengamankan data sengketa) | ES-CLI |
 | CLI `keys-rotate` | **Tetap** (remediasi insiden kunci; stop mencegah tulis bersamaan) | runbook SOP-12 |
 | CLI `backup`, `verify-backup`, `restore` (ke lokasi baru), `check`, `anchor` | Tetap (baca / tulis ke lokasi lain) | — |

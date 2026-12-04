@@ -2,7 +2,7 @@
 # PREFLIGHT MODE PRODUKSI untuk staging. Pemakaian (root):
 #   deploy/scripts/preflight.sh [--host-only]
 # Host & konfigurasi: alat, env tanpa placeholder/rahasia, izin kunci, direktori, volume jangkar terpisah, NTP, validasi statis deploy/.
-# Tanpa --host-only: juga `pilot-preflight --verify-files` di image rilis terpasang (FAIL teknis → exit 1; keputusan pemilik terbuka = diharapkan).
+# Tanpa --host-only: juga `pilot-preflight --verify-files` di image rilis terpasang (FAIL teknis → exit 1; butir MANUAL dibuktikan terpisah).
 . "$(dirname "$0")/lib.sh"
 HOST_ONLY=0; [[ "${1:-}" == --host-only ]] && HOST_ONLY=1
 FAIL=0; WARN=0
@@ -20,8 +20,8 @@ if [[ ! -f "$BE" ]]; then fail "$BE tidak ada"; else
     grep -Eq "^${k}=.+" "$BE" && fail "$BE berisi nilai rahasia langsung: $k (pakai Docker secrets / *_FILE)" || true; done
   ev() { grep -E "^$1=" "$BE" | tail -1 | cut -d= -f2-; }
   [[ "$(ev NODE_ENV)" == production ]] && pass "NODE_ENV=production" || fail "NODE_ENV harus production"
-  [[ "$(ev AI_PROVIDER)" == none ]] && pass "AI_PROVIDER=none (DEC-14 pending)" || fail "AI_PROVIDER harus none sampai DEC-14 APPROVED"
-  [[ "$(ev GOVERNANCE_MFA_REQUIRED)" != false ]] && pass "MFA governance wajib" || fail "GOVERNANCE_MFA_REQUIRED=false"
+  [[ "$(ev AI_PROVIDER)" == none ]] && pass "AI_PROVIDER=none" || fail "AI_PROVIDER harus none sampai validasi live AI lulus"
+  [[ "$(ev MFA_REQUIRED)" != false ]] && pass "MFA wajib" || fail "MFA_REQUIRED=false"
   [[ "$(ev TRUST_PROXY)" == true ]] && pass "TRUST_PROXY=true (di balik nginx)" || warn "TRUST_PROXY bukan true: pembatas laju menghitung IP nginx"
   [[ "$(ev CORS_ORIGINS)" == "https://$IPIT_APP_DOMAIN" ]] && pass "CORS_ORIGINS = https://$IPIT_APP_DOMAIN" || fail "CORS_ORIGINS harus tepat https://$IPIT_APP_DOMAIN"
   [[ "$(ev VOLUME_ENCRYPTION_ATTESTED)" == true ]] && pass "atestasi enkripsi volume (bukti S-04 wajib dilampirkan)" || fail "VOLUME_ENCRYPTION_ATTESTED bukan true — buktikan S-04 dahulu (server menolak start)"
@@ -55,7 +55,7 @@ if (( ! HOST_ONLY )); then
   else
     out="$(ipit_cli pilot-preflight --verify-files --json || true)"
     tf="$(jq -r '[.checks[] | select(.category == "technical" and .status == "FAIL") | .id] | join(",")' <<<"$out" 2>/dev/null || echo PARSE-ERROR)"
-    [[ -z "$tf" ]] && pass "pilot-preflight: tanpa FAIL teknis (ready=$(jq -r .ready <<<"$out"); keputusan pemilik terbuka: $(jq -r '.gateBDecisionsOpen | join(",")' <<<"$out"))" || fail "pilot-preflight FAIL teknis: $tf"
+    [[ -z "$tf" ]] && pass "pilot-preflight: tanpa FAIL teknis (ready=$(jq -r .ready <<<"$out"))" || fail "pilot-preflight FAIL teknis: $tf"
     ipit_cli migrate --status >/dev/null && pass "tanpa migrasi tertunda" || fail "ada migrasi tertunda"
   fi
 fi

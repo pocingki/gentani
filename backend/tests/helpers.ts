@@ -97,28 +97,6 @@ export function defaultHandler(r: { schemaName: string }): unknown {
 export const asUser = (w: World, u: User) => userFromToken(w.d.db, "x", w.clock.t) ?? u;
 export { q, login };
 
-/**
- * Menyetujui keputusan pemilik program lewat ALUR RESMI (bukan sisipan langsung): dua akun approver sintetis ditunjuk (surat penunjukan
- * sintetis), Super Admin mengajukan proposal + dokumen bukti, lalu approver menyetujui sampai kuorum. Dipakai tes yang membutuhkan keputusan APPROVED.
- */
-export async function approveDecision(w: World, decisionId: string, value: Record<string, unknown> = {}, o: { decidedOn?: string; evidence?: string; summary?: string } = {}) {
-  const { designateApprover, proposeDecision, approveProposal } = await import("../src/governance-approval");
-  const { todayIso } = await import("@/lib/field-date");
-  const approvers: User[] = [];
-  for (const email of ["approver1@t.id", "approver2@t.id", "approver3@t.id"]) {
-    let u = q.one<{ id: string }>(w.d.db, "SELECT id FROM users WHERE email = ?", email) ? userFromToken(w.d.db, (await login(w.d.db, w.d.cfg, email, PW, w.clock.t)).token, w.clock.t)! : null;
-    if (!u) u = await createUser(w.d.db, { email, name: `Approver ${email[8]}`, password: PW, role: "reviewer", province: "Jawa Barat" }, w.clock.t);
-    if (!q.one(w.d.db, "SELECT 1 FROM governance_approvers WHERE user_id = ? AND revoked_at IS NULL", u.id))
-      designateApprover(w.d, { userEmail: email, decisions: "*", title: "Pemilik Program (sintetis)", appointmentRef: "SK-PENUNJUKAN-SINTETIS", appointmentSha256: "e".repeat(64) }, "cli:uji");
-    await enrollMfa(w, u);
-    approvers.push(u);
-  }
-  const p = await proposeDecision(w.d, w.sa, decisionId, { value, summary: o.summary ?? `Keputusan sintetis ${decisionId} (uji)`, decidedOn: o.decidedOn ?? todayIso(w.clock.t), evidenceRef: "NOTULEN-SINTETIS-001" },
-    { data: Buffer.from(o.evidence ?? `bukti-sintetis-${decisionId}-${Math.random()}`) });
-  for (const a of approvers.slice(0, p.requiredApprovals)) await approveProposal(w.d, a, p.id, { contentSha256: p.contentSha256, password: PW, confirmOwnerApproved: true, otp: otpFor(w, a) });
-  return { proposal: p, approvers };
-}
-
 /** Rahasia TOTP sintetis per pengguna uji (hanya di memori tes; server tidak pernah mengembalikannya lagi setelah pendaftaran). */
 export const mfaSecrets = new Map<string, string>();
 /** Mendaftarkan MFA lewat alur resmi (kata sandi → rahasia → kode pertama). Idempoten untuk pengguna yang sudah terdaftar di proses tes ini. */

@@ -2,7 +2,6 @@ import {
   Bell,
   Activity,
   History,
-  Gavel,
   KeyRound,
   ScanSearch,
   Scale,
@@ -34,8 +33,6 @@ export type NavItem = {
   purpose: string;
   /** Hanya tampil untuk peran IPIT ini (menyembunyikan menu saja; server yang memutuskan akses). */
   roles?: readonly string[];
-  /** Juga tampil bila backend menyatakan akun ini approver governance aktif (menu saja; server memeriksa ulang setiap aksi). */
-  governanceApprover?: boolean;
 };
 
 export type NavGroup = { id: string; label: string; items: NavItem[] };
@@ -91,7 +88,7 @@ export const dashboardNav: NavGroup[] = [
         label: "Notifikasi",
         href: `${DASHBOARD_BASE}/notifikasi`,
         icon: Bell,
-        purpose: "Pemberitahuan dari server: keputusan tinjauan laporan, permintaan koreksi, verifikasi lahan, proposal governance.",
+        purpose: "Pemberitahuan dari server: keputusan tinjauan laporan, permintaan koreksi, verifikasi lahan, keputusan pendaftaran.",
       },
       {
         label: "Profil dan Pengaturan",
@@ -120,25 +117,20 @@ export const operationsNav: NavGroup[] = [
   },
 ];
 
-/**
- * Tata kelola: register keputusan pemilik program (DEC-01..18) dan keamanan akun (MFA).
- * "Keputusan Pemilik" tampil untuk Super Admin (pengusul) dan approver yang DITUNJUK — bukan berdasarkan peran saja.
- */
-export const governanceNav: NavGroup[] = [
+/** Keamanan akun: MFA (TOTP) untuk tindakan ber-step-up (mis. sign-off pilot). */
+export const securityNav: NavGroup[] = [
   {
-    id: "tata-kelola",
-    label: "Tata Kelola",
+    id: "keamanan",
+    label: "Keamanan",
     items: [
-      { label: "Keputusan Pemilik", href: `${DASHBOARD_BASE}/keputusan`, icon: Gavel, purpose: "Register DEC-01..18: proposal, persetujuan approver yang ditunjuk (MFA), riwayat.", roles: ["super_admin"], governanceApprover: true },
-      { label: "Keamanan Akun (MFA)", href: `${DASHBOARD_BASE}/keamanan`, icon: KeyRound, purpose: "Aplikasi autentikator (TOTP) dan kode pemulihan. Wajib untuk approver governance.", roles: ["super_admin", "provincial_admin", "youth_companion", "reviewer"] },
+      { label: "Keamanan Akun (MFA)", href: `${DASHBOARD_BASE}/keamanan`, icon: KeyRound, purpose: "Aplikasi autentikator (TOTP) dan kode pemulihan. Wajib untuk sign-off pilot.", roles: ["super_admin", "provincial_admin", "youth_companion", "reviewer"] },
     ],
   },
 ];
 /** Menu tampil untuk pengguna ini? (UX saja; DEFAULT-DENY bila peran tidak dikenal.) */
-export function navVisible(i: NavItem, u: { ipitRole?: string; governanceApprover?: boolean }): boolean {
+export function navVisible(i: NavItem, u: { ipitRole?: string }): boolean {
   if (!i.roles) return true;
-  if (u.ipitRole !== undefined && i.roles.includes(u.ipitRole)) return true;
-  return !!i.governanceApprover && u.governanceApprover === true;
+  return u.ipitRole !== undefined && i.roles.includes(u.ipitRole);
 }
 
 /**
@@ -171,7 +163,7 @@ export const allNavItems: NavItem[] = dashboardNav.flatMap((g) => g.items);
 
 export function findNavItem(pathname: string): { item: NavItem; group: NavGroup } | undefined {
   const clean = pathname.replace(/\/$/, "") || "/";
-  for (const group of [...dashboardNav, ...operationsNav, ...governanceNav, ...fieldTestNav, ...adminNav]) {
+  for (const group of [...dashboardNav, ...operationsNav, ...securityNav, ...fieldTestNav, ...adminNav]) {
     for (const item of group.items) {
       if (clean === item.href) return { item, group };
     }
@@ -191,7 +183,6 @@ export function crumbsFor(pathname: string): { label: string; href?: string }[] 
   if (exact) return clean === DASHBOARD_BASE ? [{ label: "Dashboard" }] : [{ label: exact.item.label }];
   if (clean.startsWith(`${DASHBOARD_BASE}/pilot/`)) return [{ label: "Pilot Terkendali", href: `${DASHBOARD_BASE}/pilot` }, { label: decodeURIComponent(clean.split("/").pop() ?? "") }];
   if (clean.startsWith(`${DASHBOARD_BASE}/pendaftaran/`)) return [{ label: "Pendaftaran Pemuda", href: `${DASHBOARD_BASE}/pendaftaran` }, { label: "Detail" }];
-  if (clean.startsWith(`${DASHBOARD_BASE}/keputusan/`)) return [{ label: "Keputusan Pemilik", href: `${DASHBOARD_BASE}/keputusan` }, { label: decodeURIComponent(clean.split("/").pop() ?? "") }];
   const parent = allNavItems.find((i) => i.href !== DASHBOARD_BASE && clean.startsWith(i.href + "/"));
   if (!parent) return [];
   const rest = clean.slice(parent.href.length + 1).split("/");

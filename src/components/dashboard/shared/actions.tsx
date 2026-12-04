@@ -1,30 +1,11 @@
 "use client";
+// Komponen aksi bersama dashboard: hasil aksi, isian step-up (kata sandi + OTP), gaya tombol, format waktu WIB.
 
 import Link from "next/link";
-import { useState } from "react";
-import { Copy, ShieldCheck } from "lucide-react";
-import { Badge } from "@/components/ui/Badge";
+import { ShieldCheck } from "lucide-react";
 import { inputClass } from "@/components/ui/form";
-import { errorText, shortHash, statusInfo } from "@/features/ipit/governance/types";
+import { errorText } from "@/features/ipit/account/mfa";
 import type { ReviewResult } from "@/features/ipit/review/types";
-
-export const StatusBadge = ({ s }: { s: string }) => { const i = statusInfo(s); return <Badge tone={i.tone}>{i.label}</Badge>; };
-
-/** Hash lengkap dapat dipilih/disalin; tampilan disingkat di layar sempit. */
-export function Hash({ value, label }: { value: string | null | undefined; label: string }) {
-  const [copied, setCopied] = useState(false);
-  if (!value) return <span className="text-muted">—</span>;
-  return (
-    <span className="inline-flex max-w-full items-center gap-1.5 align-middle">
-      <code title={value} aria-label={`${label}: ${value}`} className="break-all rounded bg-paper px-1.5 py-0.5 font-mono text-xs">
-        <span className="sm:hidden">{shortHash(value)}</span><span className="hidden sm:inline">{value}</span>
-      </code>
-      <button type="button" aria-label={`Salin ${label}`} onClick={() => { void navigator.clipboard?.writeText(value).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }}
-        className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-leaf hover:bg-mist"><Copy aria-hidden className="size-4" /></button>
-      {copied && <span role="status" className="text-xs text-leaf">Disalin</span>}
-    </span>
-  );
-}
 
 /**
  * Verifikasi bertahap (step-up): kata sandi + kode TOTP 6 digit. Nilai hanya disimpan di state komponen selama dialog terbuka

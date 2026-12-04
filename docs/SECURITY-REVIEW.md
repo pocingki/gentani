@@ -1,5 +1,7 @@
 # SECURITY REVIEW — IPIT AI Field Operations MVP
 
+> **Catatan 2026-12-05 (dokumen historis):** sistem register Keputusan Pemilik Program (DEC-01..18, proposal/kuorum approver, rute `/ipit/governance/*`) telah dihapus — migrasi `016_remove_owner_decisions`. Rujukan DEC, approver governance, dan dokumen governance yang dihapus di bawah ini hanya mencatat keadaan saat dokumen ditulis. Keadaan terkini: `README.md` bagian "Operasi pilot" dan `docs/CONTROLLED-PILOT-EXECUTION.md`.
+
 **Ini BUKAN uji penetrasi independen.** Ini tinjauan internal oleh pengembang (kode + tes otomatis + satu uji kontrak browser). Tidak ada pemindaian dependensi (`npm audit` tidak bisa dijalankan — jaringan diblokir), tidak ada DAST/ZAP, tidak ada uji beban, tidak ada tinjauan infrastruktur. Jangan dibaca sebagai jaminan keamanan.
 
 Regresi untuk tiap temuan ada di `backend/tests/security.test.ts` (SEC-xx) kecuali disebut lain.

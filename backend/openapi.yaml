@@ -1701,7 +1701,7 @@ paths:
     post:
       tags: [Pendaftaran]
       summary: "Jalankan ulang pemeriksaan otomatis (Super Admin / Admin Provinsi sesuai cakupan)"
-      description: "Hanya untuk status menunggu-verifikasi. Tanpa AI: aturan NIK & isian, email bentrok, dan kualitas foto KTP/profil (buram, gelap, silau, resolusi) dihitung di server. Hasil reject/revise diterapkan otomatis sebagai keputusan sistem; pass/manual tetap menunggu admin. 409 NOT_CHECKABLE."
+      description: "Hanya untuk status menunggu-verifikasi. Tanpa AI: aturan NIK & isian, email bentrok, kualitas foto KTP/profil (buram, gelap, silau, resolusi), OCR lokal foto KTP (benar KTP? NIK sama dengan isian?), dan foto KTP yang dipakai ulang, semuanya dihitung di server. Hasil reject/revise diterapkan otomatis sebagai keputusan sistem; pass/manual tetap menunggu admin. 409 NOT_CHECKABLE."
       parameters: [{ $ref: "#/components/parameters/Id" }]
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       responses:

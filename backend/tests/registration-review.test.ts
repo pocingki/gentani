@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { q } from "../src/db";
 import { createUser } from "../src/auth";
-import { jpeg, makeWorld, PW } from "./helpers";
+import { jpeg, ktpJpeg, makeWorld, PW } from "./helpers";
 import { startApi } from "./http-helper";
 
 const BIRTH = "2001-02-03";
@@ -13,7 +13,7 @@ async function regForm(nik: string, email: string, over: Record<string, string> 
   const v: Record<string, string> = { fullName: "Pemuda Sintetis", nik, birthPlace: "Bandung", birthDate: BIRTH, gender: "L", whatsapp: "081234500009", email, provinceId: "32", provinceName: "Jawa Barat", regencyId: "3273", regencyName: "Bandung",
     districtId: "1", districtName: "Cileunyi", villageId: "1", villageName: "Cibiru", address: "Jl. Sintetis 9", postalCode: "40625", education: "s1", institution: "Universitas Contoh", occupation: "mahasiswa", experience: "", motivation: "Membantu petani di desa.", ...over };
   for (const [k, x] of Object.entries(v)) f.set(k, x);
-  f.set("profilePhoto", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "foto.jpg"); f.set("idPhoto", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "ktp.jpg");
+  f.set("profilePhoto", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "foto.jpg"); f.set("idPhoto", new Blob([new Uint8Array(await ktpJpeg(nik))], { type: "image/jpeg" }), "ktp.jpg");
   return f;
 }
 
@@ -63,7 +63,7 @@ test("REG-REVIEW: cakupan verifikator, minta perbaikan → pendaftar memperbaiki
       return f; };
     const noFile = await api.call("POST", "/ipit/registrations/resubmit", { form: fix("pemuda.baru@contoh.invalid") });
     assert.equal(noFile.status, 422); assert.ok(noFile.json.fieldErrors["file.idPhoto"]);
-    const img = await jpeg(9);
+    const img = await ktpJpeg("3273010302010001");
     const bad = fix("bukan-email"); bad.set("file.idPhoto", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "ktp2.jpg");
     const badRes = await api.call("POST", "/ipit/registrations/resubmit", { form: bad }); assert.equal(badRes.status, 422); assert.ok(badRes.json.fieldErrors["value.email"]);
     const good = fix("pemuda.baru@contoh.invalid"); good.set("file.idPhoto", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "ktp2.jpg");

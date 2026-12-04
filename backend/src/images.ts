@@ -125,3 +125,18 @@ export async function grayForAnalysis(b: Buffer, mime: string, longSide: number)
     return { gray: data, w: info.width, h: info.height, width: (rotated ? dims!.height : dims?.width) ?? info.width, height: (rotated ? dims!.width : dims?.height) ?? info.height };
   } catch { return null; }
 }
+
+/** Sidik gambar halus (dHash 17×16 → 256 bit, hex) untuk mendeteksi foto KTP yang dipakai ulang (walau dikompres/diperkecil ulang). */
+export async function fineHash(b: Buffer, mime: string): Promise<string | null> {
+  if (!mime.startsWith("image/")) return null;
+  try {
+    const s = (await loadSharp()) as unknown as ((i: Buffer, o: { limitInputPixels: number }) => { rotate(): { resize(w: number, h: number, o: { fit: "fill" }): { greyscale(): { raw(): { toBuffer(): Promise<Buffer> } } } } }) | null;
+    if (!s) return null;
+    const px = await s(b, { limitInputPixels: MAX_PIXELS }).rotate().resize(17, 16, { fit: "fill" }).greyscale().raw().toBuffer();
+    let hex = ""; let nib = 0;
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { nib = (nib << 1) | (px[y * 17 + x]! > px[y * 17 + x + 1]! ? 1 : 0); if (x % 4 === 3) { hex += nib.toString(16); nib = 0; } }
+    return hex;
+  } catch { return null; }
+}
+/** Batas beda bit (dari 256) agar dua foto KTP dianggap sama. Hanya ditandai ke admin (tidak menolak). */
+export const FINE_HASH_DUP_MAX = 20;

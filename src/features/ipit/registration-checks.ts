@@ -2,13 +2,14 @@
  * Pemeriksaan otomatis pendaftaran pemuda (keputusan pemilik program 2026-12-04) — TANPA AI, semua di server sendiri:
  *  - aturan NIK: struktur, NIK ↔ tanggal lahir/jenis kelamin; isian asal-asalan; email bentrok (backend)
  *  - kualitas foto KTP & foto profil: buram, gelap/terang, silau, resolusi (image-quality.ts)
+ *  - isi foto KTP dibaca OCR lokal (Tesseract di server): benar KTP? NIK sama dengan isian? (ktp-text.ts)
  * Hasil: "reject" hanya untuk aturan pasti (NIK mustahil); masalah yang dapat diperbaiki → "revise" (minta perbaikan otomatis);
  * keraguan → "manual" (antrean admin). Tidak ada persetujuan otomatis: "pass" tetap menunggu keputusan admin.
  */
 import type { RevisableField } from "./registration-review";
 
 export type CheckSeverity = "hard" | "fix" | "review" | "ok";
-export type CheckSource = "nik" | "data" | "image";
+export type CheckSource = "nik" | "data" | "image" | "ocr";
 export type CheckFinding = {
   code: string;
   severity: CheckSeverity;
@@ -84,7 +85,7 @@ export function imageFindings(field: "idPhoto" | "profilePhoto", issues: { code:
   return issues.map((x) => ({ code: x.code, severity: x.severity, source: "image", message: x.message, fields: x.severity === "fix" ? [field] : [] }));
 }
 
-/** Batas putaran perbaikan otomatis. Setelahnya: masalah data pasti (NIK/isian) → tolak; masalah kualitas foto → admin. */
+/** Batas putaran perbaikan otomatis. Setelahnya: masalah data pasti (NIK/isian) → tolak; masalah foto/bacaan OCR → admin. */
 export const MAX_AUTO_REVISIONS = 3;
 
 /**
@@ -98,7 +99,7 @@ export function decideOutcome(findings: CheckFinding[], o: { imageChecked: boole
   if (fix.length) {
     const fields = [...new Set(fix.flatMap((f) => f.fields))];
     if (o.autoRevisions >= MAX_AUTO_REVISIONS) {
-      const det = fix.filter((f) => f.source !== "image");
+      const det = fix.filter((f) => f.source !== "image" && f.source !== "ocr"); // bacaan foto bisa keliru → admin, bukan tolak
       if (det.length) return { outcome: "reject", fields: [], reason: `Data masih tidak sesuai setelah ${MAX_AUTO_REVISIONS} kali perbaikan: ${det.map((f) => f.message).join(" ")}` };
       return { outcome: "manual", fields, reason: `Masih ada ketidaksesuaian setelah ${MAX_AUTO_REVISIONS} kali perbaikan; diteruskan ke admin.` };
     }

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { q } from "../src/db";
-import { baseInput, CONSENTS, farmerFor, jpeg, makeWorld } from "./helpers";
+import { baseInput, CONSENTS, farmerFor, jpeg, ktpJpeg, makeWorld } from "./helpers";
 import { startApi, upload } from "./http-helper";
 import { processPending } from "../src/ai/queue";
 
@@ -181,11 +181,12 @@ test("INT-REG-DASH: pendaftaran publik (terenkripsi, batas laju, cegah ganda), s
   const w = await makeWorld(); const api = await startApi(w);
   try {
     const img = await jpeg(7);
+    const ktps: Record<string, Buffer> = {}; for (const n of ["3273010302010001", ...[0, 1, 2, 3].map((i) => `32730103020100${10 + i}`)]) ktps[n] = await ktpJpeg(n);
     const reg = (nik: string, email = "pemuda.sintetis@contoh.invalid") => { const f = new FormData();
       const v: Record<string, string> = { fullName: "Pemuda Sintetis", nik, birthPlace: "Bandung", birthDate: "2001-02-03", gender: "L", whatsapp: "081234500009", email, provinceId: "32", provinceName: "Jawa Barat", regencyId: "3273", regencyName: "Bandung",
         districtId: "1", districtName: "Cileunyi", villageId: "1", villageName: "Cibiru", address: "Jl. Sintetis 9", postalCode: "40625", education: "s1", institution: "Universitas Contoh", occupation: "mahasiswa", experience: "", motivation: "Membantu petani di desa." };
       for (const [k, x] of Object.entries(v)) f.set(k, x);
-      f.set("profilePhoto", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "foto.jpg"); f.set("idPhoto", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "ktp.jpg"); return f; };
+      f.set("profilePhoto", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "foto.jpg"); f.set("idPhoto", new Blob([new Uint8Array(ktps[nik] ?? img)], { type: "image/jpeg" }), "ktp.jpg"); return f; };
     const r1 = await api.call("POST", "/ipit/registrations", { form: reg("3273010302010001") });
     assert.equal(r1.status, 201, JSON.stringify(r1.json)); assert.match(r1.json.registrationNumber, /^REG-2026-[A-Z2-9]{8}$/);
     const row = q.one<Record<string, string>>(w.d.db, "SELECT * FROM youth_registrations")!;

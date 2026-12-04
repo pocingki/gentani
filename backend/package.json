@@ -61,5 +61,9 @@
   },
   "optionalDependencies": {
     "sharp": "0.35.6"
+  },
+  "dependencies": {
+    "@tesseract.js-data/ind": "1.0.0",
+    "tesseract.js": "7.0.0"
   }
 }

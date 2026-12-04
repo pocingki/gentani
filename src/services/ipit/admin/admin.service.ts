@@ -10,7 +10,7 @@ export type RegistrationItem = { id: string; registrationNumber: string; fullNam
 export type RegistrationDocument = { id: string; docType: string; mime: string; sizeBytes: number; fileName: string; uploadedAt: string };
 export type RegistrationHistory = { id: string; action: string; fromStatus: string; toStatus: string; note: string | null; fields: string[]; actorName: string; bySystem?: boolean; at: string };
 export type RegistrationCheck = { id: string; trigger: "submit" | "resubmit" | "recheck"; outcome: CheckOutcome; applied: boolean; findings: CheckFinding[]; reason: string;
-  metrics: { idPhoto?: ImageMetrics; profilePhoto?: ImageMetrics }; note: string | null; createdAt: string };
+  metrics: { idPhoto?: ImageMetrics; profilePhoto?: ImageMetrics }; ocr: { ran: boolean; keywords: string[]; nikRead: boolean; nikMatch: boolean } | null; note: string | null; createdAt: string };
 export type RegistrationDetail = { id: string; registrationNumber: string; fullName: string; nikMasked: string; provinceName: string; regencyName: string; status: "menunggu-verifikasi" | "perlu-perbaikan" | "disetujui" | "ditolak";
   publicNote: string | null; revisionFields: string[]; revisionCount: number; submittedAt: string; updatedAt: string | null; decidedAt: string | null; accountUserId: string | null; accountActivation: "pending" | "active" | "inactive" | null;
   profile: Record<string, string>; documents: RegistrationDocument[]; allowedDecisions: RegistrationDecision[]; history: RegistrationHistory[]; check?: RegistrationCheck | null };

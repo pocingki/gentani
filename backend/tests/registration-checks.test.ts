@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import sharp from "sharp";
 import { q } from "../src/db";
 import { sniff } from "../src/images";
-import { jpeg, makeWorld } from "./helpers";
+import { jpeg, ktpJpeg, makeWorld } from "./helpers";
 import { startApi } from "./http-helper";
 import { decideOutcome, deterministicFindings, imageFindings, parseNik, type CheckFinding } from "../../src/features/ipit/registration-checks";
 import { ktpQualityIssues, measureGray, profileQualityIssues } from "../../src/features/ipit/image-quality";
@@ -13,14 +13,7 @@ import { ktpQualityIssues, measureGray, profileQualityIssues } from "../../src/f
 const BIRTH = "2001-02-03";
 const NIK = "3273010302010031"; // 327301 | 03-02-01 | 0031 → laki-laki, lahir 3 Feb 2001 — cocok dengan BIRTH
 
-/** Gambar mirip KTP (kartu + baris tulisan). blur = sigma; dark = pengali kecerahan. */
-async function ktpImage(o: { blur?: number; dark?: number; png?: boolean } = {}): Promise<Buffer> {
-  const lines = Array.from({ length: 9 }, (_, i) => `<text x="60" y="${150 + i * 95}" font-size="52" font-family="Arial" fill="#222">NIK 3273010302010031 NAMA ${i}</text>`).join("");
-  let s = sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1010"><rect width="1600" height="1010" fill="#ddd"/><rect x="20" y="20" width="1560" height="970" rx="40" fill="#bcd4ee"/>${lines}</svg>`));
-  if (o.blur) s = sharp(await s.png().toBuffer()).blur(o.blur);
-  if (o.dark) s = sharp(await s.png().toBuffer()).linear(o.dark, 0);
-  return o.png ? s.png().toBuffer() : s.jpeg({ quality: 90 }).toBuffer();
-}
+const ktpImage = (o: { blur?: number; dark?: number; png?: boolean; nik?: string } = {}) => ktpJpeg(o.nik ?? NIK, o);
 const blob = (b: Buffer, type = "image/jpeg") => new Blob([new Uint8Array(b)], { type });
 async function regForm(nik: string, email: string, over: Record<string, string> = {}, files: { idPhoto?: Buffer; idType?: string; profilePhoto?: Buffer } = {}) {
   const f = new FormData();
@@ -28,7 +21,7 @@ async function regForm(nik: string, email: string, over: Record<string, string> 
     districtId: "1", districtName: "Cileunyi", villageId: "1", villageName: "Cibiru", address: "Jl. Sintetis 9", postalCode: "40625", education: "s1", institution: "Universitas Contoh", occupation: "mahasiswa", experience: "", motivation: "Membantu petani di desa.", ...over };
   for (const [k, x] of Object.entries(v)) f.set(k, x);
   f.set("profilePhoto", blob(files.profilePhoto ?? await jpeg(7)), "foto.jpg");
-  f.set("idPhoto", blob(files.idPhoto ?? await ktpImage(), files.idType ?? "image/jpeg"), files.idType === "image/png" ? "ktp.png" : "ktp.jpg");
+  f.set("idPhoto", blob(files.idPhoto ?? await ktpImage({ nik }), files.idType ?? "image/jpeg"), files.idType === "image/png" ? "ktp.png" : "ktp.jpg");
   return f;
 }
 const P = { fullName: "Pemuda Sintetis", birthPlace: "Bandung", birthDate: BIRTH, gender: "L", address: "Jl. Sintetis 9", institution: "Universitas Contoh", motivation: "Membantu petani di desa." };
@@ -171,5 +164,59 @@ test("REG-CHECK: periksa ulang oleh admin (cakupan provinsi, hanya status menung
     const sa = await api.as("sa@t.id");
     assert.equal((await api.call("POST", `/ipit/registrations/${id}/decision`, { token: sa, body: { decision: "reject", note: "Ditolak admin untuk uji periksa ulang." } })).status, 200);
     assert.equal((await api.call("POST", `/ipit/registrations/${id}/recheck`, { token: sa })).json.code, "NOT_CHECKABLE");
+  } finally { await api.close(); }
+});
+
+test("pembaca teks KTP (murni): kata khas, NIK dengan huruf mirip angka, baris berlabel NIK, hasil temuan", async () => {
+  const { parseKtpText, ocrFindings } = await import("../../src/features/ipit/ktp-text");
+  const t = parseKtpText("PROVINSI JAWA BARAT\nKOTA BANDUNG\nNIK : 3273 O1O3 0201 OO31\nNama : PEMUDA\nTempat/Tgl Lahir : BANDUNG, 03-02-2001\nJenis Kelamin : LAKI-LAKI\nAgama : ISLAM");
+  assert.deepEqual(t.nikCandidates, [NIK]); assert.equal(t.nikLine, true);
+  assert.ok(["PROVINSI", "KABUPATEN", "NAMA", "TEMPAT", "JENISKELAMIN", "AGAMA"].every((k) => t.keywords.includes(k)), t.keywords.join());
+  assert.deepEqual(parseKtpText("SELAMAT DATANG\nBANDUNG 2026"), { keywords: [], nikCandidates: [], nikLine: false });
+  const c = (txt: string, nik = NIK) => ocrFindings(nik, parseKtpText(txt)).map((x) => `${x.code}:${x.severity}`);
+  assert.deepEqual(c("PROVINSI\nNIK : 3273010302010031\nNama"), ["KTP_NIK_MATCH:ok"]);
+  assert.deepEqual(c("PROVINSI\nNIK : 3273010302010032\nNama"), ["KTP_NIK_NEAR:review"], "beda 1 digit = mungkin salah baca → admin");
+  assert.deepEqual(c("PROVINSI\nNIK : 3507014412900007\nNama"), ["KTP_NIK_MISMATCH:fix"]);
+  assert.deepEqual(c("PROVINSI JAWA BARAT\nNama\nAgama\nPekerjaan"), ["KTP_NIK_UNREADABLE:review"]);
+  assert.deepEqual(c("SAWAH DI DESA"), ["KTP_NOT_DETECTED:fix"]);
+  assert.deepEqual(ocrFindings(NIK, null).map((x) => x.code), ["KTP_OCR_UNAVAILABLE"]);
+});
+
+test("REG-OCR: bukan foto KTP / KTP orang lain → minta unggah ulang; NIK beda 1 digit → admin; KTP miring 90° tetap terbaca; foto KTP dipakai ulang → ditandai ke admin", async () => {
+  const w = await makeWorld(); const api = await startApi(w); const sa = await api.as("sa@t.id");
+  const submit = async (nik: string, email: string, idPhoto: Buffer) => idOf(w, (await api.call("POST", "/ipit/registrations", { form: await regForm(nik, email, {}, { idPhoto }) })).json.registrationNumber);
+  const check = async (id: string) => (await api.call("GET", `/ipit/registrations/${id}`, { token: sa })).json.check;
+  try {
+    // Foto tajam tetapi bukan KTP
+    const notKtp = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1010"><rect width="1600" height="1010" fill="#7a5"/>${Array.from({ length: 8 }, (_, i) => `<text x="80" y="${140 + i * 110}" font-size="60" font-family="Arial" fill="#111">SELAMAT DATANG DI SAWAH KAMI ${i}</text>`).join("")}</svg>`)).jpeg().toBuffer();
+    const a = await submit("3273010302010051", "bukan.ktp@contoh.invalid", notKtp);
+    assert.equal(stOf(w, a).status, "perlu-perbaikan"); assert.deepEqual(JSON.parse(stOf(w, a).revision_fields_json!), ["idPhoto"]);
+    assert.match(stOf(w, a).public_note!, /tidak terlihat seperti KTP/); assert.ok(!NO_AI.test(stOf(w, a).public_note!));
+
+    // KTP milik orang lain (NIK berbeda jauh)
+    const b = await submit("3273010302010061", "ktp.lain@contoh.invalid", await ktpJpeg("3507014412900007"));
+    assert.equal(stOf(w, b).status, "perlu-perbaikan"); assert.match(stOf(w, b).public_note!, /NIK pada foto KTP tidak sama/);
+    assert.ok(!stOf(w, b).public_note!.includes("3507014412900007"), "NIK hasil bacaan tidak ditampilkan");
+
+    // NIK terbaca beda 1 digit → admin
+    const c = await submit("3273010302010071", "beda.satu@contoh.invalid", await ktpJpeg("3273010302010074"));
+    assert.equal(stOf(w, c).status, "menunggu-verifikasi"); assert.equal((await check(c)).outcome, "manual");
+
+    // KTP difoto miring 90° (tanpa EXIF) → diputar otomatis, NIK cocok
+    const rotated = await sharp(await ktpJpeg("3273010302010081")).rotate(90).jpeg().toBuffer();
+    const d = await submit("3273010302010081", "miring@contoh.invalid", rotated);
+    const cd = await check(d);
+    assert.equal(cd.outcome, "pass", JSON.stringify(cd.findings)); assert.deepEqual([cd.ocr.ran, cd.ocr.nikRead, cd.ocr.nikMatch], [true, true, true]);
+    assert.ok(cd.ocr.keywords.includes("PROVINSI")); assert.ok(!JSON.stringify(cd).includes("3273010302010081"), "NIK hasil OCR tidak disimpan/ditampilkan");
+
+    // Foto KTP yang sama dipakai pendaftaran lain (dikompres ulang) → ditandai ke admin (di samping NIK tidak sama)
+    const reused = await sharp(await ktpJpeg("3273010302010081")).rotate(90).resize({ width: 900 }).jpeg({ quality: 60 }).toBuffer();
+    const e = await submit("3273010302010091", "pinjam.ktp@contoh.invalid", reused);
+    const ce = await check(e);
+    const dup = ce.findings.find((f: { code: string }) => f.code === "KTP_DUPLICATE_IMAGE");
+    const regD = q.one<{ registration_number: string }>(w.d.db, "SELECT registration_number FROM youth_registrations WHERE id = ?", d)!.registration_number;
+    assert.ok(dup && dup.message.includes(regD), JSON.stringify(ce.findings));
+    assert.ok(!stOf(w, e).public_note?.includes(regD), "nomor pendaftaran lain tidak ditampilkan ke pendaftar");
+    assert.ok(!(await check(b)).findings.some((f: { code: string }) => f.code === "KTP_DUPLICATE_IMAGE"), "KTP berbeda tidak dianggap sama");
   } finally { await api.close(); }
 });

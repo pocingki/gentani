@@ -167,7 +167,7 @@ const SEV: Record<CheckFinding["severity"], { label: string; cls: string }> = {
 };
 const fmt = (m: ImageMetrics) => `${m.width}×${m.height} px · ketajaman ${m.sharpness} · kecerahan ${m.brightness} · kontras ${m.contrast} · silau ${Math.round(m.glare * 100)}%`;
 
-/** Hasil pemeriksaan otomatis terakhir (aturan NIK/isian & kualitas foto, tanpa AI). Keputusan akhir tetap admin. */
+/** Hasil pemeriksaan otomatis terakhir (aturan NIK/isian, kualitas foto, OCR lokal foto KTP; tanpa AI). Keputusan akhir tetap admin. */
 function CheckCard({ r, onChanged }: { r: Detail; onChanged: () => void }) {
   const c = r.check; const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
   async function recheck() {
@@ -193,6 +193,13 @@ function CheckCard({ r, onChanged }: { r: Detail; onChanged: () => void }) {
                 </li>
               ))}
             </ul>
+          )}
+          {c.ocr && (
+            <p className="text-muted" data-testid="check-ocr">
+              {c.ocr.ran
+                ? `Pembacaan tulisan KTP (OCR di server): ${c.ocr.keywords.length} kata khas KTP terbaca · NIK ${c.ocr.nikMatch ? "terbaca dan sama dengan isian" : c.ocr.nikRead ? "terbaca tetapi berbeda" : "tidak terbaca"}.`
+                : "Pembacaan tulisan KTP (OCR) tidak dapat dijalankan."}
+            </p>
           )}
           {(c.metrics.idPhoto || c.metrics.profilePhoto) && (
             <details className="rounded-md border border-mist p-3">

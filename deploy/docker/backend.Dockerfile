@@ -8,6 +8,7 @@ FROM ${NODE_IMAGE} AS deps
 WORKDIR /app
 COPY backend/package.json backend/package-lock.json ./
 # tsx (runtime TypeScript) adalah devDependency → install lengkap; sharp memakai biner prebuilt linux dari lockfile.
+# OCR KTP: tesseract.js (WASM) + data bahasa Indonesia (@tesseract.js-data/ind) dari lockfile — dibaca lokal, tanpa unduhan saat berjalan.
 RUN npm ci --no-audit --no-fund && npm cache clean --force
 
 FROM ${NODE_IMAGE} AS runtime

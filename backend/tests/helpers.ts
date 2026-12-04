@@ -69,6 +69,18 @@ export async function jpeg(seed = 1, size = 640): Promise<Buffer> {
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { const b = blocks[Math.floor(y / cell) * grid + Math.floor(x / cell)]!; const i = (y * size + x) * 3; px[i] = b[0]!; px[i + 1] = b[1]!; px[i + 2] = b[2]!; }
   return sharp(px, { raw: { width: size, height: size, channels: 3 } }).jpeg({ quality: 85 }).toBuffer();
 }
+/** Gambar sintetis mirip KTP-el (kartu biru, label & NIK) untuk uji OCR lokal. blur = sigma; dark = pengali kecerahan. */
+export async function ktpJpeg(nik: string, o: { blur?: number; dark?: number; png?: boolean; name?: string } = {}): Promise<Buffer> {
+  if (!sharp) throw new Error("sharp tidak tersedia");
+  const rows: [string, number, number, number][] = [["PROVINSI JAWA BARAT", 60, 90, 54], ["KOTA BANDUNG", 60, 160, 54], ["NIK", 60, 270, 60], [`: ${nik}`, 330, 270, 64],
+    ["Nama", 60, 360, 40], [`: ${o.name ?? "PEMUDA SINTETIS"}`, 420, 360, 40], ["Tempat/Tgl Lahir", 60, 420, 40], [": BANDUNG, 03-02-2001", 420, 420, 40], ["Jenis Kelamin", 60, 480, 40], [": LAKI-LAKI", 420, 480, 40],
+    ["Agama", 60, 600, 40], [": ISLAM", 420, 600, 40], ["Berlaku Hingga", 60, 780, 40], [": SEUMUR HIDUP", 420, 780, 40]];
+  const txt = rows.map(([t, x, y, s]) => `<text x="${x}" y="${y}" font-size="${s}" font-family="Arial" font-weight="bold" fill="#111">${t}</text>`).join("");
+  let s = sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1010"><rect width="1600" height="1010" fill="#ddd"/><rect x="10" y="10" width="1580" height="990" rx="40" fill="#9cc3e6"/><rect x="1180" y="250" width="340" height="440" fill="#c33"/>${txt}</svg>`));
+  if (o.blur) s = sharp(await s.png().toBuffer()).blur(o.blur);
+  if (o.dark) s = sharp(await s.png().toBuffer()).linear(o.dark, 0);
+  return o.png ? s.png().toBuffer() : s.jpeg({ quality: 90 }).toBuffer();
+}
 export const baseInput = (farmerId: string, over: Record<string, unknown> = {}) => ({
   farmerId, type: "pendampingan-budidaya", date: "2026-06-09", startTime: "08:00", endTime: "09:30", title: "Pendampingan budidaya padi", description: "Pendampingan teknik budidaya padi, pengecekan pertumbuhan tanaman dan pengaturan air di lahan petani.",
   provinceName: "Jawa Barat", regencyName: "Bandung", landParcelId: null, businessUnitId: null, commodityId: null, cycleId: null, coordinates: null, outcome: "Petani memahami jadwal pengairan.", followUp: "", ...over,

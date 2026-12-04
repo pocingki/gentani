@@ -35,7 +35,7 @@ export async function submitRegistration(d: Deps, fields: Record<string, string>
   }
   if (files.some((f) => !documentRequirements.some((r) => r.id === f.field))) fe.documents = "Berkas tidak dikenal.";
   // Pemeriksaan otomatis KTP oleh AI WAJIB (keputusan pemilik 2026-12-04): tanpa persetujuan eksplisit pendaftaran tidak diterima.
-  if (fields.consentAiCheck !== "true") fe.consentAiCheck = "Persetujuan pemeriksaan otomatis foto KTP wajib diberikan.";
+  if (fields.consentVerification !== "true") fe.consentVerification = "Persetujuan verifikasi data wajib diberikan.";
   if (Object.keys(fe).length) throw bad("Data pendaftaran belum valid. Periksa kembali isian Anda.", fe);
   const nik = v.nik.trim(); const nikHash = hmac(d.cfg.hmacKey, nik);
   if (q.one(d.db, "SELECT 1 FROM youth_registrations WHERE nik_hash = ?", nikHash)) throw conflict("DUPLICATE_REGISTRATION", "NIK ini sudah pernah didaftarkan. Hubungi admin program bila Anda perlu memperbarui pendaftaran.");
@@ -47,10 +47,10 @@ export async function submitRegistration(d: Deps, fields: Record<string, string>
     tx(d.db, () => {
       q.run(d.db, "INSERT INTO youth_registrations(id,registration_number,full_name,nik_enc,nik_hash,nik_masked,email_hash,profile_enc,province,regency,status,consent_notice_version,consent_recorded_at,submitted_at,ai_check_consent) VALUES (?,?,?,?,?,?,?,?,?,?,'menunggu-verifikasi',?,?,?,?)",
         id, number, v.fullName.trim(), d.cfg.keyring.encryptField(nik, aad("nik_enc", id)), nikHash, maskNik(nik), hmac(d.cfg.hmacKey, v.email.trim().toLowerCase()),
-        d.cfg.keyring.encryptField(JSON.stringify(profile), aad("profile_enc", id)), v.provinceName.trim(), v.regencyName.trim(), d.cfg.consent.noticeVersion, now.toISOString(), now.toISOString(), fields.consentAiCheck === "true" ? 1 : 0);
+        d.cfg.keyring.encryptField(JSON.stringify(profile), aad("profile_enc", id)), v.provinceName.trim(), v.regencyName.trim(), d.cfg.consent.noticeVersion, now.toISOString(), now.toISOString(), fields.consentVerification === "true" ? 1 : 0);
       for (const s of stored) q.run(d.db, "INSERT INTO youth_registration_documents(id,registration_id,doc_type,storage_key,sha256,mime,size_bytes,file_name,uploaded_at) VALUES (?,?,?,?,?,?,?,?,?)",
         uuid(), id, s.f.field, s.key, fileHash(s.f.data), s.mime, s.f.data.length, s.f.name.replace(/[^\w.\- ()]/g, "_").slice(0, 120) || s.f.field, now.toISOString());
-      audit(d.db, null, "registration.submit", "registration", id, { registrationNumber: number, province: v.provinceName.trim(), documents: stored.map((s) => s.f.field), aiCheckConsent: fields.consentAiCheck === "true" }, now);
+      audit(d.db, null, "registration.submit", "registration", id, { registrationNumber: number, province: v.provinceName.trim(), documents: stored.map((s) => s.f.field), aiCheckConsent: fields.consentVerification === "true" }, now);
     });
   } catch (e) {
     for (const s of stored) await d.store.delete(s.key);

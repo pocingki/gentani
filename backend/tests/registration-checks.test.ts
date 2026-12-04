@@ -16,13 +16,12 @@ async function regForm(nik: string, email: string, over: Record<string, string> 
   const v: Record<string, string> = { fullName: "Pemuda Sintetis", nik, birthPlace: "Bandung", birthDate: BIRTH, gender: "L", whatsapp: "081234500009", email, provinceId: "32", provinceName: "Jawa Barat", regencyId: "3273", regencyName: "Bandung",
     districtId: "1", districtName: "Cileunyi", villageId: "1", villageName: "Cibiru", address: "Jl. Sintetis 9", postalCode: "40625", education: "s1", institution: "Universitas Contoh", occupation: "mahasiswa", experience: "", motivation: "Membantu petani di desa.", ...over };
   for (const [k, x] of Object.entries(v)) f.set(k, x);
-  if (aiConsent) f.set("consentAiCheck", "true");
+  if (aiConsent) f.set("consentVerification", "true");
   f.set("profilePhoto", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "foto.jpg"); f.set("idPhoto", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "ktp.jpg");
   return f;
 }
-const reading = (over: Partial<KtpReading["idPhoto"]> = {}, profile: Partial<KtpReading["profilePhoto"]> = {}): KtpReading => ({
+const reading = (over: Partial<KtpReading["idPhoto"]> = {}): KtpReading => ({
   idPhoto: { documentType: "ktp-elektronik", legibility: "jelas", nik: NIK, fullName: "PEMUDA SINTETIS", birthPlace: "BANDUNG", birthDate: BIRTH, gender: "L", editingSigns: "tidak-ada", notes: [], confidence: 0.95, ...over },
-  profilePhoto: { kind: "foto-wajah-orang", notes: "", confidence: 0.95, ...profile },
 });
 const P = { fullName: "Pemuda Sintetis", birthPlace: "Bandung", birthDate: BIRTH, gender: "L", address: "Jl. Sintetis 9", institution: "Universitas Contoh", motivation: "Membantu petani di desa." };
 const codes = (f: CheckFinding[]) => f.filter((x) => x.severity !== "ok").map((x) => `${x.code}:${x.severity}`);
@@ -55,7 +54,6 @@ test("bacaan AI → temuan → hasil: cocok = lolos (tetap admin), beda = minta 
   assert.deepEqual(codes(aiFindings(NIK, P, reading({ documentType: "bukan-dokumen-identitas", confidence: 0.5 }))), ["KTP_NOT_KTP:review"], "keyakinan rendah → admin, bukan minta perbaikan");
   assert.deepEqual(codes(aiFindings(NIK, P, reading({ legibility: "tidak-terbaca" }))), ["KTP_UNREADABLE:fix"]);
   assert.deepEqual(codes(aiFindings(NIK, P, reading({ editingSigns: "ada-indikasi" }))), ["KTP_EDITING_SIGNS:review"], "indikasi suntingan tidak menuduh: admin");
-  assert.deepEqual(codes(aiFindings(NIK, P, reading({}, { kind: "dokumen" }))), ["PROFILE_NOT_FACE:fix"]);
   assert.equal(decideOutcome(deterministicFindings("9973010302010031", P), { aiRan: true, autoRevisions: 0 }).outcome, "reject");
   const det = deterministicFindings(NIK, { ...P, birthDate: "2001-03-02" });
   assert.equal(decideOutcome(det, { aiRan: false, autoRevisions: 2 }).outcome, "revise");
@@ -82,10 +80,10 @@ test("REG-CHECK: AI cocok → lolos & admin diberi tahu setelah pemeriksaan; AI 
     assert.equal(stOf(w, id).status, "menunggu-verifikasi", "lolos TIDAK berarti disetujui");
     assert.equal(notified(w, "registration.submitted"), 1);
     const req = prov.calls.find((c) => c.task === "registration")!;
-    assert.equal(req.model, "test-model-reg"); assert.equal(req.images?.length, 2);
+    assert.equal(req.model, "test-model-reg"); assert.equal(req.images?.length, 1, "hanya foto KTP yang dikirim ke AI (foto profil tidak)");
     assert.ok(!req.user.includes(NIK) && !req.user.includes("Sintetis") && !req.system.includes(NIK), "isian formulir tidak dikirim ke AI");
     const row = q.one<{ findings_enc: string; outcome: string; ai_used: number; prompt_version: string }>(w.d.db, "SELECT findings_enc, outcome, ai_used, prompt_version FROM registration_checks WHERE registration_id = ?", id)!;
-    assert.deepEqual([row.outcome, row.ai_used, row.prompt_version], ["pass", 1, "registration-ktp/1.0.0"]);
+    assert.deepEqual([row.outcome, row.ai_used, row.prompt_version], ["pass", 1, "registration-ktp/1.1.0"]);
     assert.ok(!row.findings_enc.includes("PEMUDA") && !row.findings_enc.includes(NIK), "temuan tersimpan terenkripsi");
     const det = (await api.call("GET", `/ipit/registrations/${id}`, { token: await api.as("sa@t.id") })).json;
     assert.equal(det.check.outcome, "pass"); assert.equal(det.aiCheckConsent, true);
@@ -105,7 +103,7 @@ test("REG-CHECK: KTP orang lain → minta perbaikan otomatis (keputusan sistem) 
     await processRegistrationChecks(w.d);
     const st = stOf(w, id);
     assert.equal(st.status, "perlu-perbaikan"); assert.deepEqual(JSON.parse(st.revision_fields_json!), ["idPhoto", "fullName"]);
-    assert.match(st.public_note!, /Pemeriksaan otomatis/); assert.match(st.public_note!, /NIK pada foto KTP/);
+    assert.match(st.public_note!, /Hasil verifikasi/); assert.ok(!/\bAI\b|Anthropic|Claude|kecerdasan/i.test(st.public_note!), "pendaftar tidak diberi tahu soal AI"); assert.match(st.public_note!, /NIK pada foto KTP/);
     assert.equal(notified(w, "registration.submitted"), 0, "tidak membebani admin");
     const dec = { ...q.one<{ action: string; by_system: number; actor_id: string | null }>(w.d.db, "SELECT action, by_system, actor_id FROM youth_registration_decisions WHERE registration_id = ?", id)! };
     assert.deepEqual(dec, { action: "revise", by_system: 1, actor_id: null });
@@ -197,7 +195,7 @@ test("REG-CHECK: persetujuan pemeriksaan AI wajib (tanpa centang → 422); penda
   try {
     // Persetujuan pemeriksaan AI WAJIB: tanpa centang → 422, tidak ada yang tersimpan
     const n0 = await api.call("POST", "/ipit/registrations", { form: await regForm(NIK, "tanpa.ai@contoh.invalid", {}, false) });
-    assert.equal(n0.status, 422); assert.ok(n0.json.fieldErrors.consentAiCheck);
+    assert.equal(n0.status, 422); assert.ok(n0.json.fieldErrors.consentVerification);
     assert.equal(q.all(w.d.db, "SELECT 1 FROM youth_registrations").length, 0);
     // Pendaftaran lama (sebelum diwajibkan, ai_check_consent=0) → tidak pernah dikirim ke AI, antrean admin
     const n1 = await api.call("POST", "/ipit/registrations", { form: await regForm(NIK, "lama@contoh.invalid") }); const id1 = idOf(w, n1.json.registrationNumber);

@@ -1,7 +1,7 @@
 /**
  * Pemeriksaan otomatis pendaftaran pemuda (keputusan pemilik program 2026-12-04):
  *  - Lapis 1 (deterministik, tanpa AI): struktur NIK, NIK ↔ tanggal lahir/jenis kelamin, isian asal-asalan.
- *  - Lapis 2 (AI, hanya bila pendaftar menyetujui): AI MEMBACA foto KTP & menilai foto profil; PERBANDINGAN dilakukan di sini (kode),
+ *  - Lapis 2 (AI, persetujuan wajib): AI hanya MEMBACA foto KTP (hemat kuota); PERBANDINGAN dilakukan di sini (kode),
  *    bukan oleh AI, supaya aturannya pasti dan dapat diuji.
  * Hasil: "reject" hanya untuk aturan pasti (NIK mustahil); masalah yang dapat diperbaiki → "revise" (minta perbaikan otomatis);
  * keraguan / AI gagal → "manual" (antrean admin). Tidak ada persetujuan otomatis: "pass" tetap menunggu keputusan admin.
@@ -122,7 +122,6 @@ export type KtpReading = {
     notes: string[];
     confidence: number;
   };
-  profilePhoto: { kind: "foto-wajah-orang" | "bukan-foto-wajah" | "dokumen" | "tidak-dapat-dinilai"; notes: string; confidence: number };
 };
 
 /** Temuan AI dengan keyakinan di bawah ambang ini TIDAK memicu permintaan perbaikan otomatis; diteruskan ke admin. */
@@ -163,11 +162,6 @@ export function aiFindings(nik: string, p: ProfileLike, r: KtpReading): CheckFin
     if (k.legibility === "sebagian-terbaca") out.push(ai("KTP_PARTIAL", "review", "Sebagian isi KTP kurang jelas; perlu dicek admin.", []));
     if (k.editingSigns === "ada-indikasi") out.push(ai("KTP_EDITING_SIGNS", "review", "Ada indikasi foto KTP disunting; perlu dicek admin.", []));
   }
-  // Foto profil: hanya jenis foto (BUKAN pencocokan wajah dengan KTP).
-  const pp = r.profilePhoto;
-  if (pp.kind === "foto-wajah-orang") out.push(ai("PROFILE_OK", "ok", "Foto profil berupa foto wajah.", [], pp.confidence));
-  else if (pp.kind === "tidak-dapat-dinilai") out.push(ai("PROFILE_UNCLEAR", "review", "Foto profil tidak dapat dinilai; perlu dicek admin.", [], pp.confidence));
-  else out.push(ai("PROFILE_NOT_FACE", "fix", "Foto profil harus berupa foto wajah Anda yang jelas (bukan KTP, logo, atau gambar lain).", ["profilePhoto"], pp.confidence));
   return out;
 }
 

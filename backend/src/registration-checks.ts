@@ -1,5 +1,5 @@
 // Pemeriksaan otomatis pendaftaran pemuda (keputusan pemilik program 2026-12-04).
-// Lapis 1 deterministik (NIK, isian asal-asalan, email) berjalan langsung saat dikirim/diperbaiki. Lapis 2 (AI membaca foto KTP + menilai foto profil)
+// Lapis 1 deterministik (NIK, isian asal-asalan, email) berjalan langsung saat dikirim/diperbaiki. Lapis 2 (AI hanya membaca foto KTP)
 // berjalan di worker, HANYA bila pendaftar menyetujui (ai_check_consent) dan AI terkonfigurasi. AI tidak menerima isian formulir: AI hanya membaca
 // gambar; perbandingan dengan isian dilakukan kode (src/features/ipit/registration-checks.ts).
 // Hasil: reject (aturan pasti) / revise (minta perbaikan otomatis) / manual & pass (antrean admin). Tidak ada persetujuan otomatis.
@@ -16,7 +16,7 @@ import * as REG from "./registrations";
 import { aiFindings, decideOutcome, deterministicFindings, OUTCOME_LABEL, type CheckFinding, type CheckOutcome, type KtpReading } from "@/features/ipit/registration-checks";
 import { DECISION_NOTE_MAX, type RevisableField } from "@/features/ipit/registration-review";
 
-export const REGISTRATION_PROMPT_VERSION = "registration-ktp/1.0.0";
+export const REGISTRATION_PROMPT_VERSION = "registration-ktp/1.1.0";
 
 const str = (maxLength = 200): JsonSchema => ({ type: "string", maxLength });
 const en = (...v: string[]): JsonSchema => ({ type: "string", enum: v });
@@ -31,13 +31,11 @@ export const REGISTRATION_SCHEMA: JsonSchema = obj({
     notes: { type: "array", items: str(200), maxItems: 6 },
     confidence: num01,
   }),
-  profilePhoto: obj({ kind: en("foto-wajah-orang", "bukan-foto-wajah", "dokumen", "tidak-dapat-dinilai"), notes: str(200), confidence: num01 }),
 });
 
-export const REGISTRATION_SYSTEM = `Anda pembaca dokumen untuk verifikasi pendaftaran program GENTANI (Indonesia). Anda menerima dua berkas:
-(1) foto/berkas yang diunggah pendaftar sebagai KTP, (2) foto profil pendaftar.
+export const REGISTRATION_SYSTEM = `Anda pembaca dokumen untuk verifikasi pendaftaran program GENTANI (Indonesia). Anda menerima satu berkas: foto/berkas yang diunggah pendaftar sebagai KTP.
 
-Tugas berkas (1): tentukan jenis dokumennya, tingkat keterbacaannya, lalu SALIN apa adanya isi yang tercetak:
+Tugas: tentukan jenis dokumennya, tingkat keterbacaannya, lalu SALIN apa adanya isi yang tercetak:
 - nik: 16 digit NIK persis seperti tercetak (tanpa spasi). Jika ada digit yang tidak yakin terbaca, isi "" (jangan menebak).
 - fullName: nama persis seperti tercetak. birthPlace dan birthDate dari "Tempat/Tgl Lahir"; birthDate dalam format YYYY-MM-DD.
 - gender: "L" untuk LAKI-LAKI, "P" untuk PEREMPUAN.
@@ -45,7 +43,7 @@ Tugas berkas (1): tentukan jenis dokumennya, tingkat keterbacaannya, lalu SALIN 
 - editingSigns: "ada-indikasi" HANYA bila ada tanda suntingan yang tampak (teks tempelan, huruf tidak sejajar/berbeda jenis, tepi kotak tidak wajar). Jika tidak yakin, "tidak-dapat-dinilai".
 - documentType "ktp-digital" untuk KTP digital/tangkapan layar aplikasi resmi; "dokumen-identitas-lain" untuk SIM/paspor/kartu pelajar dsb.
 
-Tugas berkas (2): nilai HANYA apakah ini foto wajah seorang manusia yang jelas. JANGAN membandingkan wajah dengan foto di KTP dan JANGAN menebak identitas, usia, suku, atau ciri pribadi lain.
+JANGAN menilai wajah pada foto KTP dan JANGAN menebak usia, suku, atau ciri pribadi lain.
 
 Aturan:
 - Jawab HANYA dengan JSON sesuai skema. "notes" dan "confidence" adalah catatan dan keyakinan Anda atas pembacaan ini (0–1), bukan penilaian kejujuran pendaftar.
@@ -57,7 +55,7 @@ type CheckRow = { id: string; registration_id: string; revision: number; trigger
   attempts: number; last_error: string | null; created_at: string; started_at: string | null; finished_at: string | null };
 type Trigger = "submit" | "resubmit" | "recheck";
 /** Isi findings_enc. reading = bacaan KTP oleh AI dengan NIK tersamar (NIK lengkap tidak disimpan). */
-type Stored = { findings: CheckFinding[]; reason: string; fields: RevisableField[]; skipReason?: string; reading?: Omit<KtpReading["idPhoto"], "nik"> & { nikMasked: string; profileKind: string } };
+type Stored = { findings: CheckFinding[]; reason: string; fields: RevisableField[]; skipReason?: string; reading?: Omit<KtpReading["idPhoto"], "nik"> & { nikMasked: string } };
 const aadF = (id: string) => `registration_checks.findings_enc:${id}`;
 const encStored = (d: Deps, id: string, s: Stored) => d.cfg.keyring.encryptField(JSON.stringify(s), aadF(id));
 const decStored = (d: Deps, row: Pick<CheckRow, "id" | "findings_enc">): Stored | null => (row.findings_enc ? JSON.parse(d.cfg.keyring.decryptField(row.findings_enc, aadF(row.id))) as Stored : null);
@@ -116,7 +114,7 @@ export function startRegistrationCheck(d: Deps, regId: string, trigger: Trigger)
   return id;
 }
 
-const PUBLIC_REVISE_HEAD = "Pemeriksaan otomatis menemukan data yang perlu diperbaiki:";
+const PUBLIC_REVISE_HEAD = "Hasil verifikasi menemukan data yang perlu diperbaiki:"; // dilihat pendaftar: jangan menyebut AI
 const clip = (s: string) => (s.length > DECISION_NOTE_MAX ? s.slice(0, DECISION_NOTE_MAX - 1) + "…" : s);
 
 /** Menerapkan hasil bila pendaftaran masih pada status & putaran yang sama. Keputusan sistem dicatat (by_system=1, actor NULL) + audit. */
@@ -131,7 +129,7 @@ function applyOutcome(d: Deps, checkId: string, regId: string, revision: number,
     if (res.outcome === "reject" || res.outcome === "revise") {
       const to = res.outcome === "reject" ? "ditolak" : "perlu-perbaikan";
       const note = clip(res.outcome === "reject"
-        ? `Pendaftaran ditolak oleh pemeriksaan otomatis. ${res.reason} Jika Anda yakin data Anda benar, hubungi admin GENTANI dengan menyebutkan nomor pendaftaran.`
+        ? `Pendaftaran ditolak karena data tidak memenuhi ketentuan. ${res.reason} Jika Anda yakin data Anda benar, hubungi admin GENTANI dengan menyebutkan nomor pendaftaran.`
         : `${PUBLIC_REVISE_HEAD}\n${res.reason.split("\n").map((l) => `• ${l}`).join("\n")}`);
       q.run(d.db, "UPDATE youth_registrations SET status = ?, public_note = ?, revision_fields_json = ?, decided_by = NULL, decided_at = ?, updated_at = ? WHERE id = ?",
         to, note, res.outcome === "revise" ? JSON.stringify(res.fields) : null, at, at, r.id);
@@ -162,19 +160,19 @@ export async function runRegistrationCheck(d: Deps, checkId: string): Promise<Ch
     audit(d.db, null, `registration.check.${status}`, "registration", r.id, { checkId, error: msg.slice(0, 200) }, d.now());
     applyOutcome(d, checkId, r.id, c.revision, res, c.trigger);
   };
-  const docs = REG.docsOf(d, r.id); const idDoc = docs.find((x) => x.doc_type === "idPhoto"); const pDoc = docs.find((x) => x.doc_type === "profilePhoto");
+  const docs = REG.docsOf(d, r.id); const idDoc = docs.find((x) => x.doc_type === "idPhoto"); // hanya KTP yang dikirim ke AI (hemat kuota)
   const plan = aiPlan(d, r, idDoc?.mime ?? null);
   if (!plan.use) { fallback("unavailable", plan.reason); return q.one<CheckRow>(d.db, "SELECT * FROM registration_checks WHERE id = ?", checkId)!; }
   try {
     const images: AiImage[] = [];
-    for (const doc of [idDoc!, pDoc].filter((x): x is NonNullable<typeof x> => !!x)) {
+    for (const doc of [idDoc!]) {
       const key = q.one<{ storage_key: string }>(d.db, "SELECT storage_key FROM youth_registration_documents WHERE id = ?", doc.id)!.storage_key;
       const data = await d.store.get(key); if (!data) throw new AiError("not_configured", "Berkas dokumen tidak ditemukan di penyimpanan.");
       images.push({ mime: doc.mime, base64: stripImageMetadata(data, doc.mime).toString("base64") });
     }
     const resp = await d.provider!.complete({
       task: "registration", model: plan.model, system: REGISTRATION_SYSTEM, schemaName: "registration_ktp", jsonSchema: REGISTRATION_SCHEMA as unknown as Record<string, unknown>, timeoutMs: d.cfg.ai.timeoutMs, images,
-      user: `Berkas 1: berkas yang diunggah pendaftar sebagai KTP.${pDoc ? " Berkas 2: foto profil pendaftar." : " (Foto profil tidak ada: isi profilePhoto.kind \"tidak-dapat-dinilai\".)"} Metadata gambar (EXIF/GPS) sudah dihapus. Baca sesuai instruksi.`,
+      user: "Berkas: berkas yang diunggah pendaftar sebagai KTP. Metadata gambar (EXIF/GPS) sudah dihapus. Baca sesuai instruksi.",
     });
     const v = validateAgainst(REGISTRATION_SCHEMA, resp.json);
     if (v.length) throw new AiError("invalid_json", `Keluaran AI tidak sesuai skema: ${v.slice(0, 3).join("; ")}`);
@@ -183,7 +181,7 @@ export async function runRegistrationCheck(d: Deps, checkId: string): Promise<Ch
     const findings = [...det, ...aiFindings(nik, profile, reading)];
     const res = decideOutcome(findings, { aiRan: true, autoRevisions: autoRevisions(d, r.id) });
     const { nik: readNik, ...rest } = reading.idPhoto;
-    const stored: Stored = { findings, reason: res.reason, fields: res.fields, reading: { ...rest, nikMasked: /^\d{16}$/.test(readNik) ? maskNik(readNik) : readNik ? "(tidak utuh)" : "", profileKind: reading.profilePhoto.kind } };
+    const stored: Stored = { findings, reason: res.reason, fields: res.fields, reading: { ...rest, nikMasked: /^\d{16}$/.test(readNik) ? maskNik(readNik) : readNik ? "(tidak utuh)" : "" } };
     const pr = d.cfg.ai.pricing.registration;
     const cost = pr && resp.inputTokens !== null && resp.outputTokens !== null ? Number(((resp.inputTokens * pr.inPerM + resp.outputTokens * pr.outPerM) / 1_000_000).toFixed(6)) : null;
     finish("status = 'done', outcome = ?, findings_enc = ?, provider = ?, model = ?, prompt_version = ?, tokens_in = ?, tokens_out = ?, cost_usd = ?, latency_ms = ?, last_error = NULL",

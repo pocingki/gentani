@@ -10,7 +10,7 @@ export type RegistrationDecision = "approve" | "revise" | "reject" | "reopen";
 /** Status yang disimpan server. */
 export type StoredRegistrationStatus = "menunggu-verifikasi" | "perlu-perbaikan" | "disetujui" | "ditolak";
 
-export type RevisableTextField = Exclude<keyof RegistrationValues, "nik" | "consentTruth" | "consentData" | "consentProgram" | "consentAiCheck" | "provinceId" | "regencyId" | "districtId" | "villageId">;
+export type RevisableTextField = Exclude<keyof RegistrationValues, "nik" | "consentTruth" | "consentData" | "consentProgram" | "consentVerification" | "provinceId" | "regencyId" | "districtId" | "villageId">;
 export type RevisableDocField = "profilePhoto" | "idPhoto" | "supportingDoc" | "additionalDoc";
 export type RevisableField = RevisableTextField | RevisableDocField;
 

@@ -80,9 +80,11 @@ export const consents = {
   truth: "Saya menyatakan bahwa seluruh data yang saya isi adalah benar dan dapat dipertanggungjawabkan.",
   data: "Saya menyetujui pemrosesan data pribadi saya oleh GENTANI untuk keperluan pendaftaran dan verifikasi sebagai pemuda pendamping.",
   program: "Saya telah membaca dan menyetujui ketentuan program GENTANI.",
-  /** Wajib. Teks ini dirujuk versi pemberitahuan persetujuan (CONSENT_NOTICE_VERSION); ubah versi bila teks diubah. */
-  aiCheck:
-    "Saya setuju foto KTP dan foto profil saya diperiksa otomatis oleh layanan AI Anthropic (server di luar Indonesia) untuk mencocokkan data KTP dengan isian formulir. Data tidak dipakai untuk melatih AI. Pendaftaran yang datanya tidak sesuai dapat diminta perbaikan atau ditolak otomatis.",
+  /** Wajib. Teks ini dirujuk versi pemberitahuan persetujuan (CONSENT_NOTICE_VERSION); ubah versi bila teks diubah.
+   *  Sengaja netral (tanpa menyebut AI/vendor) atas keputusan pemilik, tetapi tetap mengungkap verifikasi & keputusan otomatis serta
+   *  pemrosesan oleh pihak ketiga di luar Indonesia (kewajiban transparansi UU PDP). */
+  verification:
+    "Saya setuju data dan foto KTP saya diverifikasi secara otomatis oleh sistem, termasuk melalui penyedia layanan pemrosesan data pihak ketiga yang servernya dapat berada di luar Indonesia. Pendaftaran yang datanya tidak sesuai dapat diminta perbaikan atau ditolak secara otomatis.",
 };
 
 /**

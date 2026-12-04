@@ -164,7 +164,7 @@ const SEV: Record<CheckFinding["severity"], { label: string; cls: string }> = {
   review: { label: "Perlu dicek admin", cls: "border-mist bg-paper text-ink" },
   ok: { label: "Sesuai", cls: "border-[#cfe3c7] bg-[#eef6ea] text-forest" },
 };
-const READING_LABEL: [string, string][] = [["documentType", "Jenis dokumen"], ["legibility", "Keterbacaan"], ["nikMasked", "NIK terbaca (tersamar)"], ["fullName", "Nama terbaca"], ["birthPlace", "Tempat lahir terbaca"], ["birthDate", "Tanggal lahir terbaca"], ["gender", "Jenis kelamin terbaca"], ["editingSigns", "Indikasi suntingan"], ["profileKind", "Foto profil"]];
+const READING_LABEL: [string, string][] = [["documentType", "Jenis dokumen"], ["legibility", "Keterbacaan"], ["nikMasked", "NIK terbaca (tersamar)"], ["fullName", "Nama terbaca"], ["birthPlace", "Tempat lahir terbaca"], ["birthDate", "Tanggal lahir terbaca"], ["gender", "Jenis kelamin terbaca"], ["editingSigns", "Indikasi suntingan"]];
 
 /** Hasil pemeriksaan otomatis terakhir. AI hanya MEMBACA foto; perbandingan & keputusan otomatis dibuat aturan sistem. Keputusan akhir tetap admin. */
 function CheckCard({ r, onChanged }: { r: Detail; onChanged: () => void }) {
@@ -185,7 +185,7 @@ function CheckCard({ r, onChanged }: { r: Detail; onChanged: () => void }) {
             <span className="text-muted">· {when(c.finishedAt ?? c.createdAt)}{c.trigger === "resubmit" ? " · setelah perbaikan" : c.trigger === "recheck" ? " · diperiksa ulang" : ""}</span>
           </p>
           {c.outcome && !running && <p>{c.reason || OUTCOME_LABEL[c.outcome]}{!c.applied && c.error ? ` (${c.error})` : ""}</p>}
-          <p className="text-muted">{c.aiUsed && c.model ? `Foto KTP & foto profil dibaca AI (${c.model}). AI hanya membaca; perbandingan dilakukan aturan sistem.` : c.skipReason ?? (r.aiCheckConsent ? "" : "Pendaftaran lama (sebelum pemeriksaan AI diwajibkan).")}</p>
+          <p className="text-muted">{c.aiUsed && c.model ? `Foto KTP dibaca AI (${c.model}). AI hanya membaca; perbandingan dilakukan aturan sistem.` : c.skipReason ?? (r.aiCheckConsent ? "" : "Pendaftaran lama (sebelum pemeriksaan AI diwajibkan).")}</p>
           {c.findings.length > 0 && (
             <ul className="space-y-1.5">
               {[...c.findings].sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity)).map((f, i) => (

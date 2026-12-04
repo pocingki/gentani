@@ -8,7 +8,7 @@ import { apiFetch, ApiError, IPIT_API_URL } from "./api-client";
  * Kontrak backend yang diharapkan:
  *   POST {API}/ipit/registrations   (multipart/form-data)
  *     - field teks: seluruh `RegistrationValues` (tanpa consent*; backend mencatat waktu persetujuan)
- *     - consentAiCheck="true" persetujuan pemeriksaan otomatis foto KTP oleh AI (wajib; ditolak server bila tidak ada)
+ *     - consentVerification="true" persetujuan verifikasi data otomatis (wajib; ditolak server bila tidak ada)
  *     - file: satu part per id dokumen (`documentRequirements[].id`)
  *   200 → { registrationNumber: string, submittedAt: string }
  *   4xx → { message: string, fieldErrors?: Record<string,string> }
@@ -21,13 +21,13 @@ export async function submitRegistration(
   files: DocumentFiles,
 ): Promise<SubmitResult> {
   const body = new FormData();
-  const { consentTruth, consentData, consentProgram, consentAiCheck, ...data } = values;
+  const { consentTruth, consentData, consentProgram, consentVerification, ...data } = values;
   void consentTruth;
   void consentData;
   void consentProgram;
   Object.entries(data).forEach(([k, v]) => body.append(k, String(v)));
   // Persetujuan opsional pemeriksaan AI: hanya dikirim bila dicentang (tanpa centang = diperiksa manual admin).
-  if (consentAiCheck) body.append("consentAiCheck", "true");
+  if (consentVerification) body.append("consentVerification", "true");
   for (const req of documentRequirements) {
     const f = files[req.id];
     if (f) body.append(req.id, f, f.name);

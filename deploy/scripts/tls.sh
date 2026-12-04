@@ -19,6 +19,9 @@ case "$cmd" in
     for dom in "$IPIT_APP_DOMAIN" "$IPIT_API_DOMAIN"; do [[ -s "$(live "$dom")/fullchain.pem" ]] || { log info tls "sertifikat sementara untuk $dom"; self_signed "$dom"; }; done
     [[ -n "${IPIT_RELEASE:-}" ]] || die "Belum ada rilis. Jalankan deploy.sh (ia memanggil tls.sh issue pada deploy pertama)." state
     compose up -d nginx   # nginx butuh backend & frontend hidup (nama upstream di-resolve saat start)
+    # tunggu nginx benar-benar melayani dengan sertifikat sementara SEBELUM berkasnya dihapus (bila tidak: nginx gagal start → challenge ACME "connection refused")
+    ok=0; for _ in $(seq 1 30); do compose exec -T nginx wget -q -O /dev/null http://127.0.0.1/nginx-health 2>/dev/null && { ok=1; break; }; sleep 2; done
+    (( ok )) || die "nginx tidak siap melayani (lihat: docker compose logs nginx)." tls
     if [[ -z "${IPIT_TLS_EMAIL:-}" ]]; then
       for dom in "$IPIT_APP_DOMAIN" "$IPIT_API_DOMAIN"; do [[ ! -e "$(live "$dom")/.ipit-temporary" ]] || die "IPIT_TLS_EMAIL kosong dan sertifikat $dom masih sementara. Pasang sertifikat dari CA Anda di $(live "$dom")/." tls; done
       exit 0

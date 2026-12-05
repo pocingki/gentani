@@ -156,6 +156,9 @@ test("F2. survei GPS di browser (geolokasi terkendali) + foto lapangan → serve
   // Peta dasar bawaan tampil (tanpa pesan konfigurasi) dan worker MapLibre termuat dari situs sendiri.
   await expect(page.getByTestId("map-config-missing")).toHaveCount(0);
   await expect(page.getByTestId("map-canvas").locator("canvas")).toBeVisible({ timeout: 20_000 });
+  // atribusi lisensi tetap ada, tetapi tampil ciut (ikon), tidak terbuka
+  await expect(page.locator(".maplibregl-ctrl-attrib")).toHaveCount(1);
+  await expect(page.locator(".maplibregl-ctrl-attrib.maplibregl-compact-show")).toHaveCount(0, { timeout: 10_000 });
   // Mode bawaan: JEJAK OTOMATIS — garis mengikuti langkah; tidak ada tombol "Catat titik".
   await expect(page.getByRole("radio", { name: "Jejak otomatis (berjalan)" })).toBeChecked();
   await expect(page.getByRole("button", { name: "Catat titik" })).toHaveCount(0);

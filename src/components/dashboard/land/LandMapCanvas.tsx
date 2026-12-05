@@ -37,8 +37,12 @@ export function LandMapCanvas({ data, label, height = 420, fit = true, onReady }
         map.addControl(new ml.ScaleControl({ unit: "metric" }), "bottom-left");
         map.addControl(new ml.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: false }), "top-right");
         map.on("error", (e: { error?: Error }) => { if (!readyRef.current) setError(e.error?.message ?? "Gaya peta gagal dimuat."); });
+        // Atribusi peta wajib menurut lisensi OpenStreetMap/OpenFreeMap: tetap ada, tetapi diciutkan menjadi ikon ⓘ (dibuka bila diketuk).
+        const collapseAttrib = () => box.current?.querySelectorAll(".maplibregl-ctrl-attrib").forEach((el) => { el.removeAttribute("open"); el.classList.remove("maplibregl-compact-show"); });
+        map.on("resize", collapseAttrib);
         map.on("load", () => {
           if (cancelled) return;
+          collapseAttrib();
           readyRef.current = true;
           setError(null);
           map.addSource("land", { type: "geojson", data: latest.current.data });

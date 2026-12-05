@@ -44,8 +44,38 @@ async function login(page: Page, who: string) {
   await expect(page).not.toHaveURL(/\/ipit\/login/, { timeout: 20_000 });
 }
 const next = (page: Page) => page.getByRole("button", { name: /^Lanjut/ }).click();
+/** Jepretan kamera aplikasi (kamera palsu Chromium + geolokasi terkendali) di dalam wadah tertentu. */
+async function shoot(page: Page, scope: import("@playwright/test").Locator = page.locator("main")) {
+  await scope.getByTestId("camera-open").first().click();
+  // Geolokasi emulasi Chromium kadang tidak menjawab permintaan baru setelah banyak perubahan posisi: kirim ulang posisi setelah kamera terbuka.
+  await page.context().setGeolocation({ latitude: -6.8995, longitude: 107.6005, accuracy: 4 });
+  await expect(scope.getByTestId("camera-shutter")).toBeEnabled({ timeout: 15_000 });
+  await scope.getByTestId("camera-shutter").click();
+  await expect(scope.getByTestId("camera-shutter")).toHaveCount(0, { timeout: 10_000 });
+}
+async function cameraAndGps(page: Page) {
+  await page.context().grantPermissions(["geolocation", "camera"], { origin: "http://localhost:3100" });
+  await page.context().setGeolocation({ latitude: -6.8995, longitude: 107.6005, accuracy: 4 });
+}
+// Nominal SINTETIS khusus uji (unik per run agar dapat diulang terhadap server yang sama) — bukan nominal program.
+const AMT = { farmer: 11000 + (SEED % 500), land: 12000 + (SEED % 500), unit: 13000 + (SEED % 500) };
 
-test("C. pendamping mendaftarkan petani lewat wizard (cek duplikat, persetujuan, sektor) → tersimpan di server", async ({ page }) => {
+test("B0. Super Admin menetapkan nominal reward kontribusi per jenis (pendaftaran petani, pengukuran lahan, unit usaha) lewat Pengaturan Reward", async ({ page }) => {
+  await login(page, "admin");
+  await page.goto("/ipit/dashboard/pengaturan-reward");
+  await expect(page.getByRole("heading", { name: "1. Laporan aktivitas petani" })).toBeVisible({ timeout: 15_000 });
+  for (const [kind, amount] of Object.entries(AMT)) {
+    const card = page.getByTestId(`amt-${kind}`);
+    await card.locator(`#amt-${kind}-amount`).fill(String(amount));
+    await card.locator(`#amt-${kind}-ref`).fill("SK-UJI-E2E");
+    await card.locator(`#amt-${kind}-reason`).fill("Nominal sintetis untuk uji E2E");
+    await card.getByRole("button", { name: /^Simpan untuk/ }).click();
+    await expect(card).toContainText(new Intl.NumberFormat("id-ID").format(amount), { timeout: 15_000 });
+  }
+});
+
+test("C. pendamping mendaftarkan petani lewat wizard (cek duplikat, persetujuan, sektor, foto kamera wajib) → tersimpan di server", async ({ page }) => {
+  await cameraAndGps(page);
   await login(page, "pendamping-1");
   await page.goto("/ipit/dashboard/petani/tambah");
   await page.locator("#fullName").fill(FARMER);
@@ -68,11 +98,19 @@ test("C. pendamping mendaftarkan petani lewat wizard (cek duplikat, persetujuan,
   await next(page);
   await page.locator("#sector-pertanian").check();
   await next(page);
+  // Foto pendataan wajib dari kamera aplikasi (tanpa pemilih berkas/galeri).
+  await expect(page.getByTestId("camera-photos").locator("input[type=file]")).toHaveCount(0);
+  await page.getByRole("button", { name: /Kirim pendaftaran/ }).click();
+  await expect(page.getByTestId("camera-photos")).toContainText("Ambil minimal 1 foto pendataan petani");
+  await shoot(page, page.getByTestId("camera-photos"));
+  await expect(page.getByTestId("camera-photo-item")).toHaveCount(1);
   await page.getByRole("button", { name: /Kirim pendaftaran/ }).click();
   await expect(page.getByRole("heading", { name: "Pendaftaran petani diterima server" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/foto pendataan gagal diunggah/)).toHaveCount(0);
   await page.getByRole("link", { name: "Lihat detail petani" }).click();
   await expect(page).toHaveURL(/\/ipit\/dashboard\/petani\/(?!tambah)[^/]+$/);
   state.farmerId = decodeURIComponent(page.url().split("/").pop()!);
+  await expect(page.getByTestId("contribution-photos").getByTestId("camera-photo-item")).toHaveCount(1, { timeout: 15_000 });
 });
 
 test("D+E. cari petani di daftar (nama & NIK) → detail; NIK tersamar; riwayat audit & pendamping dari server", async ({ page }) => {
@@ -148,7 +186,7 @@ test("F+G. daftarkan lahan untuk petani → detail lahan dari server (status Bel
 });
 
 test("F2. survei GPS di browser (geolokasi terkendali) + foto lapangan → server menghitung luas, status Menunggu Verifikasi", async ({ page, context }) => {
-  await context.grantPermissions(["geolocation"], { origin: "http://localhost:3100" });
+  await context.grantPermissions(["geolocation", "camera"], { origin: "http://localhost:3100" });
   await context.setGeolocation({ latitude: -6.9, longitude: 107.6, accuracy: 4 });
   await login(page, "pendamping-1");
   await page.goto(`/ipit/dashboard/lahan/${encodeURIComponent(state.landId!)}/ukur`);
@@ -175,7 +213,8 @@ test("F2. survei GPS di browser (geolokasi terkendali) + foto lapangan → serve
   await page.getByRole("button", { name: "Selesai & tutup poligon" }).click();
   expect(consoleErr.filter((e) => /worker/i.test(e)), consoleErr.join(" | ")).toEqual([]);
   await expect(page.getByRole("heading", { name: "Periksa dan kirim" })).toBeVisible({ timeout: 15_000 });
-  await page.getByTestId("photo-input-pendukung").setInputFiles(await syntheticJpeg(SEED + 11));
+  await expect(page.locator("main input[type=file]")).toHaveCount(0); // tanpa galeri: hanya kamera aplikasi
+  await shoot(page, page.getByTestId("photo-camera-pendukung"));
   const few = page.getByText(/Saya kirim dengan kurang dari/); if (await few.isVisible().catch(() => false)) await few.click();
   // Lahan dari run sebelumnya (server yang sama) dapat tumpang tindih → UI wajib meminta pengakuan; verifikator yang memutuskan.
   const ovAck = page.getByRole("checkbox", { name: /Saya telah meninjau peringatan ini/ }); if (await ovAck.isVisible().catch(() => false)) await ovAck.check();
@@ -206,6 +245,8 @@ test("H+I. daftarkan unit usaha terhubung ke lahan petani → detail; tambah kom
   await next(page);
   await page.getByLabel(new RegExp(LAND)).check();
   await next(page);
+  await cameraAndGps(page);
+  await shoot(page, page.getByTestId("camera-photos"));
   await page.getByRole("button", { name: /^Simpan/ }).click();
   await expect(page.locator("#unit-done-title")).toContainText("server", { timeout: 20_000 });
   await page.getByRole("link", { name: /Lihat detail dan tambah komoditas/ }).click();
@@ -326,6 +367,29 @@ test("G2. verifikasi lahan oleh reviewer (empat mata: bukan pengukur) → Terver
   const main = page.locator("main");
   await expect(main).toContainText(/Terverifikasi/, { timeout: 20_000 });
   await expect(main).toContainText(/LHN-\d{4}-\d{6}/);
+});
+
+test("S. reward kontribusi: pendaftaran petani, pengukuran lahan, unit usaha → Menunggu; reviewer mengesahkan; pendamping melihatnya di Reward Saya", async ({ page }) => {
+  await login(page, "reviewer");
+  await page.goto("/ipit/dashboard/ledger-reward");
+  const ledger = page.getByTestId("contribution-ledger");
+  const item = (title: string) => ledger.getByTestId("contribution-item").filter({ hasText: title });
+  await expect(item(FARMER).filter({ hasText: "Pendaftaran petani" })).toContainText("Menunggu", { timeout: 20_000 });
+  await expect(item(LAND)).toContainText("Pengukuran lahan");
+  await expect(item(UNIT)).toContainText("Pendaftaran unit usaha");
+  const fr = item(FARMER).filter({ hasText: "Pendaftaran petani" });
+  await expect(fr).toContainText(new Intl.NumberFormat("id-ID").format(AMT.farmer));
+  await fr.getByRole("button", { name: "Sahkan reward" }).click();
+  await fr.getByLabel("Alasan — Sahkan reward").fill("Foto pendataan dan data petani sesuai (uji E2E).");
+  await fr.getByRole("button", { name: "Konfirmasi: Sahkan reward" }).click();
+  await expect(fr).toContainText("Disahkan", { timeout: 15_000 });
+  await page.context().clearCookies();
+  await login(page, "pendamping-1");
+  await page.goto("/ipit/dashboard/ledger-reward");
+  const mine = page.getByTestId("contribution-ledger").getByTestId("contribution-item");
+  await expect(mine.filter({ hasText: FARMER }).filter({ hasText: "Pendaftaran petani" })).toContainText("Disahkan", { timeout: 20_000 });
+  await expect(mine.filter({ hasText: LAND })).toContainText("Menunggu");
+  await expect(page.getByTestId("contribution-ledger").getByRole("button", { name: "Sahkan reward" })).toHaveCount(0);
 });
 
 test("P. akses tanpa hak: pendamping lain tidak melihat petani/lahan/unit; pendamping tidak melihat jejak audit; tanpa sesi tidak ada data", async ({ page, browser }) => {

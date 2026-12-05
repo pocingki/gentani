@@ -13,6 +13,7 @@ export const FILE_SOURCES = {
   land_photo: { table: "land_photos", env: "RETENTION_LAND_PHOTOS_DAYS", days: (p: Days) => p.landPhotos },
   consent_evidence: { table: "farmer_consent_evidence", env: "RETENTION_CONSENT_EVIDENCE_DAYS", days: (p: Days) => p.consentEvidence },
   registration_document: { table: "youth_registration_documents", env: "RETENTION_REGISTRATION_DOCUMENTS_DAYS", days: (p: Days) => p.registrationDocuments },
+  contribution_photo: { table: "contribution_photos", env: "RETENTION_CONTRIBUTION_PHOTOS_DAYS", days: (p: Days) => p.contributionPhotos },
 } as const;
 export type FileSource = keyof typeof FILE_SOURCES;
 

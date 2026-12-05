@@ -147,7 +147,8 @@ export function createLandService(apiUrl: string) {
       try {
         const body = new FormData();
         body.append("file", photo.blob, photo.fileName);
-        body.append("metadata", JSON.stringify({ id: photo.id, category: photo.category, description: photo.description, capturedAt: photo.capturedAt, location: photo.location, mimeType: photo.mimeType, sizeBytes: photo.sizeBytes }));
+        body.append("metadata", JSON.stringify({ id: photo.id, category: photo.category, description: photo.description, capturedAt: photo.capturedAt, location: photo.location, mimeType: photo.mimeType, sizeBytes: photo.sizeBytes,
+          capture: photo.source === "camera" && photo.location ? { source: "camera", ...photo.location, capturedAt: photo.capturedAt } : null }));
         const status = await xhrUpload(apiUrl + `/ipit/land/${q(parcelId)}/photos`, body, onProgress);
         if (status >= 200 && status < 300) return { kind: "ok", data: null };
         return writeFail(new ApiError(status, "Unggah foto gagal."));

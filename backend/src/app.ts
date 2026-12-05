@@ -26,6 +26,7 @@ import { fileHash } from "./images";
 import * as C from "./consent";
 import * as G from "./governance";
 import * as RS from "./reward-settings";
+import * as CR from "./contributions";
 import * as AIS from "./ai/settings";
 import * as FA from "./ai/farmer-agent";
 import * as B from "./benchmark";
@@ -264,6 +265,27 @@ export function buildRouter(d: Deps) {
   r.get("/ipit/reward-settings", (c) => ({ json: RS.getRewardSetting(d, c.user) }));
   r.post("/ipit/reward-settings", (c) => ({ json: RS.setRewardSetting(d, c.user, obj(c.body)) }));
   r.post("/ipit/reward-settings/disable", (c) => ({ json: RS.disableRewardSetting(d, c.user, obj(c.body)) }));
+  // ---- Reward kontribusi (pendaftaran petani, pengukuran lahan, unit usaha)
+  r.get("/ipit/reward-settings/contributions", (c) => ({ json: CR.contributionAmounts(d, c.user) }));
+  r.post("/ipit/reward-settings/contributions", (c) => ({ json: CR.setContributionAmount(d, c.user, obj(c.body)) }));
+  r.get("/ipit/rewards/contributions", (c) => ({ json: CR.listContributionRewards(d, c.user, { status: c.query.get("status") ?? undefined, kind: c.query.get("kind") ?? undefined, page: num(c.query.get("page")), pageSize: num(c.query.get("pageSize")) }) }));
+  r.post("/ipit/rewards/contributions/:id/decision", (c) => ({ json: CR.decideContributionReward(d, c.user, c.params.id!, obj(c.body)) }));
+  r.post("/ipit/rewards/contributions/:id/reverse", (c) => ({ json: CR.reverseContributionReward(d, c.user, c.params.id!, obj(c.body)) }));
+  const contribPhoto = (kind: "farmer" | "unit") => async (c: Ctx): Promise<Result> => {
+    if (!c.contentType.startsWith("multipart/form-data") || !c.raw) throw bad("Gunakan multipart/form-data dengan bagian 'file' dan 'metadata'.");
+    const parts = parseMultipart(c.raw, c.contentType); const file = parts.find((p) => p.name === "file" && p.filename !== undefined); const meta = parts.find((p) => p.name === "metadata");
+    if (!file) throw bad("Bagian 'file' wajib.", { file: "Berkas wajib." });
+    let m: Record<string, unknown> = {}; try { m = meta ? JSON.parse(meta.data.toString("utf8")) : {}; } catch { throw bad("Metadata bukan JSON."); }
+    return { status: 201, json: await CR.uploadContributionPhoto(d, c.user, kind, c.params.id!, { data: file.data, name: file.filename ?? "foto" }, m) };
+  };
+  r.post("/ipit/farmers/:id/photos", contribPhoto("farmer"));
+  r.get("/ipit/farmers/:id/photos", (c) => ({ json: CR.listContributionPhotos(d, c.user, "farmer", c.params.id!) }));
+  r.post("/ipit/business-units/:id/photos", contribPhoto("unit"));
+  r.get("/ipit/business-units/:id/photos", (c) => ({ json: CR.listContributionPhotos(d, c.user, "unit", c.params.id!) }));
+  r.get("/ipit/contribution-photos/:id", async (c) => {
+    const f = await CR.contributionPhotoFile(d, c.user, c.params.id!);
+    return { raw: f.data, contentType: f.mime, headers: { "Cache-Control": "private, max-age=300", "Content-Security-Policy": "default-src 'none'; sandbox" } };
+  });
   r.get("/ipit/reward-policies", (c) => ({ json: G.listPolicies(d, c.user) }));
   r.post("/ipit/reward-policies", (c) => ({ status: 201, json: G.createPolicy(d, c.user, obj(c.body)) }));
   r.post("/ipit/reward-policies/:id/approve", (c) => ({ json: G.approvePolicy(d, c.user, c.params.id!, obj(c.body)) }));

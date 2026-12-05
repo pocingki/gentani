@@ -6,6 +6,7 @@ import { PageHeader } from "../shell/PageHeader";
 import { inputClass } from "@/components/ui/form";
 import { useToast } from "@/components/ui/Toast";
 import { Card, Gate, idr, Notice, ReasonAction, useReview, when } from "./shared";
+import { ContributionAmountsSettings } from "../rewards/ContributionRewards";
 
 const err = (x: { kind: string; message?: string }) => (x.kind === "forbidden" ? "Hanya Super Admin yang dapat mengubah nominal reward." : x.kind === "unauthenticated" ? "Sesi berakhir. Silakan masuk kembali." : x.message ?? "Gagal menyimpan.");
 
@@ -33,11 +34,12 @@ export function RewardSettingsView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Pengaturan Reward" description="Nominal reward yang sama untuk semua jenis laporan aktivitas. Hanya Super Admin yang dapat mengubahnya." />
+      <PageHeader title="Pengaturan Reward" description="Nominal reward pemuda pendamping: laporan aktivitas petani, pendaftaran petani, pengukuran lahan, dan unit usaha. Hanya Super Admin yang dapat mengubahnya." />
+      <h2 className="font-display text-xl font-bold text-forest">1. Laporan aktivitas petani</h2>
       <Gate result={result} subject="Pengaturan reward" onRetry={reload}>
         {(s) => (
           <div className="space-y-6">
-            <Card title="Nominal yang berlaku">
+            <Card title="Nominal laporan aktivitas yang berlaku">
               {s.current ? (
                 <div className="space-y-1 text-sm">
                   <p className="font-display text-3xl font-extrabold text-forest">{idr(s.current.amountIdr)} <span className="text-base font-semibold text-muted">per laporan</span></p>
@@ -53,7 +55,7 @@ export function RewardSettingsView() {
               </ul>
             </Card>
 
-            <Card title={s.current ? "Ubah nominal" : "Tetapkan nominal"}>
+            <Card title={s.current ? "Ubah nominal laporan aktivitas" : "Tetapkan nominal laporan aktivitas"}>
               <div className="grid gap-4 md:grid-cols-3">
                 <label className="block text-sm"><span className="mb-1 block font-semibold">Nominal per laporan (Rp)</span>
                   <input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="mis. 50000" className={inputClass} /></label>
@@ -82,6 +84,9 @@ export function RewardSettingsView() {
             </Card>
           </div>)}
       </Gate>
+      <h2 className="pt-4 font-display text-xl font-bold text-forest">2. Pendaftaran petani, pengukuran lahan, dan unit usaha</h2>
+      <p className="text-sm text-muted">Setiap jenis kontribusi memiliki nominal sendiri. Reward tercatat &quot;Menunggu&quot; setelah syaratnya terpenuhi (termasuk foto langsung dari kamera aplikasi), lalu disahkan manusia di Monitoring Reward.</p>
+      <ContributionAmountsSettings />
     </div>
   );
 }

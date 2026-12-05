@@ -62,7 +62,7 @@ test("PENGATURAN REWARD: Super Admin menetapkan nominal seragam lewat UI (valida
   await page.getByRole("button", { name: "Simpan nominal" }).click();
   await expect(page.getByRole("alert").first()).toContainText("Isi nominal");
   await page.getByLabel("Nominal per laporan (Rp)").fill("50000");
-  await page.getByLabel("Dasar keputusan").fill("SK-UJI/E2E/2026");
+  await page.getByLabel("Dasar keputusan", { exact: true }).fill("SK-UJI/E2E/2026");
   await page.getByLabel("Alasan perubahan").fill("Penetapan nominal uji E2E");
   await page.getByRole("button", { name: "Simpan nominal" }).click();
   await expect(page.locator("main")).toContainText(/Rp\s?50\.000/, { timeout: 15_000 });

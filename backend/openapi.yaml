@@ -481,6 +481,128 @@ paths:
         "400": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
+  /ipit/reward-settings/contributions:
+    get:
+      tags: [Reward]
+      summary: "Nominal reward kontribusi per jenis (farmer = pendaftaran petani, land = pengukuran lahan, unit = unit usaha) + riwayat. Tanpa nominal bawaan (rules:read)."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+    post:
+      tags: [Reward]
+      summary: "Tetapkan/ubah/hentikan nominal reward kontribusi (Super Admin). Body {kind, amountIdr (null = hentikan), reference, reason}. Append-only; tercatat di audit."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/rewards/contributions:
+    get:
+      tags: [Reward]
+      summary: "Ledger reward kontribusi (pendamping: miliknya; peninjau: wilayahnya). Query status, kind, page, pageSize."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/rewards/contributions/{id}/decision:
+    post:
+      tags: [Reward]
+      summary: "Sahkan/tolak reward kontribusi berstatus Menunggu. Body {action: approve|reject, reason, expectedVersion?}. Bukan milik sendiri; syarat diperiksa ulang (NOT_ELIGIBLE)."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/rewards/contributions/{id}/reverse:
+    post:
+      tags: [Reward]
+      summary: "Reversal reward kontribusi yang sudah disahkan (Admin Provinsi/Super Admin). Body {reason}. Entri baru bernilai negatif."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/farmers/{id}/photos:
+    get:
+      tags: [Reward]
+      summary: "Daftar foto kamera saat pendataan petani (metadata)."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+    post:
+      tags: [Reward]
+      summary: "Unggah foto kamera aplikasi saat pendataan petani (multipart file + metadata {id, capture {source: camera, lat, lng, accuracyM, capturedAt}}). Hanya JPEG tanpa EXIF; duplikat ditolak. Syarat reward pendaftaran petani."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "201": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/business-units/{id}/photos:
+    get:
+      tags: [Reward]
+      summary: "Daftar foto kamera unit usaha (metadata)."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+    post:
+      tags: [Reward]
+      summary: "Unggah foto kamera aplikasi unit usaha (multipart, aturan sama dengan foto petani). Syarat reward unit usaha."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "201": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+  /ipit/contribution-photos/{id}:
+    get:
+      tags: [Reward]
+      summary: "Berkas foto kamera petani/unit usaha (sesi + cakupan wilayah; 410 bila sudah dihapus retensi)."
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "410": { $ref: "#/components/responses/Err" }
   /ipit/reward-policies:
     get:
       tags: [Reward]

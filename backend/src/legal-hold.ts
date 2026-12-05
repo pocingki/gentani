@@ -30,9 +30,10 @@ export const activeHolds = (db: Db) => q.all<{ id: string; scope_type: string; s
 
 /** Kondisi SQL "tidak sedang di bawah legal hold" per sumber berkas (alias tabel berkas = f). */
 const H = (scope: HoldScope, expr: string) => `EXISTS (SELECT 1 FROM legal_holds h WHERE h.released_at IS NULL AND h.scope_type = '${scope}' AND h.scope_id = ${expr})`;
-export const NOT_HELD: Record<"land_photo" | "activity_attachment" | "consent_evidence" | "registration_document", string> = {
+export const NOT_HELD: Record<"land_photo" | "activity_attachment" | "consent_evidence" | "registration_document" | "contribution_photo", string> = {
   activity_attachment: `NOT (${H("file", "f.id")} OR ${H("report", "f.report_id")} OR ${H("farmer", "(SELECT r2.farmer_id FROM activity_reports r2 WHERE r2.id = f.report_id)")})`,
   land_photo: `NOT (${H("file", "f.id")} OR ${H("land", "f.land_id")} OR ${H("farmer", "(SELECT l2.farmer_id FROM lands l2 WHERE l2.id = f.land_id)")})`,
   consent_evidence: `NOT (${H("file", "f.id")} OR ${H("farmer", "f.farmer_id")})`,
+  contribution_photo: `NOT (${H("file", "f.id")} OR ${H("farmer", "(CASE WHEN f.source_type = 'farmer' THEN f.source_id ELSE (SELECT b2.farmer_id FROM business_units b2 WHERE b2.id = f.source_id) END)")})`,
   registration_document: `NOT (${H("file", "f.id")} OR ${H("registration", "f.registration_id")})`,
 };

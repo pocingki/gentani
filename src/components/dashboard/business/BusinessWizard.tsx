@@ -18,6 +18,7 @@ import { FarmerPicker } from "../land/FarmerPicker";
 import { UnitBasicsFields, UnitInfraFields, UnitLocationFields } from "./BusinessFormFields";
 import { LandPicker } from "./LandPicker";
 
+import { LocalCameraPhotos, uploadLocalPhotos, type LocalCameraPhoto } from "../rewards/CameraPhotos";
 const LABELS = ["Identitas unit", "Lokasi usaha", "Lahan dan sarana", "Tinjau dan simpan"];
 const base = "/ipit/dashboard/unit-usaha";
 
@@ -28,7 +29,9 @@ export function BusinessWizard({ farmerId }: { farmerId?: string }) {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ unit: BusinessUnit } | null>(null);
+  const [done, setDone] = useState<{ unit: BusinessUnit; photoWarning: string | null } | null>(null);
+  const [photos, setPhotos] = useState<LocalCameraPhoto[]>([]);
+  const [photoError, setPhotoError] = useState<string | undefined>();
   const [focusTick, setFocusTick] = useState(0);
   const [stepTick, setStepTick] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
@@ -66,12 +69,18 @@ export function BusinessWizard({ farmerId }: { farmerId?: string }) {
     }
     const bad = firstInvalidUnitStep(values);
     if (bad >= 0) { goTo(bad); return; }
+    if (photos.length < 1) { setPhotoError("Ambil minimal 1 foto unit usaha dengan kamera aplikasi."); document.getElementById("cam-photos-title")?.scrollIntoView({ block: "center" }); return; }
     setSubmitting(true); setError(null);
     const input = buildBusinessCreateInput(values);
     const res = await businessService.create(input, keyFor(JSON.stringify(input)));
+    if (res.kind === "ok") {
+      const failed = await uploadLocalPhotos("business-units", res.data.id, photos);
+      setSubmitting(false);
+      setDone({ unit: res.data, photoWarning: failed ? `${failed} foto unit usaha gagal diunggah. Ambil ulang dari halaman detail unit usaha.` : null });
+      return;
+    }
     setSubmitting(false);
-    if (res.kind === "ok") setDone({ unit: res.data });
-    else if (res.kind === "invalid") { setError(res.message); if (res.fieldErrors) setErrors(res.fieldErrors); }
+    if (res.kind === "invalid") { setError(res.message); if (res.fieldErrors) setErrors(res.fieldErrors); }
     else if (res.kind === "rejected") setError(res.message);
     else if (res.kind === "unauthenticated") setError("Sesi Anda telah berakhir. Silakan login kembali.");
     else if (res.kind === "forbidden") setError("Akun Anda tidak berhak menambahkan unit usaha untuk petani ini.");
@@ -84,6 +93,7 @@ export function BusinessWizard({ farmerId }: { farmerId?: string }) {
       <section aria-labelledby="unit-done-title" className="space-y-5 rounded-xl border border-mist bg-white p-6 sm:p-8">
         <h1 id="unit-done-title" tabIndex={-1} className="font-display text-2xl font-extrabold text-forest outline-none">Unit usaha tercatat di server</h1>
         <p className="text-[0.95rem]">{`Unit usaha "${unit.name}" telah diterima server.`}</p>
+        {done.photoWarning && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-[#8a5a00]">{done.photoWarning}</p>}
         <p className="text-sm text-muted">Langkah berikutnya: tambahkan komoditas, lalu siklus produksi, dari halaman detail unit usaha.</p>
         <div className="flex flex-wrap gap-3">
           <Link href={`${base}/${encodeURIComponent(unit.id)}`} className="rounded-full bg-leaf px-5 py-3 text-sm font-semibold text-white hover:bg-forest">Lihat detail dan tambah komoditas</Link>
@@ -123,7 +133,8 @@ export function BusinessWizard({ farmerId }: { farmerId?: string }) {
             </section>
           </div>
         )}
-        {step === 3 && <Review values={values} masked={farmerMasked} onEdit={goTo} />}
+        {step === 3 && <><Review values={values} masked={farmerMasked} onEdit={goTo} />
+          <div className="mt-6"><LocalCameraPhotos what="unit usaha" photos={photos} onChange={(p) => { setPhotos(p); setPhotoError(undefined); }} error={photoError} /></div></>}
 
         {error && <div className="mt-6" role="alert"><FieldError>{error}</FieldError></div>}
 

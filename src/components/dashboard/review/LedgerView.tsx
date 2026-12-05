@@ -7,6 +7,7 @@ import { useSession } from "../shell/SessionContext";
 import { inputClass } from "@/components/ui/form";
 import { appealKindForLedger, canFileAppeal } from "@/features/ipit/review/appeals";
 import { FileAppealButton } from "./AppealsView";
+import { ContributionLedger } from "../rewards/ContributionRewards";
 import { Gate, idr, LedgerBadge, Notice, Pager, ReasonAction, Stat, useReview, when } from "./shared";
 
 export function LedgerView() {
@@ -20,6 +21,7 @@ export function LedgerView() {
       <PageHeader title="Ledger Reward" description="Catatan reward yang hanya bertambah (append-only). Pembalikan dicatat sebagai entri baru. Tidak ada pembayaran di sistem ini." />
       <Notice>Sistem ini hanya mencatat reward; pembayaran tidak diproses di sini. Nominal mengikuti Pengaturan Reward yang ditetapkan Super Admin; setiap reward disahkan manusia.</Notice>
       <div className="md:max-w-xs"><label htmlFor="l-st" className="mb-1 block text-sm font-semibold">Status</label><select id="l-st" className={inputClass} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}><option value="">Semua</option><option value="pending">Menunggu</option><option value="on-hold">Ditahan</option><option value="approved">Disahkan</option><option value="rejected">Ditolak</option></select></div>
+      <h2 className="font-display text-xl font-bold text-forest">Reward laporan aktivitas petani</h2>
       <Gate result={result} subject="Ledger reward" onRetry={reload}>
         {(d) => (
           <div className="space-y-4">
@@ -40,6 +42,7 @@ export function LedgerView() {
             <Pager page={d.page} pageSize={d.pageSize} total={d.total} onPage={setPage} />
           </div>)}
       </Gate>
+      <ContributionLedger />
     </div>
   );
 }

@@ -20,6 +20,7 @@ import { useSession } from "../shell/SessionContext";
 import { CapacityBanner } from "./CapacityBanner";
 import { DuplicateNotice } from "./DuplicateNotice";
 import { StepFarmerConsent, StepFarmerIdentity, StepFarmerReview, StepFarmerSectors } from "./FarmerWizardSteps";
+import { LocalCameraPhotos, uploadLocalPhotos, type LocalCameraPhoto } from "../rewards/CameraPhotos";
 
 const LABELS = ["Identitas", "Alamat", "Persetujuan", "Sektor usaha", "Tinjau dan kirim"];
 const TITLES = ["Identitas petani", "Alamat petani", "Persetujuan petani", "Sektor usaha", "Tinjau dan kirim"];
@@ -43,6 +44,8 @@ export function FarmerWizard() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<{ message: string; code?: string } | null>(null);
   const [done, setDone] = useState<Done | null>(null);
+  const [photos, setPhotos] = useState<LocalCameraPhoto[]>([]);
+  const [photoError, setPhotoError] = useState<string | undefined>();
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -97,6 +100,7 @@ export function FarmerWizard() {
     setSubmitError(null);
     const bad = firstInvalidStep(values);
     if (bad !== -1) { setErrors(validateFarmerStep(bad, values)); goTo(bad); setFocusTick((t) => t + 1); return; }
+    if (photos.length < 1) { setPhotoError("Ambil minimal 1 foto pendataan petani dengan kamera aplikasi."); document.getElementById("cam-photos-title")?.scrollIntoView({ block: "center" }); return; }
     const review = activeDup?.status === "exact" && dupAck && isAdmin ? dupReason : undefined;
     const input = buildCreateInput(values, review);
     setSubmitting(true);
@@ -121,6 +125,8 @@ export function FarmerWizard() {
       const up = await farmerService.uploadConsentEvidence(res.data.id, file);
       if (up.kind !== "ok") evidenceWarning = "Pendaftaran terkirim, tetapi bukti persetujuan gagal diunggah. Unggah ulang dari halaman detail petani, tab Dokumen dan persetujuan.";
     }
+    const failedPhotos = await uploadLocalPhotos("farmers", res.data.id, photos);
+    if (failedPhotos) evidenceWarning = [evidenceWarning, `${failedPhotos} foto pendataan gagal diunggah. Ambil ulang dari halaman detail petani.`].filter(Boolean).join(" ");
     setSubmitting(false);
     // Kosongkan NIK dari state setelah terkirim
     setValues((v) => ({ ...v, nik: "" }));
@@ -151,6 +157,7 @@ export function FarmerWizard() {
           <>
             {dupFailed && <p role="note" className="mb-4 rounded-xl border border-[#d9c978] bg-[#f6f0d3] px-4 py-3 text-sm text-[#5c4d0e]">Pemeriksaan duplikat awal tidak dapat dilakukan. Server tetap memeriksa saat pendaftaran dikirim.</p>}
             <StepFarmerReview values={values} file={file} onEdit={goTo} />
+            <div className="mt-6"><LocalCameraPhotos what="pendataan petani" photos={photos} onChange={(p) => { setPhotos(p); setPhotoError(undefined); }} error={photoError} /></div>
           </>
         )}
 

@@ -56,3 +56,16 @@ export type Appeal = {
   resolution: string | null; resolvedBy: string | null; resolvedAt: string | null; outcomeLedgerId: string | null; createdAt: string; version: number;
   reportTitle?: string; reportNumber?: string | null; filedByName?: string | null; handledByName?: string | null; resolvedByName?: string | null;
 };
+
+/** REWARD KONTRIBUSI pemuda pendamping: pendaftaran petani, pengukuran lahan, unit usaha (nominal per jenis dari Super Admin). */
+export type ContributionKind = "farmer" | "land" | "unit";
+export type ContributionAmounts = {
+  kinds: { kind: ContributionKind; label: string; current: { amountIdr: number; reference: string | null; reason: string; setBy: string; setAt: string } | null }[];
+  history: { kind: ContributionKind; label: string; amountIdr: number | null; reference: string | null; reason: string; setBy: string; setAt: string }[];
+};
+export type ContributionReward = {
+  id: string; kind: ContributionKind; kindLabel: string; sourceId: string; sourceTitle: string; sourceLink: string; companionId: string; companionName: string; farmerId: string; farmerName: string;
+  entryType: "reward" | "reversal"; amountIdr: number; status: "pending" | "approved" | "rejected"; reason: string; reversesId: string | null; reversed: boolean; version: number; createdAt: string; decidedAt: string | null; decidedBy: string | null;
+};
+export type ContributionRewardPage = { items: ContributionReward[]; total: number; page: number; pageSize: number; totals: { approvedIdr: number; pendingIdr: number; counts: { pending: number; approved: number; rejected: number } } };
+export type ContributionPhoto = { id: string; fileName: string; sizeBytes: number; capturedAt: string; lat: number; lng: number; accuracyM: number | null; uploadedAt: string; url: string; purged: boolean };

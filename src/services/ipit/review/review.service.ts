@@ -1,4 +1,4 @@
-import type { AiChannel, AiSettings, AiTestResult, FarmerAiReviews, Appeal, AppealKind, AuditItem, LedgerPage, OpsDashboard, Paged, QueueItem, ReviewDetail, ReviewResult, RewardSetting } from "@/features/ipit/review/types";
+import type { AiChannel, AiSettings, AiTestResult, ContributionAmounts, ContributionPhoto, ContributionRewardPage, FarmerAiReviews, Appeal, AppealKind, AuditItem, LedgerPage, OpsDashboard, Paged, QueueItem, ReviewDetail, ReviewResult, RewardSetting } from "@/features/ipit/review/types";
 import { ApiError, apiFetch, IPIT_API_URL } from "../api-client";
 
 /**
@@ -42,6 +42,23 @@ export function createReviewService(apiUrl: string) {
     requestFarmerAiReview: (farmerId: string, kind: "data" | "progress") => post<FarmerAiReviews>(`/ipit/farmers/${encodeURIComponent(farmerId)}/ai-reviews`, { kind }),
     setRewardSetting: (input: { amountIdr: number; reference: string; reason: string }) => post<RewardSetting>("/ipit/reward-settings", input),
     disableRewardSetting: (reason: string) => post<RewardSetting>("/ipit/reward-settings/disable", { reason }),
+    contributionAmounts: () => call<ContributionAmounts>("/ipit/reward-settings/contributions"),
+    setContributionAmount: (input: { kind: string; amountIdr: number | null; reference: string; reason: string }) => post<ContributionAmounts>("/ipit/reward-settings/contributions", input),
+    contributionRewards: (p: { status?: string; kind?: string; page?: number }) => call<ContributionRewardPage>(`/ipit/rewards/contributions${qs(p)}`),
+    decideContributionReward: (id: string, action: "approve" | "reject", reason: string) => post<unknown>(`/ipit/rewards/contributions/${encodeURIComponent(id)}/decision`, { action, reason }),
+    reverseContributionReward: (id: string, reason: string) => post<unknown>(`/ipit/rewards/contributions/${encodeURIComponent(id)}/reverse`, { reason }),
+    /** Foto kamera aplikasi untuk petani ("farmers") / unit usaha ("business-units"). */
+    contributionPhotos: (target: "farmers" | "business-units", id: string) => call<{ items: ContributionPhoto[] }>(target === "farmers" ? `/ipit/farmers/${encodeURIComponent(id)}/photos` : `/ipit/business-units/${encodeURIComponent(id)}/photos`),
+    uploadContributionPhoto: (target: "farmers" | "business-units", id: string, p: { clientId: string; blob: Blob; capture: { lat: number; lng: number; accuracyM: number | null; capturedAt: string } }) => {
+      const body = new FormData(); body.append("file", p.blob, "foto.jpg"); body.append("metadata", JSON.stringify({ id: p.clientId, capture: { source: "camera", ...p.capture } }));
+      const init = { method: "POST", body, headers: { "Idempotency-Key": p.clientId } };
+      return target === "farmers" ? call<ContributionPhoto>(`/ipit/farmers/${encodeURIComponent(id)}/photos`, init) : call<ContributionPhoto>(`/ipit/business-units/${encodeURIComponent(id)}/photos`, init);
+    },
+    /** Berkas foto (sesi + cakupan) sebagai URL objek lokal untuk pratinjau. */
+    contributionPhotoBlob: async (url: string): Promise<string | null> => {
+      if (!configured) return null;
+      try { const r = await fetch(`${apiUrl}${url}`, { credentials: "include" }); return r.ok ? URL.createObjectURL(await r.blob()) : null; } catch { return null; }
+    },
     appeals: (p: { status?: string; reportId?: string } = {}) => call<{ items: Appeal[] }>(`/ipit/appeals${qs(p)}`),
     fileAppeal: (input: { reportId: string; kind: AppealKind; reason: string }) => post<Appeal>("/ipit/appeals", input),
     startAppeal: (id: string) => post<Appeal>(`/ipit/appeals/${encodeURIComponent(id)}/start`, {}),

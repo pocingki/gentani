@@ -1,7 +1,8 @@
 import type { PhotoRecord, SurveySubmitInput, SurveyVertex } from "../types";
 
 /** Foto di antrean lokal. Blob disimpan di IndexedDB (BUKAN localStorage/sessionStorage) dan dihapus setelah sinkronisasi berhasil. */
-export type LocalPhoto = Omit<PhotoRecord, "uploadStatus"> & { blob: Blob; uploadStatus: PhotoRecord["uploadStatus"] };
+/** source "camera" = jepretan kamera aplikasi (wajib untuk foto lahan baru; syarat reward pengukuran lahan). */
+export type LocalPhoto = Omit<PhotoRecord, "uploadStatus"> & { blob: Blob; uploadStatus: PhotoRecord["uploadStatus"]; source?: "camera" };
 
 export type DraftRecord = {
   draftId: string;

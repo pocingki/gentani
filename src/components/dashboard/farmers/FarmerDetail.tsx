@@ -21,6 +21,8 @@ import { LoadingNote, ServiceError } from "./ServiceStates";
 import { useAsyncResult } from "./useAsync";
 import { consentEvidence } from "@/config/farmers";
 import { FarmerAiPanel } from "./FarmerAiPanel";
+import { ContributionPhotoManager } from "../rewards/CameraPhotos";
+import { useSession } from "../shell/SessionContext";
 import { AssignCompanionForm, CONSENT_STATUS_LABEL, ConsentChangeForm, FarmerVerificationPanel } from "./FarmerAdminActions";
 
 const TABS = [
@@ -119,6 +121,7 @@ function Overview({ f }: { f: Farmer }) {
           ))}
         </ul>
       </section>
+      <ContributionPhotoManager target="farmers" id={f.id} canAdd={useSession().user.ipitRole === "youth_companion"} what="pendataan petani" />
       <FarmerAiPanel farmerId={f.id} kind="data" />
     </div>
   );

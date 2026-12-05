@@ -199,7 +199,7 @@ export function AttachmentPicker({ items, onCapture, onRemove, error, note, busy
     <div className="space-y-4" data-testid="attachments">
       {!readOnly && <p className="text-sm text-muted">Foto wajib diambil langsung dengan kamera di aplikasi ini — foto dari galeri tidak diterima. Minimal {fieldEvidence.minCameraPhotos}, maksimal {MAX_ATTACHMENTS} foto. {land ? `Ambil foto di dalam lahan (paling jauh ${fieldEvidence.geofenceToleranceM} m di luar batas). ` : ""}{note}</p>}
       {!readOnly && onCapture && <div>
-        <CameraCapture onCapture={onCapture} disabled={busy || items.length >= MAX_ATTACHMENTS} land={land} />
+        <CameraCapture buttonId="attachments" onCapture={onCapture} disabled={busy || items.length >= MAX_ATTACHMENTS} land={land} />
         {error && <FieldError>{error}</FieldError>}
       </div>}
       {items.length === 0 ? <p className="text-sm text-muted">Belum ada dokumentasi.</p> : (

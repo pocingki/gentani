@@ -33,7 +33,7 @@ export async function pilotPreflight(d: Pick<Deps, "db" | "store" | "cfg">, opts
   add("CFG-CAPACITY", "technical", cap ? "PASS" : "MANUAL", "Batas kapasitas pendamping", cap ? `COMPANION_MAX_ACTIVE_FARMERS=${cap}.` : "COMPANION_MAX_ACTIVE_FARMERS kosong: kapasitas tidak dibatasi.");
   const rd = c.retentionDays; const rv = (v: number | null) => (v === null ? "kosong (tidak di-purge)" : `${v} hari`);
   add("CFG-RETENTION", "technical", "PASS", "Masa retensi berkas terkonfigurasi",
-    `lampiran aktivitas ${rv(rd.attachments)}; foto lahan ${rv(rd.landPhotos)}; bukti consent ${rv(rd.consentEvidence)}; dokumen pendaftaran ${rv(rd.registrationDocuments)}. Legal hold selalu dikecualikan.`);
+    `lampiran aktivitas ${rv(rd.attachments)}; foto lahan ${rv(rd.landPhotos)}; bukti consent ${rv(rd.consentEvidence)}; dokumen pendaftaran ${rv(rd.registrationDocuments)}; foto petani/unit usaha ${rv(rd.contributionPhotos)}. Legal hold selalu dikecualikan.`);
 
   // ---------------------------------------------------------------- Teknis: database
   if (opts.migrationsDir) {

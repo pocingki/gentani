@@ -43,6 +43,13 @@ export function hasExif(buf: Buffer): boolean {
   }
   return false;
 }
+/** Hanya foto dari kamera aplikasi: JPEG tanpa EXIF (berkas galeri/kamera HP membawa EXIF) + titik GPS & waktu pengambilan yang wajar. */
+export function assertCameraUpload(d: Pick<Deps, "now">, mime: string, data: Buffer, cap: CaptureMeta | null): asserts cap is CaptureMeta {
+  if (!cap) throw new HttpError(422, "CAMERA_PHOTO_REQUIRED", "Foto harus diambil langsung dengan kamera di aplikasi (bukan dari galeri), dengan lokasi GPS aktif.");
+  if (mime !== "image/jpeg" || hasExif(data)) throw new HttpError(422, "CAMERA_PHOTO_REQUIRED", "Berkas ini bukan jepretan kamera aplikasi. Ambil foto langsung dari aplikasi.");
+  const t = Date.parse(cap.capturedAt), now = d.now().getTime();
+  if (t > now + 5 * 60_000 || now - t > fieldEvidence.photoMaxAgeDays * 86_400_000) throw new HttpError(422, "CAMERA_PHOTO_STALE", `Waktu pengambilan foto tidak wajar (maksimal ${fieldEvidence.photoMaxAgeDays} hari sebelum diunggah).`);
+}
 /** Poligon lahan hasil ukur: geometri berlaku, atau revisi hasil ukur yang menunggu verifikasi. */
 export function landPolygon(d: Deps, landId: string): PolygonGeometry | null {
   const l = q.one<{ geometry_json: string | null; pending_json: string | null }>(d.db, "SELECT geometry_json, pending_json FROM lands WHERE id = ?", landId);
@@ -331,13 +338,7 @@ export async function addAttachment(d: Deps, user: User | null, reportId: string
   if (!s) throw new HttpError(422, "ATTACHMENT_INVALID", "Format berkas tidak didukung. Gunakan JPEG, PNG, atau PDF.");
   if (file.claimedMime && file.claimedMime !== s.mime) throw new HttpError(422, "ATTACHMENT_INVALID", "Isi berkas tidak sesuai dengan tipe yang dinyatakan.");
   const cap = file.capture ?? null;
-  if (d.cfg.fieldChecks) {
-    // Hanya foto dari kamera aplikasi: JPEG tanpa EXIF (berkas galeri/kamera HP membawa EXIF) + titik GPS & waktu pengambilan.
-    if (!cap) throw new HttpError(422, "CAMERA_PHOTO_REQUIRED", "Foto harus diambil langsung dengan kamera di aplikasi (bukan dari galeri), dengan lokasi GPS aktif.");
-    if (s.mime !== "image/jpeg" || hasExif(file.data)) throw new HttpError(422, "CAMERA_PHOTO_REQUIRED", "Berkas ini bukan jepretan kamera aplikasi. Ambil foto langsung dari aplikasi.");
-    const t = Date.parse(cap.capturedAt), now = d.now().getTime();
-    if (t > now + 5 * 60_000 || now - t > fieldEvidence.photoMaxAgeDays * 86_400_000) throw new HttpError(422, "CAMERA_PHOTO_STALE", `Waktu pengambilan foto tidak wajar (maksimal ${fieldEvidence.photoMaxAgeDays} hari sebelum diunggah).`);
-  }
+  if (d.cfg.fieldChecks) assertCameraUpload(d, s.mime, file.data, cap);
   const sha = fileHash(file.data); const ph = await perceptualHash(file.data, s.mime);
   // Kunci memuat awalan hash isi: isi berbeda dengan ID sama tidak dapat menimpa objek milik rekaman lain.
   const key = `reports/${reportId}/${attId}-${sha.slice(0, 16)}`;

@@ -17,7 +17,7 @@ const MAX_SIDE = 1600;
  * Gambar dibuat ulang dari kanvas (JPEG tanpa EXIF) dan dibekali titik GPS + waktu saat jepret; server menolak foto tanpa data ini.
  * Bila lahan terukur diberikan, jepretan di luar poligon (> toleransi) ditolak di perangkat; server memeriksa ulang.
  */
-export function CameraCapture({ onCapture, disabled, land }: { onCapture: (p: CapturedPhoto) => Promise<string | null> | string | null; disabled?: boolean; land?: PolygonGeometry | null }) {
+export function CameraCapture({ onCapture, disabled, land, buttonId }: { onCapture: (p: CapturedPhoto) => Promise<string | null> | string | null; disabled?: boolean; land?: PolygonGeometry | null; buttonId?: string }) {
   const [open, setOpen] = useState(false);
   const [ready, setReady] = useState(false);
   const [fix, setFix] = useState<Fix | null>(null);
@@ -39,11 +39,11 @@ export function CameraCapture({ onCapture, disabled, land }: { onCapture: (p: Ca
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return setError("Kamera tidak tersedia di browser ini (butuh HTTPS dan izin kamera). Gunakan HP dengan browser Chrome terbaru.");
     if (!navigator.geolocation) return setError("GPS tidak tersedia di perangkat ini. Foto laporan wajib disertai lokasi.");
     setOpen(true);
-    watch.current = navigator.geolocation.watchPosition(
-      (p) => setFix({ lat: p.coords.latitude, lng: p.coords.longitude, accuracyM: Number.isFinite(p.coords.accuracy) ? Math.round(p.coords.accuracy) : null }),
-      (e) => setError(e.code === 1 ? "Izin lokasi ditolak. Foto laporan wajib disertai lokasi GPS." : "Lokasi GPS belum didapat. Pastikan GPS aktif dan berada di tempat terbuka."),
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 30_000 },
-    );
+    const onFix = (p: GeolocationPosition) => setFix({ lat: p.coords.latitude, lng: p.coords.longitude, accuracyM: Number.isFinite(p.coords.accuracy) ? Math.round(p.coords.accuracy) : null });
+    const onErr = (e: GeolocationPositionError) => setError(e.code === 1 ? "Izin lokasi ditolak. Foto wajib disertai lokasi GPS." : "Lokasi GPS belum didapat. Pastikan GPS aktif dan berada di tempat terbuka.");
+    // Satu permintaan segera (titik pertama lebih cepat, juga bila halaman lain sudah memantau GPS) + pemantauan berkelanjutan.
+    navigator.geolocation.getCurrentPosition(onFix, onErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 30_000 });
+    watch.current = navigator.geolocation.watchPosition(onFix, onErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 30_000 });
     try {
       const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
       stream.current = s;
@@ -73,7 +73,7 @@ export function CameraCapture({ onCapture, disabled, land }: { onCapture: (p: Ca
   return (
     <div className="space-y-3" data-testid="camera-capture">
       {!open ? (
-        <button type="button" id="attachments" onClick={() => void start()} disabled={disabled} data-testid="camera-open"
+        <button type="button" id={buttonId} onClick={() => void start()} disabled={disabled} data-testid="camera-open"
           className="inline-flex min-h-11 items-center gap-2 rounded-full bg-leaf px-5 text-sm font-semibold text-white hover:bg-forest disabled:opacity-60">
           <Camera aria-hidden className="size-4" /> Ambil foto dengan kamera
         </button>

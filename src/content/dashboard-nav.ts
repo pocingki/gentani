@@ -81,7 +81,7 @@ export const ROLE_NAV: Record<IpitRole, NavGroup[]> = {
     { id: "pengawasan", label: "Verifikasi & Pengawasan", items: [
       item("Verifikasi & Koreksi", "tinjauan", ScanSearch, "Antrean tinjauan laporan, permintaan koreksi, dan eskalasi."),
       item("Monitoring Reward", "ledger-reward", Scale, "Ledger reward append-only seluruh provinsi (tanpa pembayaran)."),
-      item("Pengaturan Reward", "pengaturan-reward", Settings, "Nominal reward yang sama untuk semua jenis laporan."),
+      item("Pengaturan Reward", "pengaturan-reward", Settings, "Nominal reward pendamping: laporan aktivitas, pendaftaran petani, pengukuran lahan, unit usaha."),
       item("Pengaturan AI", "pengaturan-ai", Bot, "Alamat API, API key, dan model untuk AI teks dan AI gambar."),
       banding,
       item("Rekap Operasional", "operasi", Activity, "Metrik operasional nasional dari basis data."),

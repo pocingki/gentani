@@ -13,6 +13,8 @@ import { LoadingNote, ServiceError } from "../farmers/ServiceStates";
 import { useAsyncResult } from "../farmers/useAsync";
 import { OperationalBadge } from "./badges";
 import { CommodityManager, CyclesPanel, LandLinksManager } from "./UnitManagers";
+import { ContributionPhotoManager } from "../rewards/CameraPhotos";
+import { useSession } from "../shell/SessionContext";
 
 const base = "/ipit/dashboard/unit-usaha";
 
@@ -41,6 +43,7 @@ function Detail({ initial }: { initial: BusinessUnit }) {
   const farmer = useAsyncResult(() => farmerService.get(u.farmerId), [u.farmerId]);
   const f = farmer.result?.kind === "ok" ? farmer.result.data : null;
   const infra = u.infrastructure;
+  const companion = useSession().user.ipitRole === "youth_companion";
   return (
     <div className="space-y-6">
       <PageHeader title={u.name} actions={<Link href={`${base}/${eid}/edit`} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-leaf px-5 text-sm font-semibold text-leaf hover:bg-leaf hover:text-white"><Pencil aria-hidden className="size-4" /> Ubah data</Link>} />
@@ -68,6 +71,8 @@ function Detail({ initial }: { initial: BusinessUnit }) {
           ["Koordinat", u.coordinates ? `${u.coordinates.lat}, ${u.coordinates.lng} (diketik pengguna, bukan hasil survei)` : "Tidak diisi"]]} />
         <p className="mt-3 text-xs text-muted">Lokasi usaha dapat berbeda dari domisili petani.</p>
       </Sec>
+
+      <ContributionPhotoManager target="business-units" id={u.id} canAdd={companion} what="unit usaha" />
 
       <Sec id="b-lahan" title="Lahan terhubung" aside={<Link href={`${base}/${eid}/edit`} className="text-sm font-semibold text-leaf hover:underline">Kelola di halaman ubah</Link>}>
         <LandLinksManager unit={u} onChange={setU} readOnly />

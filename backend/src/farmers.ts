@@ -1,4 +1,5 @@
 import { todayIso } from "@/lib/field-date";
+import { maybeCreateContributionReward } from "./contributions";
 import type { Deps } from "./types";
 import { q, tx } from "./db";
 import { hmac, maskNik, uuid } from "./crypto";
@@ -274,6 +275,7 @@ export function setVerification(d: Deps, user: User | null, id: string, b: Recor
   return tx(d.db, () => {
     q.run(d.db, "UPDATE farmers SET verification_status = ?, version = version + 1, updated_at = ? WHERE id = ?", st, d.now().toISOString(), id);
     audit(d.db, u, "farmer.verify", "farmer", id, { from: f.verification_status, to: st, reason }, d.now());
+    if (st === "terverifikasi") maybeCreateContributionReward(d, "farmer", id, u);
     return farmerView(d, q.one<FarmerRow>(d.db, "SELECT * FROM farmers WHERE id = ?", id)!);
   });
 }

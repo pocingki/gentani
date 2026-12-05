@@ -24,7 +24,7 @@ export function createUnit(d: Deps, user: User | null, farmerId: string, b: Reco
   const u = require_(user, "master:write"); getFarmerScoped(d.db, u, farmerId);
   if (!s(b.name) || !s(b.sector)) throw bad("Nama dan sektor unit usaha wajib diisi.");
   const id = uuid();
-  q.run(d.db, "INSERT INTO business_units(id,farmer_id,name,sector,created_at) VALUES (?,?,?,?,?)", id, farmerId, s(b.name), s(b.sector), d.now().toISOString());
+  q.run(d.db, "INSERT INTO business_units(id,farmer_id,name,sector,created_at,created_by) VALUES (?,?,?,?,?,?)", id, farmerId, s(b.name), s(b.sector), d.now().toISOString(), u.id);
   audit(d.db, u, "unit.create", "business_unit", id, { farmerId }, d.now());
   return { id, farmerId, name: s(b.name), sector: s(b.sector) };
 }

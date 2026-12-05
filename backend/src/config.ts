@@ -44,7 +44,7 @@ export type Config = {
   };
   /** Retensi dalam hari. null = tidak ada penghapusan otomatis untuk kategori itu. */
   retentionDays: { aiResults: number | null; attachments: number | null; sessions: number | null; idempotency: number | null;
-    landPhotos: number | null; consentEvidence: number | null; registrationDocuments: number | null };
+    landPhotos: number | null; consentEvidence: number | null; registrationDocuments: number | null; contributionPhotos: number | null };
   consent: { required: boolean; noticeVersion: string | null };
   anchor: { file: string | null; mirrorFile: string | null; intervalMin: number; maxAgeMin: number | null };
   /** Atestasi OPERATOR bahwa volume DB/berkas/backup terenkripsi di tingkat disk. Tidak diverifikasi perangkat lunak. */
@@ -148,6 +148,7 @@ export function loadConfig(e: Record<string, string | undefined> = process.env, 
       // Berkas foto lahan / bukti consent / dokumen pendaftaran: kosong = tidak pernah di-purge (nilai ditetapkan operator sesuai kebijakan retensi).
       landPhotos: days(e.RETENTION_LAND_PHOTOS_DAYS, "RETENTION_LAND_PHOTOS_DAYS"), consentEvidence: days(e.RETENTION_CONSENT_EVIDENCE_DAYS, "RETENTION_CONSENT_EVIDENCE_DAYS"),
       registrationDocuments: days(e.RETENTION_REGISTRATION_DOCUMENTS_DAYS, "RETENTION_REGISTRATION_DOCUMENTS_DAYS"),
+      contributionPhotos: days(e.RETENTION_CONTRIBUTION_PHOTOS_DAYS, "RETENTION_CONTRIBUTION_PHOTOS_DAYS"),
     },
     // Default AMAN: persetujuan wajib. Hanya dapat dimatikan di luar produksi (mis. tes lama yang tidak menguji persetujuan).
     consent: { required: prod ? true : e.REQUIRE_CONSENT !== "false", noticeVersion: e.CONSENT_NOTICE_VERSION?.trim() || null },

@@ -2,6 +2,8 @@
 // (src/features/ipit/land/*) — satu sumber kebenaran; frontend hanya advisori, server menegakkan.
 // Geometri: GeoJSON Polygon EPSG:4326. Luas dihitung ULANG di server (geodesik, modul geometry.ts) — luas kiriman klien diabaikan.
 // Catatan: tanpa PostGIS (SQLite); overlap dihitung di aplikasi terhadap semua lahan bergeometri (memadai untuk skala pilot).
+import { maybeCreateContributionReward } from "./contributions";
+import { assertCameraUpload, parseCapture } from "./activity";
 import type { Deps } from "./types";
 import { q, tx } from "./db";
 import { uuid } from "./crypto";
@@ -228,7 +230,11 @@ export async function uploadLandPhoto(d: Deps, user: User | null, id: string, fi
   const cat = str(meta.category); if (!PHOTO_CATS.includes(cat)) throw bad("Kategori foto tidak dikenal.", { category: "Tidak valid." });
   if (!file.data.length || file.data.length > photoConfig.maxSizeMB * 1024 * 1024) throw bad(`Ukuran foto 1 byte – ${photoConfig.maxSizeMB} MB.`, { file: "Ukuran tidak valid." });
   const s = sniff(file.data); if (!s || !photoConfig.accept.includes(s.mime)) throw bad("Format foto tidak didukung. Gunakan JPG atau PNG.", { file: "Jenis berkas tidak didukung." });
-  const loc = (meta.location && typeof meta.location === "object" ? meta.location : null) as Record<string, unknown> | null;
+  // Foto lahan wajib jepretan kamera aplikasi (JPEG tanpa EXIF + titik GPS & waktu jepret) — syarat reward pengukuran lahan.
+  const cap = parseCapture(meta.capture);
+  if (d.cfg.fieldChecks) assertCameraUpload(d, s.mime, file.data, cap);
+  const loc = (cap ? { lat: cap.lat, lng: cap.lng, accuracyM: cap.accuracyM } : meta.location && typeof meta.location === "object" ? meta.location : null) as Record<string, unknown> | null;
+  if (cap) meta = { ...meta, capturedAt: cap.capturedAt };
   const lat = loc && isNum(loc.lat) && Math.abs(loc.lat) <= 90 ? loc.lat : null; const lng = loc && isNum(loc.lng) && Math.abs(loc.lng) <= 180 ? loc.lng : null;
   const pid = uuid(); const key = `land/${id}/${pid}`;
   await d.store.put(key, file.data, s.mime);
@@ -241,7 +247,9 @@ export async function uploadLandPhoto(d: Deps, user: User | null, id: string, fi
       q.run(d.db, "INSERT INTO land_photos(id,land_id,client_photo_id,category,description,file_name,mime,size_bytes,captured_at,lat,lng,accuracy_m,storage_key,sha256,uploaded_by,uploaded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
       pid, id, clientId, cat, str(meta.description).slice(0, 300), (str(meta.fileName) || file.name).replace(/[^\w.\- ()]/g, "_").slice(0, 120) || "foto", s.mime, file.data.length,
       str(meta.capturedAt) && !Number.isNaN(Date.parse(str(meta.capturedAt))) ? str(meta.capturedAt) : null, lat !== null && lng !== null ? lat : null, lat !== null && lng !== null ? lng : null, loc && isNum(loc.accuracyM) ? loc.accuracyM : null, key, fileHash(file.data), u.id, d.now().toISOString());
+      if (cap) q.run(d.db, "UPDATE land_photos SET capture_source = 'camera' WHERE id = ?", pid);
       audit(d.db, u, "land.photo_upload", "land", id, { photoId: pid, category: cat, sizeBytes: file.data.length }, d.now());
+      maybeCreateContributionReward(d, "land", id, u);
       return false;
     });
     if (dup) await d.store.delete(key);
@@ -296,6 +304,7 @@ export function reviewLand(d: Deps, user: User | null, id: string, b: Record<str
       q.run(d.db, "UPDATE lands SET land_code = ? WHERE id = ?", `LHN-${d.now().getFullYear()}-${String(n).padStart(6, "0")}`, id);
     }
     audit(d.db, u, "land.review", "land", id, { decision, revision: latest?.revision ?? null, note: note || null }, d.now());
+    if (decision === "approve") maybeCreateContributionReward(d, "land", id, u);
     const LN: Record<string, string> = { approve: "Lahan terverifikasi", return: "Pengukuran lahan dikembalikan", reject: "Pengukuran lahan ditolak" };
     notify(d, [r.created_by, activeCompanionId(d.db, r.farmer_id), latest?.changed_by], { kind: `land.${decision}`, title: LN[decision] ?? "Keputusan verifikasi lahan", body: `${r.name ?? "Lahan"}${note ? ` — ${note}` : ""}`, link: `/ipit/dashboard/lahan/${id}`, entityType: "land", entityId: id }, u.id);
   });

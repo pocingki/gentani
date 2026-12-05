@@ -46,6 +46,7 @@ async function main() {
   add("CFG-FAILFAST-SIGNOFFS", ff({ PILOT_SIGNOFFS_REQUIRED: "1" }).status !== 0, "produksi dengan sign-off pilot satu orang menolak start");
   add("CFG-FAILFAST-MFA", ff({ MFA_REQUIRED: "false" }).status !== 0, "produksi dengan MFA dimatikan menolak start");
   add("CFG-FAILFAST-KEYS", ff({ DATA_ENC_KEYS: "" }).status !== 0, "produksi tanpa DATA_ENC_KEYS menolak start");
+  add("CFG-FAILFAST-CONSENT", ff({ CONSENT_NOTICE_VERSION: "draft-0.2" }).status !== 0 && ff({}).status === 0, "versi consent ≠ teks di aplikasi menolak start (versi sama: start normal)");
 
   // 2. DB sintetis: migrasi + akun (tanpa akun demo)
   mkdirSync(join(root, "data"), { recursive: true });

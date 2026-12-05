@@ -2,6 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { KeyRing, parseKeyList, readSecret } from "./keys";
+import { CONSENT_TEXT_VERSION } from "@/config/farmers";
 
 export type AiTask = "report" | "photo" | "consistency" | "reward";
 export type Config = {
@@ -106,6 +107,11 @@ export function loadConfig(e: Record<string, string | undefined> = process.env, 
   if (prod && mfaRecoveryHoldHours < 1) throw new Error("MFA_RECOVERY_HOLD_HOURS minimal 1 di produksi (masa tahan setelah pemulihan MFA).");
   const volumeEncryptionAttested = e.VOLUME_ENCRYPTION_ATTESTED === "true";
   if (prod && e.REQUIRE_CONSENT === "false") throw new Error("REQUIRE_CONSENT=false tidak diizinkan di produksi (persetujuan selalu wajib).");
+  // Versi yang ditegakkan server HARUS sama dengan versi teks persetujuan yang benar-benar ditampilkan aplikasi kepada petani;
+  // bila berbeda, setiap pendaftaran petani ditolak ("Catatan persetujuan belum valid") — kejadian 2026-12-05. Ubah versi hanya bersama teksnya.
+  const consentEnv = e.CONSENT_NOTICE_VERSION?.trim();
+  if (prod && consentEnv && consentEnv !== CONSENT_TEXT_VERSION)
+    throw new Error(`CONSENT_NOTICE_VERSION=${consentEnv} tidak sama dengan versi teks persetujuan di aplikasi (${CONSENT_TEXT_VERSION}, src/config/farmers.ts). Pendaftaran petani akan selalu ditolak. Samakan keduanya; ubah versi hanya bersama teks persetujuannya.`);
   if (prod && !volumeEncryptionAttested) throw new Error("Produksi memerlukan VOLUME_ENCRYPTION_ATTESTED=true: operator menyatakan volume DB/berkas/backup terenkripsi di tingkat disk (lihat docs/DATA-PROTECTION-IMPLEMENTATION.md).");
 
   const anchorFile = e.AUDIT_ANCHOR_FILE?.trim() || null; const mirror = e.AUDIT_ANCHOR_MIRROR_FILE?.trim() || null;

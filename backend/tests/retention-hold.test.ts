@@ -70,15 +70,17 @@ test("PREFLIGHT-OPS nilai operasional dari env: versi consent kosong → FAIL, d
   const base = { NODE_ENV: "production", AI_PROVIDER: "none", NIK_ENC_KEY: Buffer.alloc(32, 1).toString("base64"), HMAC_KEY: Buffer.alloc(32, 2).toString("base64"),
     DATA_ENC_KEYS: `k1:${Buffer.alloc(32, 3).toString("base64")}`, VOLUME_ENCRYPTION_ATTESTED: "true", CORS_ORIGINS: "https://ipit.contoh.invalid", AUDIT_ANCHOR_FILE: "/var/anchor/ipit.jsonl",
     AUDIT_ANCHOR_INTERVAL_MIN: "60", EMERGENCY_STOP_FILE: "/run/ipit/STOP" };
-  const run = async (env: Record<string, string>) => {
-    const cfg = loadConfig({ ...base, ...env }); const w = await makeWorld({ cfg });
+  // Versi consent dipasang langsung pada cfg: loadConfig produksi menolak versi yang berbeda dari teks di aplikasi (lihat consent-version.test.ts);
+  // yang diuji di sini hanya klasifikasi preflight draft → MANUAL, final → PASS.
+  const run = async (env: Record<string, string>, consentVersion?: string) => {
+    const c0 = loadConfig({ ...base, ...env }); const cfg = consentVersion ? { ...c0, consent: { ...c0.consent, noticeVersion: consentVersion } } : c0; const w = await makeWorld({ cfg });
     const r = await pilotPreflight({ ...w.d, cfg: { ...cfg, keyring: w.d.cfg.keyring } }, { migrationsDir: MIG });
     return { r, s: (id: string) => r.checks.find((c) => c.id === id)?.status };
   };
   let { r, s } = await run({});
   assert.equal(s("CFG-CONSENT-VERSION"), "FAIL"); assert.equal(s("CFG-CAPACITY"), "MANUAL"); assert.equal(s("CFG-AI"), "PASS"); assert.equal(s("DB-MIGRATIONS"), "PASS");
   assert.ok(!r.checks.some((c) => /^DEC-|^GOV-/.test(c.id)), "tidak ada butir keputusan pemilik"); assert.ok(!("gateBDecisionsOpen" in r));
-  ({ s } = await run({ CONSENT_NOTICE_VERSION: "draft-0.2" })); assert.equal(s("CFG-CONSENT-VERSION"), "MANUAL");
-  ({ s } = await run({ CONSENT_NOTICE_VERSION: "v1.0", COMPANION_MAX_ACTIVE_FARMERS: "25", AI_PROVIDER: "openai", OPENAI_API_KEY: "sk-sintetis", AI_MODEL_REPORT: "m", AI_MODEL_PHOTO: "m", AI_MODEL_CONSISTENCY: "m", AI_MODEL_REWARD: "m" }));
+  ({ s } = await run({}, "draft-0.2")); assert.equal(s("CFG-CONSENT-VERSION"), "MANUAL");
+  ({ s } = await run({ COMPANION_MAX_ACTIVE_FARMERS: "25", AI_PROVIDER: "openai", OPENAI_API_KEY: "sk-sintetis", AI_MODEL_REPORT: "m", AI_MODEL_PHOTO: "m", AI_MODEL_CONSISTENCY: "m", AI_MODEL_REWARD: "m" }, "v1.0"));
   assert.equal(s("CFG-CONSENT-VERSION"), "PASS"); assert.equal(s("CFG-CAPACITY"), "PASS"); assert.equal(s("CFG-AI"), "MANUAL");
 });

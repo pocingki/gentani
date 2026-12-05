@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, LoaderCircle, Send } from "lucide-react";
 import { firstInvalidStep, validateEvidenceFile, validateFarmerStep, emptyFarmerForm, FARMER_STEP_COUNT } from "@/features/ipit/farmers/validation";
 import { buildCreateInput } from "@/features/ipit/farmers/payload";
+import { splitFarmerServerErrors } from "@/features/ipit/farmers/server-errors";
 import { createKeyHolder } from "@/features/ipit/farmers/idempotency";
 import type { DuplicateCheckResult, Farmer, FarmerFormValues } from "@/features/ipit/farmers/types";
 import type { FieldErrors } from "@/features/ipit/types";
@@ -103,7 +104,11 @@ export function FarmerWizard() {
     const res = await farmerService.create(input, key);
     if (res.kind !== "ok") {
       setSubmitting(false);
-      if (res.kind === "invalid") { setSubmitError({ message: res.message }); if (res.fieldErrors) setErrors(res.fieldErrors); }
+      if (res.kind === "invalid") {
+        // Galat tanpa isian formulir (mis. versi teks persetujuan tidak cocok dengan server) ikut ditampilkan di pesan utama.
+        const { fields, extra } = splitFarmerServerErrors(res.fieldErrors, Object.keys(emptyFarmerForm));
+        setSubmitError({ message: [res.message, ...extra].join(" ") }); setErrors(fields);
+      }
       else if (res.kind === "rejected") setSubmitError({ message: res.message, code: res.code });
       else if (res.kind === "unauthenticated") setSubmitError({ message: "Sesi Anda telah berakhir. Silakan login kembali." });
       else if (res.kind === "forbidden") setSubmitError({ message: "Akun Anda tidak berhak mendaftarkan petani." });

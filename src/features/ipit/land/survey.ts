@@ -77,7 +77,7 @@ export function surveyReducer(s: SurveyState, a: SurveyAction): SurveyState {
       // Mode jejak otomatis: titik direkam sendiri saat pengguna berpindah; pembaruan berakurasi rendah dilewati (tidak dicatat diam-diam).
       if (low) return { ...next, skippedLow: s.skippedLow + 1, notice: `Menunggu akurasi GPS membaik (±${a.fix.accuracyM?.toFixed(0) ?? "?"} m). Garis berlanjut otomatis setelah akurasi ≤ ${gpsConfig.warnAccuracyM} m.` };
       const prev = s.vertices[s.vertices.length - 1];
-      if (prev && distanceM([prev.lng, prev.lat], [lng, lat]) < autoStepM(a.fix.accuracyM, gpsConfig.minVertexDistanceM)) return next.notice?.startsWith("Menunggu akurasi") ? { ...next, notice: null } : next;
+      if (prev && distanceM([prev.lng, prev.lat], [lng, lat]) < autoStepM(a.fix.accuracyM)) return next.notice?.startsWith("Menunggu akurasi") ? { ...next, notice: null } : next;
       if (s.vertices.length >= gpsConfig.maxVertices) return { ...next, notice: `Batas ${gpsConfig.maxVertices} titik tercapai. Tutup poligon sekarang.` };
       return { ...next, vertices: [...s.vertices, toVertex(a.fix)], issues: [], notice: next.notice?.startsWith("Menunggu akurasi") ? null : next.notice };
     }

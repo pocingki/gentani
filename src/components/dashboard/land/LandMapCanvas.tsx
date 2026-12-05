@@ -9,8 +9,10 @@ import { boundsOfData, type MapData } from "@/features/ipit/land/mapdata";
  * Kanvas MapLibre GL JS. Dimuat dinamis (hanya di browser). Gaya peta berasal dari
  * NEXT_PUBLIC_MAP_STYLE_URL — tidak ada kunci rahasia di env publik. Komponen ini hanya menggambar `data`.
  */
-export function LandMapCanvas({ data, label, height = 420, fit = true, onReady }: {
-  data: MapData; label: string; height?: number; fit?: boolean; onReady?: () => void;
+export function LandMapCanvas({ data, label, height = 420, fit = true, follow = null, onReady }: {
+  data: MapData; label: string; height?: number; fit?: boolean;
+  /** Ikuti posisi ini (mode jejak): peta digeser tanpa animasi hanya bila posisi mendekati tepi layar; zoom tidak diubah-ubah. */
+  follow?: { lng: number; lat: number } | null; onReady?: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null); // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -66,9 +68,15 @@ export function LandMapCanvas({ data, label, height = 420, fit = true, onReady }
     const m = mapRef.current;
     if (!m || !readyRef.current) return;
     m.getSource("land")?.setData(data);
+    if (follow) {
+      if (m.getZoom() < 16) { m.jumpTo({ center: [follow.lng, follow.lat], zoom: 18 }); return; }
+      const p = m.project([follow.lng, follow.lat]); const c = m.getCanvas(); const w = c.clientWidth, h = c.clientHeight;
+      if (p.x < w * 0.2 || p.x > w * 0.8 || p.y < h * 0.2 || p.y > h * 0.8) m.jumpTo({ center: [follow.lng, follow.lat] });
+      return;
+    }
     const b = boundsOfData(data);
     if (b && fit) m.fitBounds(b, { padding: 48, maxZoom: 19, duration: 300 });
-  }, [data, fit]);
+  }, [data, fit, follow]);
 
   if (error) return (
     <div role="alert" className="rounded-xl border border-[#e0b4ab] bg-[#fbeeeb] p-5 text-sm text-[#7a2517]">

@@ -8,8 +8,11 @@ import type { Position, SurveyVertex } from "./types";
  * Titik yang tersisa adalah titik GPS asli, ditambah titik potong tepat di garis jejak bila simpul dipotong (tidak ada koordinat karangan).
  */
 
-/** Jarak minimum antar titik otomatis: ≥ 2 m dan ≥ 60% akurasi (agar goyangan GPS saat diam tidak menjadi titik). */
-export const autoStepM = (accuracyM: number | null, minM = 2) => Math.max(minM, Math.min(accuracyM ?? minM, 15) * 0.6);
+/**
+ * Jarak minimum antar titik otomatis: 1,5–3 m (30% akurasi, dibatasi). Cukup rapat agar garis langsung mengikuti langkah,
+ * cukup longgar agar goyangan GPS saat diam tidak menjadi titik. Sisa goyangan dirapikan saat poligon ditutup.
+ */
+export const autoStepM = (accuracyM: number | null, minM = 1.5) => Math.max(minM, Math.min(accuracyM ?? 5, 10) * 0.3);
 
 type XY = [number, number];
 

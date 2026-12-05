@@ -304,7 +304,7 @@ function Survey({ parcel }: { parcel: LandParcel }) {
         <div className="space-y-4">
           {!MAP_STYLE_URL && <MapConfigNotice />}
           {MAP_STYLE_URL
-            ? <Canvas data={data} label="Peta pengukuran" height={380} fit={s.vertices.length <= 1 || locked || (rec && auto)} />
+            ? <Canvas data={data} label="Peta pengukuran" height={380} fit={s.vertices.length <= 1 || locked} follow={rec && auto ? s.lastFix : null} />
             : <GeometryPreview label="Pratinjau titik batas" height={340} vertices={s.vertices} current={s.lastFix}
                 shapes={[...(parcel.geometry ? [{ ring: parcel.geometry.coordinates[0], kind: "active" as const, closed: true }] : []), ...(s.closed ? [{ ring: s.closed.geometry.coordinates[0], kind: "draft" as const, closed: true }] : [])]} />}
         </div>
@@ -346,13 +346,14 @@ function Survey({ parcel }: { parcel: LandParcel }) {
           {auto && !locked && <p className="mb-2 text-sm text-muted">Titik direkam otomatis sepanjang jejak. Saat poligon ditutup, titik yang berlebih pada garis lurus dan simpul kecil akibat goyangan GPS dirapikan.</p>}
           <details open={!auto || locked || s.vertices.length <= 12}><summary className="cursor-pointer text-sm font-semibold text-leaf">Lihat daftar titik</summary>
           <ol className="divide-y divide-mist text-sm">
-            {s.vertices.map((v, i) => (
+            {(auto && !locked ? s.vertices.slice(-10) : s.vertices).map((v, j, arr) => { const i = s.vertices.length - arr.length + j; return (
               <li key={`${v.recordedAt}-${i}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span>#{i + 1} · {v.lat.toFixed(6)}, {v.lng.toFixed(6)} · ±{v.accuracyM?.toFixed(1) ?? "?"} m{v.lowAccuracy && <strong className="ml-2 text-[#8a6a00]">akurasi rendah</strong>}</span>
                 {!locked && <button type="button" className="text-xs font-semibold text-[#a1301f] hover:underline" onClick={() => dispatch({ type: "REMOVE", index: i })} aria-label={`Hapus titik ${i + 1}`}>Hapus</button>}
               </li>
-            ))}
+            ); })}
           </ol>
+          {auto && !locked && s.vertices.length > 10 && <p className="mt-1 text-xs text-muted">Menampilkan 10 titik terakhir.</p>}
           </details>
         </section>
       )}

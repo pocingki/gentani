@@ -10,10 +10,12 @@ export function buildMapData(o: { geometry?: PolygonGeometry | null; pending?: P
   if (o.geometry) f.push({ type: "Feature", properties: { kind: "active" }, geometry: o.geometry });
   if (o.pending) f.push({ type: "Feature", properties: { kind: "pending" }, geometry: o.pending });
   if (o.closedDraft) f.push({ type: "Feature", properties: { kind: "draft" }, geometry: o.closedDraft });
-  else if (o.vertices && o.vertices.length >= 2) {
-    f.push({ type: "Feature", properties: { kind: "draft" }, geometry: { type: "LineString", coordinates: o.vertices.map((v) => [v.lng, v.lat] as Position) } });
-    // garis bantu putus-putus dari titik terakhir kembali ke titik awal (bentuk poligon bila ditutup sekarang)
-    if (o.markers === "start" && o.vertices.length >= 3) { const a = o.vertices[o.vertices.length - 1]!, b = o.vertices[0]!; f.push({ type: "Feature", properties: { kind: "draft", label: "penutup" }, geometry: { type: "LineString", coordinates: [[a.lng, a.lat], [b.lng, b.lat]] } }); }
+  else if (o.vertices && (o.vertices.length >= 2 || (o.markers === "start" && o.current && o.vertices.length >= 1))) {
+    // mode jejak: garis langsung tersambung ke posisi SEKARANG (tidak menunggu titik berikutnya tercatat)
+    const live = o.markers === "start" && o.current ? [[o.current.lng, o.current.lat] as Position] : [];
+    f.push({ type: "Feature", properties: { kind: "draft" }, geometry: { type: "LineString", coordinates: [...o.vertices.map((v) => [v.lng, v.lat] as Position), ...live] } });
+    // garis bantu putus-putus dari ujung jejak kembali ke titik awal (bentuk poligon bila ditutup sekarang)
+    if (o.markers === "start" && o.vertices.length >= 3) { const a = o.current ?? o.vertices[o.vertices.length - 1]!, b = o.vertices[0]!; f.push({ type: "Feature", properties: { kind: "draft", label: "penutup" }, geometry: { type: "LineString", coordinates: [[a.lng, a.lat], [b.lng, b.lat]] } }); }
   }
   // mode jejak otomatis: ratusan titik → hanya titik awal yang ditandai (garis sudah menunjukkan jejak)
   (o.markers === "start" && !o.closedDraft ? (o.vertices ?? []).slice(0, 1) : o.vertices ?? []).forEach((v, i) => f.push({ type: "Feature", properties: { kind: "vertex", label: String(i + 1), low: v.lowAccuracy }, geometry: { type: "Point", coordinates: [v.lng, v.lat] } }));

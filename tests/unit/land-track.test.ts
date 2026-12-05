@@ -32,7 +32,7 @@ test("JEJAK OTOMATIS: garis mengikuti langkah tanpa tombol; belokan ikut terekam
   assert.equal(s.vertices.length, 1, "diam di tempat tidak menambah titik");
   for (const [x, y] of walkSquare()) s = surveyReducer(s, { type: "FIX", fix: fixAt(x, y) });
   assert.ok(s.vertices.length > 50 && s.vertices.length < 120, `titik otomatis sepanjang jejak: ${s.vertices.length}`);
-  assert.equal(autoStepM(4), 2.4); assert.equal(autoStepM(null), 2);
+  assert.equal(autoStepM(4), 1.5); assert.equal(autoStepM(10), 3); assert.equal(autoStepM(40), 3, "dibatasi 3 m agar garis tetap mengikuti walau akurasi sedang"); assert.equal(autoStepM(null), 1.5);
 });
 
 test("JEJAK OTOMATIS: akurasi rendah dilewati (tidak dicatat diam-diam) dan diberi tahu; manual tetap butuh tombol", () => {
@@ -82,6 +82,12 @@ test("track: Douglas–Peucker mempertahankan sudut; removeLoops memilih bagian 
 test("peta mode jejak: hanya titik awal ditandai + garis bantu penutup; mode manual menandai semua titik", () => {
   const v = [vx(0, 0), vx(10, 0), vx(10, 10), vx(0, 10)];
   const auto = buildMapData({ vertices: v, markers: "start" });
+  const [clng, clat] = P.toLngLat(5, 12);
+  const live = buildMapData({ vertices: v, markers: "start", current: { lng: clng, lat: clat } });
+  const track = live.features.find((f) => f.properties.kind === "draft" && f.properties.label !== "penutup")!;
+  assert.deepEqual((track.geometry as { coordinates: number[][] }).coordinates.at(-1), [clng, clat], "garis tersambung ke posisi sekarang");
+  const one = buildMapData({ vertices: [v[0]!], markers: "start", current: { lng: clng, lat: clat } });
+  assert.equal(one.features.filter((f) => f.geometry.type === "LineString").length, 1, "satu titik + posisi sekarang sudah membentuk garis");
   assert.equal(auto.features.filter((f) => f.properties.kind === "vertex").length, 1);
   assert.equal(auto.features.filter((f) => f.properties.label === "penutup").length, 1);
   const man = buildMapData({ vertices: v });

@@ -63,7 +63,7 @@ Dependensi produksi (`npm audit --omit=dev`, 2026-12-04): frontend 0 dan backend
 
 ## Prasyarat produksi yang belum terpenuhi
 
-1. Penanda tangan pilot (Super Admin/Admin Provinsi) belum mendaftarkan MFA (`SEC-MFA`).
+1. Penanda tangan pilot (dua akun Super Admin) belum mendaftarkan MFA (`SEC-MFA`).
 2. Staging S-01..S-15 belum dijalankan.
 3. Uji perangkat lapangan belum dilakukan.
 4. Kustodian kunci dan jangkar belum ditetapkan.

@@ -305,6 +305,13 @@ test("Q. batas provinsi: admin provinsi lain tidak melihat petani/lahan Provinsi
   await expect(page.locator("main")).toContainText(/tidak ditemukan|tidak berhak/i, { timeout: 20_000 });
   const ov = await request.get(`${API}/ipit/dashboard/overview`, { headers: { authorization: `Bearer ${await apiToken(request, email)}` } });
   expect((await ov.json()).summary.activeFarmers).toBe(0);
+  // Dasbor provinsi: wilayah dari sesi (Provinsi Lain, 0 petani); meminta Provinsi Demo → 403
+  const tok = await apiToken(request, email);
+  const own = await request.get(`${API}/ipit/dashboard/province`, { headers: { authorization: `Bearer ${tok}` } });
+  expect(own.status()).toBe(200); const oj = await own.json(); expect(oj.province).toBe("Provinsi Lain"); expect(oj.stats.farmers).toBe(0);
+  expect((await request.get(`${API}/ipit/dashboard/province?province=${encodeURIComponent("Provinsi Demo")}`, { headers: { authorization: `Bearer ${tok}` } })).status()).toBe(403);
+  await page.goto("/ipit/dashboard/provinsi");
+  await expect(page.getByRole("heading", { name: "Dashboard Provinsi Provinsi Lain" })).toBeVisible({ timeout: 20_000 });
 });
 
 test("R. penanganan galat: NIK yang sudah terdaftar dihentikan di wizard dengan pesan jelas; validasi server tampil di form", async ({ page }) => {

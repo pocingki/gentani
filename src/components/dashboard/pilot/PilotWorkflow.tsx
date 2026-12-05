@@ -48,7 +48,7 @@ function Export() {
   const go = async (kind: "md" | "json") => { setBusy(true); const x = kind === "md" ? await pilotService.reportMarkdown() : await pilotService.reportJson(); setBusy(false); setR(x); if (x.kind === "ok") saveBlob(x.data.blob, x.data.fileName); };
   return (
     <Card title="Laporan pilot" id="laporan-pilot">
-      <p className="text-sm text-muted">Ekspor seluruh tahapan, evidence (dengan hash), verifikasi, dan sign-off. Hanya Super Admin / Admin Provinsi.</p>
+      <p className="text-sm text-muted">Ekspor seluruh tahapan, evidence (dengan hash), verifikasi, dan sign-off. Hanya Super Admin.</p>
       <div className="flex flex-wrap gap-2"><button type="button" className={btn.outline} disabled={busy} onClick={() => go("md")}>Unduh laporan (Markdown)</button><button type="button" className={btn.outline} disabled={busy} onClick={() => go("json")}>Unduh laporan (JSON)</button></div>
       <ActionResult r={r} ok="Laporan diunduh." />
     </Card>
@@ -64,7 +64,7 @@ function Stage({ s, wf }: { s: StageState; wf: Workflow }) {
       </div>
       <p className="mt-1 text-sm text-muted">{s.description}</p>
       {s.reasons.length > 0 && <ul className="mt-2 list-disc pl-5 text-sm">{s.reasons.slice(0, 4).map((r) => <li key={r}>{r}</li>)}</ul>}
-      {s.id === "mfa" && <p className="mt-2 text-sm">Penanda tangan (Super Admin/Admin Provinsi) ber-MFA aktif: {wf.signerReadiness.ready}/{wf.signerReadiness.required}. Daftarkan MFA di <Link className="font-semibold text-leaf underline" href="/ipit/dashboard/keamanan">Keamanan Akun (MFA)</Link>.</p>}
+      {s.id === "mfa" && <p className="mt-2 text-sm">Penanda tangan (Super Admin) ber-MFA aktif: {wf.signerReadiness.ready}/{wf.signerReadiness.required}. Daftarkan MFA di <Link className="font-semibold text-leaf underline" href="/ipit/dashboard/keamanan">Keamanan Akun (MFA)</Link>.</p>}
       {s.tests.length > 0 && (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[34rem] text-sm">
@@ -88,7 +88,7 @@ function Signoff({ wf, onDone }: { wf: Workflow; onDone: () => void }) {
   const submit = async (e: React.FormEvent) => { e.preventDefault(); setBusy(true); const x = await pilotService.signoff(area, decision, note, { password: pw, otp }); setBusy(false); setR(x); setPw(""); setOtp(""); if (x.kind === "ok") { setNote(""); onDone(); } };
   return (
     <Card title="Sign-off pilot (berbasis hasil aktual)" id="signoff">
-      <p className="text-sm text-muted">Persetujuan area hanya diterima bila hasil aktual area PASS. Tes otomatis yang lulus tidak cukup. Sign-off terikat potret hasil; bila evidence berubah, sign-off lama kedaluwarsa. Setiap area membutuhkan persetujuan dari sejumlah penanda tangan berbeda (Super Admin/Admin Provinsi, kata sandi + MFA).</p>
+      <p className="text-sm text-muted">Persetujuan area hanya diterima bila hasil aktual area PASS. Tes otomatis yang lulus tidak cukup. Sign-off terikat potret hasil; bila evidence berubah, sign-off lama kedaluwarsa. Setiap area membutuhkan persetujuan dari sejumlah Super Admin berbeda (kata sandi + MFA).</p>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[34rem] text-sm">
           <thead><tr className="text-left text-xs uppercase text-muted"><th className="py-1 pr-3">Area</th><th className="py-1 pr-3">Hasil aktual</th><th className="py-1 pr-3">Sign-off</th><th className="py-1">Catatan</th></tr></thead>

@@ -157,7 +157,7 @@ Hasil: ______
 
 1. `MFA_REQUIRED=true` dan `PILOT_SIGNOFFS_REQUIRED` diisi (minimal 2 di produksi; server menolak start bila kurang).
 2. Uji dengan akun **sintetis** di staging:
-   - dua akun Super Admin/Admin Provinsi uji mendaftarkan MFA di **Dashboard → Keamanan Akun (MFA)** dengan **memindai QR** memakai aplikasi autentikator **nyata** di ponsel (bukan simulasi). Prosedur lengkap RA-01..RA-13: `docs/REAL-AUTHENTICATOR-VALIDATION.md`;
+   - dua akun Super Admin uji mendaftarkan MFA di **Dashboard → Keamanan Akun (MFA)** dengan **memindai QR** memakai aplikasi autentikator **nyata** di ponsel (bukan simulasi). Prosedur lengkap RA-01..RA-13: `docs/REAL-AUTHENTICATOR-VALIDATION.md`;
    - sign-off pilot (Dashboard → Pilot) tanpa MFA aktif → ditolak `MFA_ENROLLMENT_REQUIRED`; akun reviewer/pendamping → 403 `PILOT_SIGNER`;
    - OTP salah → ditolak; 5× salah → terkunci 15 menit;
    - drill pemulihan: satu akun memakai kode pemulihan → wajib daftar ulang, sign-off ditahan `MFA_RECOVERY_HOLD_HOURS`.

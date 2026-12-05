@@ -199,4 +199,4 @@ deploy/scripts/preflight.sh --host-only                                         
 
 **Setelah deploy:**
 - `preflight.sh` (lengkap) → tanpa FAIL teknis.
-- Tahap pilot "Kesiapan penanda tangan & MFA" tetap BLOCKED sampai ≥ `PILOT_SIGNOFFS_REQUIRED` akun Super Admin/Admin Provinsi mendaftarkan MFA (Dashboard → Keamanan Akun). Ini benar, bukan kegagalan deploy.
+- Tahap pilot "Kesiapan penanda tangan & MFA" tetap BLOCKED sampai ≥ `PILOT_SIGNOFFS_REQUIRED` akun Super Admin (akun berbeda) mendaftarkan MFA (Dashboard → Keamanan Akun). Ini benar, bukan kegagalan deploy.

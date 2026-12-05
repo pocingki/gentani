@@ -62,7 +62,7 @@ function EvidenceItem({ h, onDone }: { h: TestDetail["history"][number]; onDone:
       {h.reviews.map((v) => <p key={v.id} className="mt-1">Verifikasi: <strong>{v.decision === "accept" ? "DITERIMA" : "DITOLAK"}</strong> oleh {v.by} {utc(v.at)}{v.note ? ` — ${v.note}` : ""}</p>)}
       <p className="mt-1 break-all text-xs text-muted">Hash catatan #{h.seq}: {h.hash}</p>
       <div className="mt-3 space-y-2 border-t border-mist pt-3">
-        <label htmlFor={`rv-${h.id}`} className="block text-xs font-semibold">Verifikasi pihak kedua (Super Admin / Admin Provinsi, bukan pencatat)</label>
+        <label htmlFor={`rv-${h.id}`} className="block text-xs font-semibold">Verifikasi pihak kedua (Super Admin lain, bukan pencatat)</label>
         <input id={`rv-${h.id}`} value={note} maxLength={1000} onChange={(x) => setNote(x.target.value)} placeholder="Catatan (wajib bila menolak)" className={inputClass} />
         <div className="flex flex-wrap gap-2"><button type="button" className={btn.outline} disabled={busy} onClick={() => review("accept")}>Terima evidence</button><button type="button" className={btn.danger} disabled={busy || note.trim().length < 10} onClick={() => review("reject")}>Tolak</button></div>
         <ActionResult r={r} ok="Verifikasi tercatat." />

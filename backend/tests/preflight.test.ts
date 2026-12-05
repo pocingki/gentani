@@ -28,7 +28,8 @@ test("PREFLIGHT: konfigurasi mirip produksi + DB bersih + 2 penanda tangan ber-M
     AUDIT_ANCHOR_FILE: "/var/anchor/ipit.jsonl", AUDIT_ANCHOR_INTERVAL_MIN: "60", EMERGENCY_STOP_FILE: "/run/ipit/STOP", CONSENT_NOTICE_VERSION: "draft-0.1" });
   const w = await makeWorld({ cfg });
   q.run(w.d.db, "DELETE FROM users WHERE email LIKE '%@t.id' AND role <> 'super_admin'");
-  const pa = await createUser(w.d.db, { email: "pa2@t.id", name: "pa2", password: PW, role: "provincial_admin", province: "Jawa Barat" }, w.clock.t);
+  // Penanda tangan pilot = Super Admin (dua akun berbeda ber-MFA)
+  const pa = await createUser(w.d.db, { email: "sa2@t.id", name: "sa2", password: PW, role: "super_admin" }, w.clock.t);
   await enrollMfa(w, w.sa); await enrollMfa(w, pa);
   const r = await pilotPreflight({ ...w.d, cfg: { ...cfg, keyring: w.d.cfg.keyring } }, { migrationsDir: MIG });
   const fails = r.checks.filter((c) => c.status === "FAIL").map((c) => c.id);

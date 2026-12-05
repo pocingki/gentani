@@ -3,17 +3,19 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronRight } from "lucide-react";
-import { crumbsFor } from "@/content/dashboard-nav";
+import { crumbsFor, homeFor } from "@/content/dashboard-nav";
+import { useSession } from "./SessionContext";
 
 export function Breadcrumb() {
   const pathname = usePathname() ?? "";
-  const crumbs = crumbsFor(pathname);
+  const role = useSession().user.ipitRole;
+  const crumbs = crumbsFor(pathname, role);
 
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">
       <ol className="flex min-w-0 items-center gap-1.5 text-sm text-muted">
         <li className="hidden sm:block">
-          <Link href="/ipit/dashboard" className="hover:text-leaf">IPIT</Link>
+          <Link href={homeFor(role)} className="hover:text-leaf">IPIT</Link>
         </li>
         {crumbs.map((c, i) => {
           const last = i === crumbs.length - 1;

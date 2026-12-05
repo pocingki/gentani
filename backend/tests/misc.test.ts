@@ -40,7 +40,7 @@ test("dashboard: agregasi dari DB sesuai data yang diketahui, per cakupan peran;
   assert.equal(d.byType.reduce((x, t) => x + t.count, 0), 3); assert.equal(d.byRegion[0]!.province, "Jawa Barat"); assert.equal(d.byRegion[0]!.count, 3); assert.equal(d.byCompanion.find((x) => x.companionId === w.c1.id)!.reports, 2);
   assert.equal(d.source, "database"); assert.equal(d.containsDemoData, false); assert.ok(d.ai); assert.equal((d.ai as { results: number }).results, 12); assert.equal((d.ai as { manualFallback: number }).manualFallback, 0);
   void b;
-  const mine = dashboard(w.d, w.c1); assert.equal(mine.farmers, 1); assert.equal(mine.reports.total, 2); assert.equal(mine.ai, null); assert.deepEqual(mine.byCompanion, []);
+  assert.throws(() => dashboard(w.d, w.c1), /tidak berhak/, "pendamping memakai dasbor lapangan, bukan rekap operasi");
   const other = dashboard(w.d, w.rv2); assert.equal(other.farmers, 0); assert.equal(other.reports.total, 0);
   q.run(w.d.db, "UPDATE users SET email = 'x@demo.ipit.local' WHERE id = ?", w.c2.id); assert.equal(dashboard(w.d, w.sa).containsDemoData, true);
 });

@@ -30,6 +30,7 @@ import * as BU from "./units";
 import * as REG from "./registrations";
 import * as RC from "./registration-checks";
 import * as OV from "./overview";
+import * as DB_ from "./dashboards";
 import * as PL from "./pilot";
 import * as NT from "./notifications";
 import * as MFA from "./mfa";
@@ -298,6 +299,10 @@ export function buildRouter(d: Deps) {
   // ---- Dashboard & audit
   r.get("/ipit/dashboard/operations", (c) => ({ json: R.dashboard(d, c.user) }));
   r.get("/ipit/dashboard/overview", (c) => ({ json: OV.overview(d, c.user) }));
+  r.get("/ipit/dashboard/national", (c) => ({ json: DB_.national(d, c.user) }));
+  r.get("/ipit/dashboard/province", (c) => ({ json: DB_.province(d, c.user, c.query.get("province")) }));
+  r.get("/ipit/dashboard/field", (c) => ({ json: DB_.field(d, c.user) }));
+  r.get("/ipit/companions", (c) => ({ json: DB_.companions(d, c.user, c.query.get("province")) }));
   r.get("/ipit/notifications/unread-count", (c) => ({ json: NT.unreadCount(d, c.user) }));
   r.get("/ipit/notifications", (c) => ({ json: NT.listNotifications(d, c.user, { page: Number(c.query.get("page") ?? 1) || 1, pageSize: Number(c.query.get("pageSize") ?? 20) || 20, unreadOnly: c.query.get("unread") === "1" }) }));
   r.post("/ipit/notifications/read-all", (c) => ({ json: NT.markAllRead(d, c.user) }));

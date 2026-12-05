@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { PILOT_STATUSES, STATUS_TONE, evidenceErrors, localToUtcIso, type EvidenceInput } from "../../src/features/ipit/pilot/types";
 import { createPilotService } from "../../src/services/ipit/pilot/pilot.service";
-import { crumbsFor, fieldTestNav, findNavItem, navVisible } from "../../src/content/dashboard-nav";
+import { canAccessRoute, crumbsFor, findNavItem, navFor } from "../../src/content/dashboard-nav";
 
 const base: EvidenceInput = { testId: "D4", environment: "field", target: "HP-01", operator: "Penguji", executedAt: "2026-12-04T01:00:00.000Z", actual: "Akurasi median 8 m (5/5).", result: "PASS", appVersion: "rc1", attachments: [], references: [] };
 
@@ -35,9 +35,14 @@ test("PILOT-FE layanan: tanpa backend → unconfigured (tidak ada mode demo/pals
 });
 
 test("PILOT-FE UI: menu & breadcrumb; halaman ada; UI tidak menetapkan status sendiri dan tidak menyimpan kata sandi/OTP", () => {
-  const item = fieldTestNav.flatMap((g) => g.items).find((i) => i.label === "Pilot Terkendali")!;
-  for (const r of ["youth_companion", "reviewer", "provincial_admin", "super_admin"]) assert.equal(navVisible(item, { ipitRole: r }), true);
-  assert.equal(findNavItem(item.href)?.group.id, "uji-lapangan");
+  // Pilot Terkendali: HANYA Super Admin (menu & akses halaman); server juga menolak peran lain (403).
+  const href = "/ipit/dashboard/pilot";
+  assert.equal(findNavItem(href, "super_admin")?.group.id, "kesiapan");
+  for (const r of ["youth_companion", "reviewer", "provincial_admin"]) {
+    assert.ok(!navFor(r).flatMap((g) => g.items).some((i) => i.href === href), r);
+    for (const p of [href, `${href}/S-01`]) assert.equal(canAccessRoute(p, r), false, `${r} ${p}`);
+  }
+  assert.equal(canAccessRoute(`${href}/S-01`, "super_admin"), true);
   assert.deepEqual(crumbsFor("/ipit/dashboard/pilot/S-01").map((c) => c.label), ["Pilot Terkendali", "S-01"]);
   assert.ok(existsSync("src/app/ipit/dashboard/pilot/page.tsx") && existsSync("src/app/ipit/dashboard/pilot/[id]/page.tsx"));
   const src = ["PilotWorkflow", "PilotTestDetail", "shared"].map((f) => readFileSync(`src/components/dashboard/pilot/${f}.tsx`, "utf8")).join("\n");

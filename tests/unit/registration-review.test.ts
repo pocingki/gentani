@@ -4,7 +4,7 @@ import { createAdminService } from "../../src/services/ipit/admin/admin.service"
 import { createRegistrationStatusService } from "../../src/services/ipit/registration-status.service";
 import { createSessionService } from "../../src/services/ipit/dashboard/session.service";
 import { ALLOWED_DECISIONS, REVISABLE_FIELDS, isRevisableField } from "../../src/features/ipit/registration-review";
-import { adminNav, crumbsFor, navVisible } from "../../src/content/dashboard-nav";
+import { crumbsFor, navFor } from "../../src/content/dashboard-nav";
 
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
@@ -78,7 +78,7 @@ test("sesi: mustChangePassword diteruskan; menu Pendaftaran tampil untuk Admin P
   stub(200, { name: "P", email: "p@t.id", accountStatus: "aktif", role: "pemuda-pendamping", ipitRole: "youth_companion", mustChangePassword: true });
   const s = await createSessionService("https://api.test").getSession();
   assert.equal(s.kind, "ok"); if (s.kind === "ok") assert.equal(s.user.mustChangePassword, true);
-  const labels = (role: "provincial_admin" | "reviewer") => adminNav.flatMap((g) => g.items).filter((i) => navVisible(i, { ipitRole: role })).map((i) => i.label);
+  const labels = (role: "provincial_admin" | "reviewer") => navFor(role).flatMap((g) => g.items).map((i) => i.label);
   assert.ok(labels("provincial_admin").includes("Pendaftaran Pemuda"));
   assert.ok(!labels("reviewer").includes("Pendaftaran Pemuda"));
   assert.deepEqual(crumbsFor("/ipit/dashboard/pendaftaran/abc").map((c) => c.label), ["Pendaftaran Pemuda", "Detail"]);

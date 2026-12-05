@@ -1,9 +1,13 @@
-import type { DashboardOverview, NotificationList, NotificationPreview, ServiceResult } from "@/features/ipit/dashboard/types";
+import type { CompanionRow, DashboardOverview, FieldDashboard, NationalDashboard, NotificationList, NotificationPreview, ProvinceDashboard, ServiceResult } from "@/features/ipit/dashboard/types";
 import { ApiError, apiFetch, IPIT_API_URL, serverMessage } from "../api-client";
 
 /**
  * Layanan data dashboard — seluruhnya dari backend IPIT (sesi cookie). Tidak ada data pengganti.
  *   GET  /ipit/dashboard/overview            → DashboardOverview (dihitung server dalam cakupan sesi)
+ *   GET  /ipit/dashboard/national            → NationalDashboard (Super Admin)
+ *   GET  /ipit/dashboard/province?province=  → ProvinceDashboard (Admin Provinsi: provinsinya; Super Admin: wajib memilih)
+ *   GET  /ipit/dashboard/field               → FieldDashboard (Pemuda Pendamping)
+ *   GET  /ipit/companions?province=          → { items: CompanionRow[] } (Super Admin / Admin Provinsi)
  *   GET  /ipit/notifications/unread-count    → { count }
  *   GET  /ipit/notifications?page&pageSize&unread=1 → NotificationList
  *   POST /ipit/notifications/:id/read        → tandai dibaca
@@ -34,8 +38,33 @@ function failure<T>(err: unknown, what = "Data dashboard"): ServiceResult<T> {
 }
 const BAD = { kind: "error" as const, message: "Format data dari server tidak dikenali." };
 
+const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object";
+const isStats = (x: unknown) => isObj(x) && typeof x.farmers === "number" && isObj(x.companions) && typeof x.reports === "number" && isObj(x.reportsByReview);
+const isCompanion = (x: unknown): x is CompanionRow => isObj(x) && typeof x.id === "string" && typeof x.name === "string" && typeof x.activeFarmers === "number";
+const isNational = (x: unknown): x is NationalDashboard => isObj(x) && x.scope === "national" && isStats(x.totals) && Array.isArray(x.byProvince) && isObj(x.accounts);
+const isProvince = (x: unknown): x is ProvinceDashboard => isObj(x) && x.scope === "province" && typeof x.province === "string" && isStats(x.stats) && Array.isArray(x.companions) && x.companions.every(isCompanion);
+const isField = (x: unknown): x is FieldDashboard => isObj(x) && x.scope === "field" && typeof x.farmers === "number" && Array.isArray(x.landsToSurvey) && Array.isArray(x.corrections) && isObj(x.reportsByStatus);
+
 export function createDashboardService(apiUrl: string) {
   return {
+    async getNational(): Promise<ServiceResult<NationalDashboard>> {
+      try { const d = await apiFetch<unknown>(apiUrl, "/ipit/dashboard/national"); return isNational(d) ? { kind: "ok", data: d } : BAD; }
+      catch (err) { return failure(err, "Dasbor nasional"); }
+    },
+    async getProvince(province?: string): Promise<ServiceResult<ProvinceDashboard>> {
+      const qs = province ? `?province=${encodeURIComponent(province)}` : "";
+      try { const d = await apiFetch<unknown>(apiUrl, `/ipit/dashboard/province${qs}`); return isProvince(d) ? { kind: "ok", data: d } : BAD; }
+      catch (err) { return failure(err, "Dasbor provinsi"); }
+    },
+    async getField(): Promise<ServiceResult<FieldDashboard>> {
+      try { const d = await apiFetch<unknown>(apiUrl, "/ipit/dashboard/field"); return isField(d) ? { kind: "ok", data: d } : BAD; }
+      catch (err) { return failure(err, "Dasbor lapangan"); }
+    },
+    async listCompanions(province?: string): Promise<ServiceResult<CompanionRow[]>> {
+      const qs = province ? `?province=${encodeURIComponent(province)}` : "";
+      try { const d = await apiFetch<{ items?: unknown }>(apiUrl, `/ipit/companions${qs}`); return Array.isArray(d?.items) && d.items.every(isCompanion) ? { kind: "ok", data: d.items } : BAD; }
+      catch (err) { return failure(err, "Daftar pendamping"); }
+    },
     async getOverview(): Promise<ServiceResult<DashboardOverview>> {
       try {
         const data = await apiFetch<unknown>(apiUrl, "/ipit/dashboard/overview");

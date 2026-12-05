@@ -297,7 +297,7 @@ paths:
   /ipit/pilot/workflow:
     get:
       tags: [Pilot]
-      summary: "Workflow Controlled Pilot (9 tahap, status NOT STARTED/BLOCKED/READY/IN PROGRESS/PASS/FAIL/NOT VERIFIED) DIHITUNG dari kesiapan infrastruktur, hasil uji aktual, dan evidence append-only; kesiapan penanda tangan ber-MFA; area sign-off. Semua peran IPIT"
+      summary: "Workflow Controlled Pilot (9 tahap, status NOT STARTED/BLOCKED/READY/IN PROGRESS/PASS/FAIL/NOT VERIFIED) DIHITUNG dari kesiapan infrastruktur, hasil uji aktual, dan evidence append-only; kesiapan penanda tangan ber-MFA; area sign-off. HANYA Super Admin (peran lain 403)"
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       responses:
         "200": { description: OK }
@@ -356,7 +356,7 @@ paths:
   /ipit/pilot/evidence/{id}/review:
     post:
       tags: [Pilot]
-      summary: "Verifikasi evidence oleh pihak kedua (super admin / admin provinsi, BUKAN pencatat; ditegakkan trigger DB). Body: decision accept|reject, note (wajib saat reject)"
+      summary: "Verifikasi evidence oleh pihak kedua (Super Admin lain, BUKAN pencatat; ditegakkan trigger DB). Body: decision accept|reject, note (wajib saat reject)"
       parameters: [{ $ref: "#/components/parameters/Id" }]
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       requestBody: { content: { application/json: { schema: { type: object } } } }
@@ -371,7 +371,7 @@ paths:
   /ipit/pilot/signoffs:
     post:
       tags: [Pilot]
-      summary: "Sign-off area pilot (Super Admin atau Admin Provinsi; selain itu 403 PILOT_SIGNER). Body: area, decision approve|reject, note, password (re-autentikasi), otp (TOTP step-up). approve ditolak 409 PILOT_AREA_NOT_PASS bila hasil aktual area belum PASS; sign-off terikat potret hasil (kedaluwarsa bila evidence berubah). Jumlah penanda tangan berbeda per area = PILOT_SIGNOFFS_REQUIRED"
+      summary: "Sign-off area pilot (HANYA Super Admin; selain itu 403 PILOT_SIGNER). Body: area, decision approve|reject, note, password (re-autentikasi), otp (TOTP step-up). approve ditolak 409 PILOT_AREA_NOT_PASS bila hasil aktual area belum PASS; sign-off terikat potret hasil (kedaluwarsa bila evidence berubah). Jumlah penanda tangan berbeda per area = PILOT_SIGNOFFS_REQUIRED"
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       requestBody: { content: { application/json: { schema: { type: object } } } }
       responses:
@@ -386,7 +386,7 @@ paths:
   /ipit/pilot/integrity:
     get:
       tags: [Pilot]
-      summary: "Verifikasi rantai hash evidence + hash lampiran di penyimpanan (super admin / admin provinsi)"
+      summary: "Verifikasi rantai hash evidence + hash lampiran di penyimpanan (HANYA Super Admin)"
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       responses:
         "200": { description: OK }
@@ -395,7 +395,7 @@ paths:
   /ipit/pilot/report:
     get:
       tags: [Pilot]
-      summary: "Laporan pilot (super admin / admin provinsi): JSON (bawaan) atau Markdown (?format=md, unduhan). Tahapan, keputusan DEC, sign-off, seluruh evidence + hash, status reward produksi. Tercatat di audit"
+      summary: "Laporan pilot (HANYA Super Admin): JSON (bawaan) atau Markdown (?format=md, unduhan). Tahapan, sign-off, seluruh evidence + hash, status reward produksi. Tercatat di audit"
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       parameters: [{ name: format, in: query, required: false, schema: { type: string, enum: [json, md] } }]
       responses:
@@ -1045,7 +1045,7 @@ paths:
   /ipit/dashboard/operations:
     get:
       tags: [Operasi]
-      summary: "Dasbor operasi (agregasi DB sesuai cakupan)"
+      summary: "Dasbor operasi (agregasi DB sesuai cakupan). Super Admin, Admin Provinsi (provinsinya), Reviewer; Pemuda Pendamping 403 (memakai /ipit/dashboard/field)"
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       responses:
         "200": { description: OK }
@@ -1452,7 +1452,45 @@ paths:
     get:
       tags: [Dashboard]
       summary: "Ringkasan dashboard (DashboardOverview)"
-      description: "Dihitung dari data dalam cakupan sesi. notifications selalu [] (backend belum memiliki modul notifikasi)."
+      description: "Dihitung dari data dalam cakupan sesi."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/dashboard/national:
+    get:
+      tags: [Dashboard]
+      summary: "Dasbor nasional — HANYA Super Admin: total & rincian per provinsi, akun per peran, verifikasi/koreksi, reward, pendaftaran"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/dashboard/province:
+    get:
+      tags: [Dashboard]
+      summary: "Dasbor provinsi — Admin Provinsi: provinsi akun (province lain → 403); Super Admin: ?province= wajib. Statistik + pemuda pendamping"
+      parameters: [{ name: province, in: query, required: false, schema: { type: string } }]
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/dashboard/field:
+    get:
+      tags: [Dashboard]
+      summary: "Dasbor lapangan — HANYA Pemuda Pendamping: petani dampingan (penugasan aktif), lahan & survei, unit usaha, laporan, koreksi, notifikasi"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/companions:
+    get:
+      tags: [Dashboard]
+      summary: "Daftar pemuda pendamping (baca; tanpa email/NIK) — Super Admin semua/?province=, Admin Provinsi provinsinya (province lain → 403)"
+      parameters: [{ name: province, in: query, required: false, schema: { type: string } }]
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       responses:
         "200": { description: OK }

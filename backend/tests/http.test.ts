@@ -43,7 +43,15 @@ test("RBAC server-side: matriks peran × endpoint", async () => {
       ["GET", "/ipit/review/queue", undefined, { "sa@t.id": 200, "pa@t.id": 200, "rv@t.id": 200, "c1@t.id": 403 }],
       ["POST", "/ipit/activity-reports", baseInput(s.f.id), { "sa@t.id": 403, "pa@t.id": 403, "rv@t.id": 403, "c1@t.id": 201 }],
       ["GET", "/ipit/rewards/ledger", undefined, { "sa@t.id": 200, "pa@t.id": 200, "rv@t.id": 200, "c1@t.id": 200 }],
-      ["GET", "/ipit/dashboard/operations", undefined, { "sa@t.id": 200, "pa@t.id": 200, "rv@t.id": 200, "c1@t.id": 200 }],
+      ["GET", "/ipit/dashboard/operations", undefined, { "sa@t.id": 200, "pa@t.id": 200, "rv@t.id": 200, "c1@t.id": 403 }],
+      // Dasbor per peran & daftar pendamping: hanya peran yang berwenang (sumber peran = sesi server)
+      ["GET", "/ipit/dashboard/national", undefined, { "sa@t.id": 200, "pa@t.id": 403, "rv@t.id": 403, "c1@t.id": 403 }],
+      ["GET", "/ipit/dashboard/province?province=Jawa%20Barat", undefined, { "sa@t.id": 200, "pa@t.id": 200, "rv@t.id": 403, "c1@t.id": 403 }],
+      ["GET", "/ipit/dashboard/field", undefined, { "sa@t.id": 403, "pa@t.id": 403, "rv@t.id": 403, "c1@t.id": 200 }],
+      ["GET", "/ipit/companions", undefined, { "sa@t.id": 200, "pa@t.id": 200, "rv@t.id": 403, "c1@t.id": 403 }],
+      // Pilot Terkendali: hanya Super Admin
+      ["GET", "/ipit/pilot/workflow", undefined, { "sa@t.id": 200, "pa@t.id": 403, "rv@t.id": 403, "c1@t.id": 403 }],
+      ["GET", "/ipit/pilot/report", undefined, { "sa@t.id": 200, "pa@t.id": 403, "rv@t.id": 403, "c1@t.id": 403 }],
       ["POST", `/ipit/farmers/${s.f.id}/reveal-nik`, { reason: "verifikasi dokumen resmi" }, { "sa@t.id": 200, "pa@t.id": 403, "rv@t.id": 403, "c1@t.id": 403 }],
       ["POST", `/ipit/farmers/${s.f.id}/assignments`, { companionId: w.c2.id, reason: "uji penugasan" }, { "sa@t.id": 200, "pa@t.id": 200, "rv@t.id": 403, "c1@t.id": 403 }],
     ];

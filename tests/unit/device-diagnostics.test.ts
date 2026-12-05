@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import {
   APP_DATABASES, buildReport, clockSkew, collectEnvironment, countLocalDrafts, describeCapture, idbRoundTrip, redactSamples, sampleGeolocation, summarizeAccuracy, type GeoSample,
 } from "../../src/features/ipit/diagnostics/device-diagnostics";
-import { findNavItem, navVisible, fieldTestNav } from "../../src/content/dashboard-nav";
+import { canAccessRoute, findNavItem, navFor } from "../../src/content/dashboard-nav";
 
 test("DIAG IndexedDB: basis aplikasi yang BELUM ADA tidak pernah dibuka (mencegah skema rusak); tanpa databases() → dilewati", async () => {
   let opened: string[] = [];
@@ -48,11 +48,12 @@ test("DIAG jam, kamera, lingkungan, laporan: selisih jam > 30 dtk ditandai; foto
   assert.equal(rep.kind, "IPIT-DEVICE-DIAGNOSTIC/1"); assert.equal(rep.deviceLabel.length, 40); assert.equal(rep.createdAt, srv);
 });
 
-test("DIAG UI: menu untuk semua peran IPIT; halaman ada; tidak mengirim data (tanpa POST/unggah), foto tidak disimpan", () => {
-  const item = fieldTestNav.flatMap((g) => g.items).find((i) => i.label === "Diagnostik Perangkat")!; assert.equal(findNavItem(item.href)?.group.id, "uji-lapangan");
-  assert.match(readFileSync("src/components/dashboard/shell/Sidebar.tsx", "utf8"), /...fieldTestNav/, "tampil di sidebar");
-  for (const r of ["youth_companion", "reviewer", "provincial_admin", "super_admin"]) assert.equal(navVisible(item, { ipitRole: r }), true, r);
-  assert.equal(navVisible(item, {}), false);
+test("DIAG UI: menu Uji Perangkat hanya Super Admin; halaman ada; tidak mengirim data (tanpa POST/unggah), foto tidak disimpan", () => {
+  const href = "/ipit/dashboard/diagnostik-perangkat";
+  assert.equal(findNavItem(href, "super_admin")?.group.id, "kesiapan");
+  const inNav = (r: string) => navFor(r).flatMap((g) => g.items).some((i) => i.href === href);
+  assert.equal(inNav("super_admin"), true);
+  for (const r of ["youth_companion", "reviewer", "provincial_admin", undefined]) { assert.equal(inNav(r as string), false, String(r)); assert.equal(canAccessRoute(href, r), false, String(r)); }
   assert.ok(existsSync("src/app/ipit/dashboard/diagnostik-perangkat/page.tsx"));
   const src = readFileSync("src/components/dashboard/diagnostics/DeviceDiagnostics.tsx", "utf8") + readFileSync("src/features/ipit/diagnostics/device-diagnostics.ts", "utf8");
   assert.ok(!/method:\s*"(POST|PUT|PATCH|DELETE)"|FormData|sendBeacon|localStorage|sessionStorage|console\.log/.test(src), "tidak mengirim/menyimpan data");

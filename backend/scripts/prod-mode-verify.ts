@@ -50,7 +50,7 @@ async function main() {
   // 2. DB sintetis: migrasi + akun (tanpa akun demo)
   mkdirSync(join(root, "data"), { recursive: true });
   const db = openDb(env.DATABASE_PATH!); const applied = migrate(db);
-  for (const [email, role, prov] of [["sa@verif.invalid", "super_admin", null], ["ap1@verif.invalid", "reviewer", "Jawa Barat"], ["ap2@verif.invalid", "provincial_admin", "Jawa Barat"], ["c1@verif.invalid", "youth_companion", "Jawa Barat"]] as const)
+  for (const [email, role, prov] of [["sa@verif.invalid", "super_admin", null], ["ap1@verif.invalid", "reviewer", "Jawa Barat"], ["ap2@verif.invalid", "super_admin", null], ["pa@verif.invalid", "provincial_admin", "Jawa Barat"], ["c1@verif.invalid", "youth_companion", "Jawa Barat"]] as const)
     await createUser(db, { email, name: email.split("@")[0]!, password: PW, role, province: prov });
   db.close();
   add("DB-MIGRATE", applied.length >= 16 && applied.includes("016_remove_owner_decisions.sql"), `${applied.length} migrasi diterapkan (termasuk 016)`);
@@ -79,10 +79,12 @@ async function main() {
     const tc = await token("c1@verif.invalid"), tsa = await token("sa@verif.invalid");
     add("RBAC", (await call("GET", "/ipit/admin/users", { token: tc })).status === 403 && (await call("GET", "/ipit/admin/users", { token: tsa })).status === 200 && (await call("GET", "/ipit/governance/decisions", { token: tsa })).status === 404, "pendamping 403 ke admin; super admin 200; API keputusan pemilik sudah tidak ada (404)");
 
-    // 4. Step-up MFA (kata sandi + TOTP) pada sign-off pilot: penanda tangan = Super Admin / Admin Provinsi; reviewer ditolak
-    const tap1 = await token("ap1@verif.invalid"), tap2 = await token("ap2@verif.invalid");
+    // 4. Step-up MFA (kata sandi + TOTP) pada sign-off pilot: penanda tangan = Super Admin (dua akun berbeda); reviewer & Admin Provinsi ditolak
+    const tap1 = await token("ap1@verif.invalid"), tap2 = await token("ap2@verif.invalid"), tpa = await token("pa@verif.invalid");
     const so = (t: string, otp?: string) => call("POST", "/ipit/pilot/signoffs", { token: t, body: { area: "sop", decision: "reject", note: "Sign-off SINTETIS untuk verifikasi mode produksi", password: PW, ...(otp ? { otp } : {}) } });
     const notSigner = await so(tap1, "000000");
+    const paNotSigner = await so(tpa, "000000");
+    const paPilot = await call("GET", "/ipit/pilot/workflow", { token: tpa });
     const noMfa = await so(tap2);
     const secrets: string[] = []; let enrolled = true;
     for (const t of [tap2, tsa]) {
@@ -95,8 +97,8 @@ async function main() {
     const badOtp = await so(tap2, "000000" === totp(secrets[0]!, next()) ? "000001" : "000000");
     const good = await so(tap2, totp(secrets[0]!, next()));
     const replay = await so(tap2, totp(secrets[0]!, next()));
-    add("MFA-STEP-UP", notSigner.json?.code === "PILOT_SIGNER" && badOtp.json?.code === "MFA_INVALID" && good.status === 201 && replay.json?.code === "MFA_INVALID",
-      `reviewer ${notSigner.json?.code}; OTP salah ${badOtp.json?.code}; OTP benar ${good.status}; OTP dipakai ulang ${replay.json?.code}`);
+    add("MFA-STEP-UP", notSigner.json?.code === "PILOT_SIGNER" && paNotSigner.json?.code === "PILOT_SIGNER" && paPilot.status === 403 && badOtp.json?.code === "MFA_INVALID" && good.status === 201 && replay.json?.code === "MFA_INVALID",
+      `reviewer ${notSigner.json?.code}; Admin Provinsi ${paNotSigner.json?.code} (pilot ${paPilot.status}); OTP salah ${badOtp.json?.code}; OTP benar ${good.status}; OTP dipakai ulang ${replay.json?.code}`);
     // Kuorum sign-off: PILOT_SIGNOFFS_REQUIRED=2 terbaca di setiap area & kesiapan penanda tangan; approve ditolak tanpa hasil aktual PASS
     const notPass = await call("POST", "/ipit/pilot/signoffs", { token: tsa, body: { area: "sop", decision: "approve", note: "Sign-off SINTETIS untuk verifikasi mode produksi", password: PW, otp: totp(secrets[1]!, next()) } });
     const wf = (await call("GET", "/ipit/pilot/workflow", { token: tsa })).json as { areas?: { id: string; required: number; approvals: unknown[]; rejections: unknown[] }[]; signerReadiness?: { required: number; ready: number }; stages?: { id: string }[]; pilotComplete?: boolean } | null;

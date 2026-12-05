@@ -28,7 +28,7 @@ async function token(request: APIRequestContext, email: string, password = SEED_
 test("menu: hanya modul yang benar-benar ada; Administrasi tampil untuk Super Admin", async ({ page }) => {
   await login(page, "admin");
   const nav = page.locator("aside[aria-label='Menu dashboard']");
-  for (const label of ["Pengguna", "Pendaftaran Pemuda", "Notifikasi", "Profil dan Pengaturan"]) await expect(nav.getByRole("link", { name: label, exact: true })).toBeVisible();
+  for (const label of ["Dashboard Nasional", "Manajemen Akun", "Pendaftaran Pemuda", "Pilot Terkendali", "Notifikasi", "Profil dan Pengaturan"]) await expect(nav.getByRole("link", { name: label, exact: true })).toBeVisible();
   for (const gone of ["AGRI Market", "Academy", "Kebutuhan dan Bantuan", "Insentif dan Penarikan"]) await expect(nav.getByRole("link", { name: gone })).toHaveCount(0);
   await expect(page.getByText(/mode demo|\(Demo\)/i)).toHaveCount(0);
   // Sisi pendamping (tanpa menu Administrasi) diperiksa pada akun baru di tes berikut — tidak menambah login akun seed (batas 10/menit per akun).

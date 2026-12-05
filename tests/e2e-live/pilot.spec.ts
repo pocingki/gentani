@@ -43,8 +43,8 @@ test("pilot: evidence CI + verifikasi pihak kedua tetap NOT VERIFIED; BLOCKED de
   // pencatat tidak dapat memverifikasi sendiri
   await p.getByRole("button", { name: "Terima evidence" }).click();
   await expect(p.getByText(/pihak kedua, bukan pencatat/)).toBeVisible();
-  // admin provinsi menerima → tetap NOT VERIFIED karena lingkungan otomatis
-  const pa = await as(browser, "admin-provinsi");
+  // Super Admin LAIN menerima → tetap NOT VERIFIED karena lingkungan otomatis
+  const pa = await as(browser, "admin-2");
   await pa.page.goto("/ipit/dashboard/pilot/S-07");
   await pa.page.getByRole("button", { name: "Terima evidence" }).click();
   await expect(pa.page.getByText("Verifikasi tercatat.")).toBeVisible();

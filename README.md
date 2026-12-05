@@ -78,6 +78,23 @@ Dokumen, batas ukuran/tipe file, opsi pendidikan/aktivitas, dan teks persetujuan
 adalah default teknis agar form berfungsi. Ubah sesuai ketentuan resmi GENTANI dan tinjau teks persetujuan
 bersama pihak hukum. Persyaratan tambahan untuk halaman `/ipit`: `additionalProgramTerms`.
 
+## Dashboard & menu per peran (berlaku sekarang)
+
+Tidak ada dashboard generik. `/ipit/dashboard` (tujuan login) mengarahkan ke dashboard peran dari **sesi server**:
+
+| Peran | Beranda | Cakupan data (ditegakkan server) | Menu khusus |
+|---|---|---|---|
+| Super Admin | `/ipit/dashboard/nasional` | semua provinsi | Manajemen Akun, Pemuda Pendamping, Pendaftaran, data seluruh provinsi, Verifikasi & Koreksi, Monitoring Reward, Rekap, Jejak Audit, **Pilot Terkendali**, **Uji Perangkat**, MFA |
+| Admin Provinsi | `/ipit/dashboard/provinsi` | provinsi akun saja (provinsi lain → 403/404) | Pemuda Pendamping, Pendaftaran, Petani/Lahan/Unit/Laporan provinsi, Verifikasi & Koreksi, Reward & Rekap provinsi |
+| Pemuda Pendamping | `/ipit/dashboard/lapangan` | petani dengan penugasan aktif miliknya (lainnya → 404) | Petani Dampingan, Lahan & Survei GPS, Unit Usaha & Komoditas, Laporan Aktivitas (draf offline), Reward Saya |
+| Reviewer (pendukung) | `/ipit/dashboard/tinjauan` | wilayah tinjauan | Antrean Tinjauan, data baca, Rekap |
+
+- Sumber tunggal menu, beranda, dan aturan akses halaman: `src/content/dashboard-nav.ts` (`navFor`, `homeFor`, `canAccessRoute`, default-deny). Shell tidak merender halaman di luar kewenangan peran.
+- Endpoint: `GET /ipit/dashboard/national` (Super Admin), `GET /ipit/dashboard/province` (Admin Provinsi; Super Admin `?province=`), `GET /ipit/dashboard/field` (Pemuda Pendamping), `GET /ipit/companions` (Super Admin/Admin Provinsi). Izin di `backend/src/auth.ts` (`PERMISSIONS`).
+- Pilot Terkendali (validasi staging, evidence, verifikasi pihak kedua, laporan, sign-off) **hanya Super Admin**: sign-off & verifikasi pihak kedua memerlukan dua akun Super Admin berbeda ber-MFA.
+- Backup, restore, dan emergency stop hanya lewat CLI server (`deploy/scripts`), tidak ada di antarmuka web.
+- Uji: `backend/tests/role-dashboards.test.ts`, matriks RBAC `backend/tests/http.test.ts`, `tests/unit/nav.test.ts`, `tests/e2e-live/roles.spec.ts`.
+
 ## Phase 03A — IPIT Operational Dashboard Shell
 
 **Cakupan:** shell dashboard (sidebar, header, menu pengguna, akses notifikasi, breadcrumb), halaman overview, dan

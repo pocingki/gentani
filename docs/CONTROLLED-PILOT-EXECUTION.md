@@ -19,7 +19,7 @@
 |---|---|---|
 | 1 | Kesiapan infrastruktur | S-01, S-04, S-05, INF-01..03 |
 | 2 | Deployment staging | S-02, S-03, S-06 (migrasi, login/sesi, RBAC, CSRF), S-07, S-11..S-14 |
-| 3 | Kesiapan penanda tangan & MFA | **Dihitung**: jumlah Super Admin/Admin Provinsi aktif dengan MFA aktif dan tanpa masa tahan ≥ `PILOT_SIGNOFFS_REQUIRED`. Ditambah S-15 |
+| 3 | Kesiapan penanda tangan & MFA | **Dihitung**: jumlah Super Admin aktif dengan MFA aktif dan tanpa masa tahan ≥ `PILOT_SIGNOFFS_REQUIRED`. Ditambah S-15 |
 | 4 | Backup & restore | S-08, S-09 (host berbeda), S-10 |
 | 5 | Autentikator nyata | RA-01..RA-13 |
 | 6 | Android | D1–D15 |
@@ -83,7 +83,7 @@ Data yang ditolak (422 `PILOT_SENSITIVE_DATA`, di isian **dan** isi lampiran tek
 ## 4. Sign-off
 
 - Ada 6 area: staging, MFA, Android & alur lapangan, backup/restore, SOP, dan operator.
-- Siapa yang boleh: **Super Admin atau Admin Provinsi**, dengan kata sandi + MFA (step-up). Peran lain → 403 `PILOT_SIGNER`.
+- Siapa yang boleh: **hanya Super Admin** (akun berbeda sebanyak `PILOT_SIGNOFFS_REQUIRED`), dengan kata sandi + MFA (step-up). Admin Provinsi, Reviewer, Pemuda Pendamping → 403 (`PILOT_SIGNER` untuk sign-off; seluruh endpoint & halaman Pilot Terkendali hanya Super Admin).
 - `approve` ditolak `409 PILOT_AREA_NOT_PASS` bila hasil aktual area belum PASS. Tes otomatis yang lulus tidak pernah cukup karena tidak menghasilkan evidence `staging`/`field`.
 - Sign-off terikat **potret hasil area** (`snapshotHash`). Bila evidence atau status berubah, sign-off lama **kedaluwarsa**.
 - Jumlah penanda tangan berbeda per area = `PILOT_SIGNOFFS_REQUIRED` (min. 2 di produksi).

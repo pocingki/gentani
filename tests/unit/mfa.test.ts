@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createMfaService } from "../../src/services/ipit/account/mfa.service";
 import { errorText, isOtp, isSafeQrDataUri } from "../../src/features/ipit/account/mfa";
-import { dashboardNav, adminNav, fieldTestNav, findNavItem, navVisible, operationsNav, securityNav } from "../../src/content/dashboard-nav";
+import { IPIT_ROLES, ROLE_NAV, findNavItem, navFor } from "../../src/content/dashboard-nav";
 
 const realFetch = globalThis.fetch;
 function mockFetch(status: number, body: unknown, spy?: (init: RequestInit) => void) {
@@ -45,10 +45,10 @@ test("MFA-FE pemetaan galat: sesi berakhir, forbidden, kode MFA, emergency stop,
 });
 
 test("MFA-FE menu: Keamanan Akun (MFA) untuk semua peran IPIT; tidak ada menu Keputusan Pemilik; halaman ada", () => {
-  const items = securityNav.flatMap((g) => g.items); const mfa = items.find((i) => i.label === "Keamanan Akun (MFA)")!;
-  assert.equal(navVisible(mfa, { ipitRole: "youth_companion" }), true); assert.equal(navVisible(mfa, {}), false, "mode demo / peran tak dikenal");
-  for (const i of items) { assert.ok(existsSync(`src/app/ipit/dashboard${i.href.replace("/ipit/dashboard", "")}/page.tsx`), i.href); assert.equal(findNavItem(i.href)?.item.label, i.label); }
-  const all = [...dashboardNav, ...operationsNav, ...securityNav, ...fieldTestNav, ...adminNav].flatMap((g) => g.items);
+  for (const r of IPIT_ROLES) { const mfa = navFor(r).flatMap((g) => g.items).find((i) => i.label === "Keamanan Akun (MFA)"); assert.ok(mfa, r); assert.equal(findNavItem(mfa!.href, r)?.item.label, mfa!.label); }
+  assert.ok(!navFor(undefined).flatMap((g) => g.items).some((i) => i.label === "Keamanan Akun (MFA)"), "peran tak dikenal");
+  assert.ok(existsSync("src/app/ipit/dashboard/keamanan/page.tsx"));
+  const all = IPIT_ROLES.flatMap((r) => ROLE_NAV[r]).flatMap((g) => g.items);
   assert.ok(!all.some((i) => /keputusan/i.test(i.href) || /Keputusan Pemilik/.test(i.label)), "menu keputusan pemilik dihapus");
   assert.ok(!existsSync("src/app/ipit/dashboard/keputusan"), "halaman keputusan pemilik dihapus");
 });

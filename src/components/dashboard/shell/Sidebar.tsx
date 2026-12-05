@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { X } from "lucide-react";
 import { Logo } from "@/components/ui/Logo";
 import { cn } from "@/lib/cn";
-import { adminNav, dashboardNav, fieldTestNav, isActive, navVisible, operationsNav, securityNav } from "@/content/dashboard-nav";
+import { homeFor, isActive, navFor } from "@/content/dashboard-nav";
 import { useSession } from "./SessionContext";
 
 export type RailState = "auto" | "collapsed" | "expanded";
@@ -41,10 +41,8 @@ export function Sidebar({
   const pathname = usePathname() ?? "";
   const label = railLabel[rail];
   const user = useSession().user;
-  // Menu tinjauan/operasi/keamanan hanya muncul bila backend memberi peran IPIT yang berhak.
-  const groups = [...dashboardNav.slice(0, -1), ...operationsNav, ...securityNav, ...fieldTestNav, ...adminNav, ...dashboardNav.slice(-1)]
-    .map((g) => ({ ...g, items: g.items.filter((i) => navVisible(i, user)) }))
-    .filter((g) => g.items.length > 0);
+  // Menu per peran dari sesi server (Super Admin / Admin Provinsi / Pemuda Pendamping / Reviewer). Server tetap menegakkan akses.
+  const groups = navFor(user.ipitRole);
 
   return (
     <aside
@@ -58,7 +56,7 @@ export function Sidebar({
       )}
     >
       <div className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-mist px-4">
-        <Link href="/ipit/dashboard" aria-label="GENTANI — dashboard IPIT" className="text-forest">
+        <Link href={homeFor(user.ipitRole)} aria-label="GENTANI — dashboard IPIT" className="text-forest">
           <Logo wordmarkClassName={label} />
         </Link>
         <button

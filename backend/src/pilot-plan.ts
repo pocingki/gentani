@@ -23,8 +23,9 @@ export type TestReq = {
 export type TestDef = { id: string; stage: string; title: string; description: string; expected: string; checks: string[]; ref: string; req: TestReq };
 export type StageDef = { id: string; n: number; title: string; description: string; prerequisites: string[]; tests: string[]; computed?: "signer-mfa" | "evidence-integrity" | "signoff" };
 
-const OPS: Role[] = ["super_admin", "provincial_admin"];
-const FIELD: Role[] = ["super_admin", "provincial_admin", "reviewer", "youth_companion"];
+// Pilot Terkendali HANYA Super Admin: pencatat evidence, verifikator pihak kedua (Super Admin lain), dan penanda tangan.
+const OPS: Role[] = ["super_admin"];
+const FIELD: Role[] = ["super_admin"];
 const STG: TestReq = { envs: ["staging"], minEvidence: 1, roles: OPS };
 const DEV = (diagnostic?: DiagSection[]): TestReq => ({ envs: ["field", "staging"], minEvidence: 1, device: true, roles: FIELD, ...(diagnostic ? { diagnostic } : {}) });
 const RA: TestReq = { envs: ["staging"], minEvidence: 1, device: true, authenticator: true, roles: OPS };
@@ -50,7 +51,7 @@ export const PILOT_TESTS: TestDef[] = [
   T("S-13", "staging", "Rollback", "Deploy N → rollback N-1 → deploy N.", "Rollback memulihkan rilis sebelumnya, readiness OK, tercatat di releases.log.", ["deploy/scripts/rollback.sh --reason …", "/var/lib/ipit-deploy/releases.log"], `${RB} §7`, STG),
   T("S-14", "staging", "Respons insiden (tabletop)", "Latihan skenario insiden (kebocoran kredensial, host hilang).", "Notulen tabletop: peran, langkah, waktu, tindak lanjut.", ["notulen tabletop"], `${CL} S-14`, STG),
   // ---- 3. Penanda tangan & MFA (S-15 + pemeriksaan terhitung)
-  T("S-15", "mfa", "Step-up MFA penanda tangan (akun uji)", "Dua akun penanda tangan (Super Admin/Admin Provinsi) mendaftarkan MFA lalu mencoba sign-off area uji tanpa OTP, dengan OTP salah, dan dengan OTP benar.", "Tanpa OTP/OTP salah ditolak; OTP benar diterima hanya bila area PASS; reviewer/pendamping 403 PILOT_SIGNER.", ["Dashboard → Keamanan Akun (MFA)", "Dashboard → Pilot Terkendali → Sign-off", "audit mfa.verify / pilot.signoff"], `${CL} S-15`, STG),
+  T("S-15", "mfa", "Step-up MFA penanda tangan (akun uji)", "Dua akun penanda tangan (Super Admin) mendaftarkan MFA lalu mencoba sign-off area uji tanpa OTP, dengan OTP salah, dan dengan OTP benar.", "Tanpa OTP/OTP salah ditolak; OTP benar diterima hanya bila area PASS; reviewer/pendamping 403 PILOT_SIGNER.", ["Dashboard → Keamanan Akun (MFA)", "Dashboard → Pilot Terkendali → Sign-off", "audit mfa.verify / pilot.signoff"], `${CL} S-15`, STG),
   // ---- 4. Backup & restore
   T("S-08", "backup", "Backup otomatis", "backup.sh harian + pra-deploy; salinan ke host lain.", "verify-backup ok; SHA256SUMS; backup.meta.json; salinan remote ada; umur ≤ 26 jam.", ["deploy/scripts/backup.sh", "systemctl status ipit-backup.timer"], `${RB} §5`, STG),
   T("S-09", "backup", "Restore ke host BERBEDA", "restore-to-new-host.sh di host target terpisah dengan kunci dari kustodian.", "Laporan restore ok: integritas, potret tabel, legal hold, sidik jari kunci cocok; rtoSec & dataAgeAtRestoreSec tercatat; pencarian NIK sintetis berfungsi.", ["deploy/scripts/restore-to-new-host.sh", "restore-reports/*.json"], XH, STG),
@@ -105,7 +106,7 @@ export const PILOT_TESTS: TestDef[] = [
 export const PILOT_STAGES: StageDef[] = [
   { id: "infra", n: 1, title: "Kesiapan infrastruktur", description: "Server, enkripsi disk, kunci, host kedua, DNS, perangkat uji.", prerequisites: [], tests: [] },
   { id: "staging", n: 2, title: "Deployment staging", description: "Docker, Nginx/TLS, migrasi, login/sesi/RBAC/CSRF, preflight, pemantauan, emergency stop, rollback.", prerequisites: ["infra"], tests: [] },
-  { id: "mfa", n: 3, title: "Kesiapan penanda tangan & MFA", description: "Super Admin/Admin Provinsi ber-MFA aktif ≥ jumlah sign-off yang diwajibkan (terhitung) + uji S-15.", prerequisites: ["staging"], tests: [], computed: "signer-mfa" },
+  { id: "mfa", n: 3, title: "Kesiapan penanda tangan & MFA", description: "Super Admin ber-MFA aktif ≥ jumlah sign-off yang diwajibkan (terhitung) + uji S-15.", prerequisites: ["staging"], tests: [], computed: "signer-mfa" },
   { id: "backup", n: 4, title: "Validasi backup & restore", description: "Backup otomatis, restore ke host berbeda, jangkar audit.", prerequisites: ["staging"], tests: [] },
   { id: "authenticator", n: 5, title: "Validasi autentikator nyata", description: "RA-01..RA-13 dengan aplikasi autentikator di ponsel.", prerequisites: ["staging"], tests: [] },
   { id: "android", n: 6, title: "Validasi perangkat Android", description: "D1–D15 di ponsel Android fisik.", prerequisites: ["staging"], tests: [] },
@@ -133,7 +134,7 @@ export function pilotPlanMarkdown(): string {
   const req = (r: TestReq) => [`lingkungan: ${r.envs.join("/")}`, `bukti ≥ ${r.minEvidence} (lampiran/rujukan SHA-256)`, r.device ? "perangkat wajib" : "", r.authenticator ? "autentikator + versi wajib" : "", r.diagnostic ? `diagnostik Android nyata: ${r.diagnostic.join(", ")}` : "", `pencatat: ${r.roles.join(", ")}`].filter(Boolean).join("; ");
   const L = [`# Rencana Uji Controlled Pilot (${PILOT_PLAN_VERSION})`, "", "> Dibangkitkan dari `backend/src/pilot-plan.ts` (`npm run pilot:plan-doc`). Jangan diedit manual; tes memeriksa sinkronisasi.",
     "> Status tidak ada di dokumen ini: status dihitung dari evidence di **Dashboard → Uji Lapangan → Pilot Terkendali** / `npm run pilot:status`.", "",
-    "Aturan PASS (semua uji): evidence terakhir = PASS, lingkungan nyata (staging/field; local/ci tidak pernah dihitung), syarat bukti di kolom *Syarat* terpenuhi, dan diterima verifikator pihak kedua (super admin / admin provinsi, bukan pencatat).", ""];
+    "Aturan PASS (semua uji): evidence terakhir = PASS, lingkungan nyata (staging/field; local/ci tidak pernah dihitung), syarat bukti di kolom *Syarat* terpenuhi, dan diterima verifikator pihak kedua (Super Admin lain, bukan pencatat).", ""];
   for (const st of PILOT_STAGES) {
     L.push(`## Tahap ${st.n} — ${st.title}`, "", st.description, "", st.prerequisites.length ? `Prasyarat: ${st.prerequisites.map((p) => `tahap ${PILOT_STAGES.find((x) => x.id === p)!.n}`).join(", ")}.` : "Prasyarat: —", "");
     if (st.computed) L.push(`Pemeriksaan terhitung: \`${st.computed}\` (dibaca dari sistem, tidak dapat ditandai manual).`, "");

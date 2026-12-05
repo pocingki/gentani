@@ -31,6 +31,16 @@ export const PERMISSIONS = {
   "registration:review": ["super_admin", "provincial_admin"],
   "audit:read:all": ["super_admin"],
   "dashboard:read": ["super_admin", "provincial_admin", "youth_companion", "reviewer"],
+  /** Dasbor per peran: nasional (Super Admin), provinsi (Admin Provinsi; Super Admin dapat memilih provinsi), lapangan (Pemuda Pendamping). */
+  "dashboard:national": ["super_admin"],
+  "dashboard:province": ["super_admin", "provincial_admin"],
+  "dashboard:field": ["youth_companion"],
+  /** Rekap operasional (metrik tinjauan/AI/reward per wilayah) — bukan untuk pendamping (dasbor lapangan miliknya sendiri). */
+  "dashboard:operations": ["super_admin", "provincial_admin", "reviewer"],
+  /** Daftar pemuda pendamping (baca): Super Admin semua wilayah, Admin Provinsi provinsinya sendiri. */
+  "companions:read": ["super_admin", "provincial_admin"],
+  /** Pilot Terkendali, validasi staging, evidence uji, sign-off kesiapan operasional — HANYA Super Admin. */
+  "pilot:access": ["super_admin"],
   "reward:read:own": ["youth_companion"],
   "reward:read:all": ["super_admin", "provincial_admin", "reviewer"],
   "master:write": ["super_admin", "provincial_admin", "youth_companion"],

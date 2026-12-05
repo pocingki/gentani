@@ -9,7 +9,7 @@
 | Butir | Nilai |
 |---|---|
 | Lingkungan | Staging (runbook `docs/STAGING-DEPLOYMENT-RUNBOOK.md`) dengan HTTPS valid. **Bukan** produksi. |
-| Akun | `AP1-UJI`, `AP2-UJI` (Super Admin/Admin Provinsi = penanda tangan pilot) dan `RV-UJI` (reviewer, bukan penanda tangan), dibuat dengan kata sandi kuat sekali pakai. |
+| Akun | `AP1-UJI`, `AP2-UJI` (dua akun Super Admin = penanda tangan pilot) dan `RV-UJI` (reviewer, bukan penanda tangan), dibuat dengan kata sandi kuat sekali pakai. |
 | Ponsel | ≥ 2 ponsel Android. Jam **otomatis** (jaringan). Catat merek/model/versi OS. |
 | Aplikasi | Minimal 2 dari: Google Authenticator, Microsoft Authenticator, Aegis, FreeOTP+. Catat versi. |
 | Konfigurasi | `MFA_REQUIRED=true`, `PILOT_SIGNOFFS_REQUIRED=2`, `MFA_RECOVERY_HOLD_HOURS=24` (boleh 1 untuk mempersingkat RA-09 di staging; dicatat). |

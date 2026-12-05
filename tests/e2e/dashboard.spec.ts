@@ -26,7 +26,7 @@ test("login tanpa server: peringatan konfigurasi tampil, tidak ada tombol masuk 
 });
 
 test("dashboard tanpa server: gerbang sesi menampilkan galat nyata — tanpa data, menu, atau angka pengganti", async ({ page }) => {
-  for (const path of ["/ipit/dashboard", "/ipit/dashboard/notifikasi", "/ipit/dashboard/profil", "/ipit/dashboard/pengguna"]) {
+  for (const path of ["/ipit/dashboard", "/ipit/dashboard/nasional", "/ipit/dashboard/provinsi", "/ipit/dashboard/lapangan", "/ipit/dashboard/pendamping", "/ipit/dashboard/notifikasi", "/ipit/dashboard/profil", "/ipit/dashboard/pengguna"]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { name: "Sesi tidak dapat diperiksa" }), path).toBeVisible();
     await expect(page.getByRole("alert").filter({ hasText: "belum dikonfigurasi" })).toBeVisible();

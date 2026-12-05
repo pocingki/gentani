@@ -105,3 +105,85 @@ export type ServiceResult<T> =
   | { kind: "unauthenticated" }
   | { kind: "forbidden" }
   | { kind: "error"; message: string };
+
+/* ───────── Dasbor per peran (backend/src/dashboards.ts) ───────── */
+
+export type CountMap = Record<string, number>;
+
+/** Statistik satu wilayah (nasional atau satu provinsi), dihitung server. */
+export type RegionStats = {
+  farmers: number;
+  farmersByVerification: CountMap;
+  farmersWithoutCompanion: number;
+  companions: { active: number; inactive: number };
+  lands: number;
+  landsByStatus: CountMap;
+  landsWithoutPolygon: number;
+  businessUnits: number;
+  reports: number;
+  reportsByReview: CountMap;
+  reportsNeedingCorrection: number;
+  reportsAwaitingReview: number;
+  registrationsPending: number;
+  rewards: CountMap;
+};
+
+export type ProvinceRow = {
+  province: string;
+  farmers: number;
+  companionsActive: number;
+  lands: number;
+  reports: number;
+  awaitingReview: number;
+  needsCorrection: number;
+  registrationsPending: number;
+  provincialAdmins: number;
+};
+
+/** GET /ipit/dashboard/national — Super Admin. */
+export type NationalDashboard = {
+  scope: "national";
+  generatedAt: string;
+  totals: RegionStats;
+  byProvince: ProvinceRow[];
+  accounts: CountMap;
+  provincesWithoutAdmin: string[];
+};
+
+export type CompanionRow = {
+  id: string;
+  name: string;
+  province: string | null;
+  status: "aktif" | "nonaktif";
+  activeFarmers: number;
+  reports: number;
+  needsCorrection: number;
+  lastActivityDate: string | null;
+};
+
+/** GET /ipit/dashboard/province — Admin Provinsi (provinsinya) / Super Admin (?province=). */
+export type ProvinceDashboard = {
+  scope: "province";
+  province: string;
+  generatedAt: string;
+  stats: RegionStats;
+  companions: CompanionRow[];
+};
+
+/** GET /ipit/dashboard/field — Pemuda Pendamping (penugasan aktif miliknya). */
+export type FieldDashboard = {
+  scope: "field";
+  generatedAt: string;
+  farmers: number;
+  farmersByVerification: CountMap;
+  lands: number;
+  landsByStatus: CountMap;
+  landsWithoutPolygon: number;
+  businessUnits: number;
+  commodities: number;
+  reportsByStatus: CountMap;
+  reportsByReview: CountMap;
+  landsToSurvey: { id: string; name: string; farmerName: string; status: string }[];
+  corrections: { id: string; title: string; farmerName: string; date: string }[];
+  unreadNotifications: number;
+};

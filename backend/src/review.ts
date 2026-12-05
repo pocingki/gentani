@@ -99,7 +99,7 @@ function scopeWhere(u: User): { sql: string; params: unknown[] } {
   return u.province ? { sql: "f.province = ?", params: [u.province] } : { sql: "1=0", params: [] };
 }
 export function dashboard(d: Deps, user: User | null) {
-  const u = require_(user, "dashboard:read");
+  const u = require_(user, "dashboard:operations");
   const sc = scopeWhere(u); const rj = `FROM activity_reports r JOIN farmers f ON f.id = r.farmer_id WHERE ${sc.sql}`;
   const N = (sql: string, ...p: unknown[]) => q.one<{ n: number }>(d.db, sql, ...p)!.n;
   const farmerScope = u.role === "super_admin" ? { sql: "1=1", params: [] as unknown[] } : u.role === "youth_companion" ? { sql: "EXISTS (SELECT 1 FROM farmer_assignments a WHERE a.farmer_id = f.id AND a.status='active' AND a.companion_id = ?)", params: [u.id] } : { sql: u.province ? "f.province = ?" : "1=0", params: u.province ? [u.province] : [] };

@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { canAccessRoute, homeFor } from "@/content/dashboard-nav";
 import { LoaderCircle, ShieldAlert } from "lucide-react";
 import { resolveAccess, type AccessDecision } from "@/features/ipit/dashboard/access";
 import type { SessionResult } from "@/features/ipit/dashboard/types";
@@ -113,6 +115,7 @@ function GateDenied({
 }
 
 function Shell({ user, children }: { user: import("@/features/ipit/dashboard/types").SessionUser; children: React.ReactNode }) {
+  const pathname = usePathname() ?? "";
   const [rail, setRail] = useState<RailState>("auto");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [unread, setUnread] = useState<number | null>(null);
@@ -183,10 +186,25 @@ function Shell({ user, children }: { user: import("@/features/ipit/dashboard/typ
           onToggleRail={toggleRail}
         />
         <main id="konten" tabIndex={-1} className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-          {children}
+          {canAccessRoute(pathname, user.ipitRole) ? children : <RouteDenied home={homeFor(user.ipitRole)} />}
         </main>
       </div>
       </ToastProvider>
     </SessionContext.Provider>
+  );
+}
+
+/**
+ * Halaman di luar kewenangan peran (mis. URL dibuka langsung). Halaman tidak dirender sama sekali sehingga
+ * tidak ada permintaan data ke server; server tetap menolak endpoint terkait (403) bila dipanggil langsung.
+ */
+function RouteDenied({ home }: { home: string }) {
+  return (
+    <section role="alert" aria-labelledby="route-denied" className="mx-auto max-w-lg rounded-xl border border-mist bg-white p-8">
+      <ShieldAlert aria-hidden className="size-8 text-leaf" />
+      <h1 id="route-denied" className="mt-4 font-display text-2xl font-extrabold text-forest">Halaman di luar kewenangan Anda</h1>
+      <p className="mt-2 text-[0.95rem] text-muted">Peran akun Anda tidak berhak membuka halaman ini. Akses ditentukan oleh server berdasarkan peran dan wilayah akun.</p>
+      <Link href={home} className="mt-6 inline-block rounded-full bg-leaf px-5 py-3 text-sm font-semibold text-white hover:bg-forest">Kembali ke dashboard saya</Link>
+    </section>
   );
 }

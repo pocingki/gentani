@@ -17,8 +17,8 @@ import { verifyAuditChain } from "../src/audit";
 
 async function world(o: Parameters<typeof makeWorld>[0] = {}, enroll = true) {
   const w = await makeWorld(o);
-  // Penanda tangan sign-off pilot = Admin Provinsi / Super Admin.
-  const mk = (e: string) => createUser(w.d.db, { email: e, name: e.split("@")[0]!, password: PW, role: "provincial_admin", province: "Jawa Barat" }, w.clock.t);
+  // Penanda tangan sign-off pilot = Super Admin (Pilot Terkendali hanya Super Admin).
+  const mk = (e: string) => createUser(w.d.db, { email: e, name: e.split("@")[0]!, password: PW, role: "super_admin", province: null }, w.clock.t);
   const a1 = await mk("a1@t.id"), a2 = await mk("a2@t.id"), a3 = await mk("a3@t.id");
   if (enroll) for (const u of [a1, a2]) await enrollMfa(w, u);
   const api = await startApi(w);
@@ -199,6 +199,8 @@ test("MFA-PREFLIGHT: SEC-MFA FAIL bila penanda tangan ber-MFA < jumlah sign-off 
   const item = async () => (await pilotPreflight(w.d, {})).checks.find((c: { id: string }) => c.id === "SEC-MFA")!;
   const before = await item(); assert.equal(before.status, "FAIL"); assert.match(before.detail, /0 akun .* dibutuhkan 2/);
   await enrollMfa(w, w.sa); assert.equal((await item()).status, "FAIL");
-  await enrollMfa(w, w.pa); assert.equal((await item()).status, "PASS");
+  await enrollMfa(w, w.pa); assert.equal((await item()).status, "FAIL", "Admin Provinsi bukan penanda tangan pilot");
+  const sa2 = await createUser(w.d.db, { email: "sa2@t.id", name: "SA2", password: PW, role: "super_admin" }, w.clock.t);
+  await enrollMfa(w, sa2); assert.equal((await item()).status, "PASS");
 
 });

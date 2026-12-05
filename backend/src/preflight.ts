@@ -51,10 +51,10 @@ export async function pilotPreflight(d: Pick<Deps, "db" | "store" | "cfg">, opts
     add("DB-APPEND-ONLY", "technical", lost.length ? "FAIL" : "PASS", "Legal hold & evidence pilot append-only", lost.length ? `Trigger integritas hilang: ${lost.join(", ")}.` : `${TRIGGERS.length} trigger aktif.`);
   }
   {
-    const signers = q.all<{ mfa: string | null }>(d.db, "SELECT m.status AS mfa FROM users u LEFT JOIN user_mfa m ON m.user_id = u.id WHERE u.active = 1 AND u.role IN ('super_admin','provincial_admin')");
+    const signers = q.all<{ mfa: string | null }>(d.db, "SELECT m.status AS mfa FROM users u LEFT JOIN user_mfa m ON m.user_id = u.id WHERE u.active = 1 AND u.role = 'super_admin'");
     const ready = signers.filter((x) => x.mfa === "active").length; const need = c.pilotSignoffsRequired;
     add("SEC-MFA", "technical", !c.mfa.required || ready < need ? "FAIL" : "PASS", "MFA wajib & penanda tangan pilot ber-MFA",
-      !c.mfa.required ? "MFA_REQUIRED=false: sign-off tanpa MFA (hanya boleh di luar produksi)." : `${ready} akun Super Admin/Admin Provinsi aktif ber-MFA; dibutuhkan ${need} untuk sign-off pilot.`);
+      !c.mfa.required ? "MFA_REQUIRED=false: sign-off tanpa MFA (hanya boleh di luar produksi)." : `${ready} akun Super Admin aktif ber-MFA; dibutuhkan ${need} untuk sign-off pilot.`);
   }
   const demoUsers = n("SELECT COUNT(*) AS n FROM users WHERE email LIKE '%@demo.ipit.local'");
   add("DATA-DEMO-USERS", "technical", demoUsers ? "FAIL" : "PASS", "Tidak ada akun demo", demoUsers ? `${demoUsers} akun @demo.ipit.local ada di database pilot.` : "Tidak ada.");

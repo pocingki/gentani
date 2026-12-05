@@ -18,7 +18,7 @@ export function MfaSettings() {
   const { result, reload } = useReview(() => mfaService.mfaStatus(), []);
   return (
     <div className="space-y-6">
-      <PageHeader title="Keamanan Akun (MFA)" description="Autentikasi dua faktor dengan aplikasi autentikator (TOTP, mis. Google Authenticator, Microsoft Authenticator, Aegis). Wajib untuk sign-off pilot (Super Admin / Admin Provinsi)." />
+      <PageHeader title="Keamanan Akun (MFA)" description="Autentikasi dua faktor dengan aplikasi autentikator (TOTP, mis. Google Authenticator, Microsoft Authenticator, Aegis). Melindungi akun Anda; wajib bagi Super Admin untuk sign-off pilot." />
       <Gate result={result} subject="Status MFA" onRetry={reload}>{(s) => <Body s={s} reload={reload} />}</Gate>
     </div>
   );

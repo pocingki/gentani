@@ -21,10 +21,16 @@ import { PILOT_PLAN_VERSION, PILOT_STAGES, PILOT_TESTS, REAL_ENVS, SIGNOFF_AREAS
 export type PilotStatus = "NOT STARTED" | "BLOCKED" | "READY" | "IN PROGRESS" | "PASS" | "FAIL" | "NOT VERIFIED";
 export const PILOT_STATUSES: PilotStatus[] = ["NOT STARTED", "BLOCKED", "READY", "IN PROGRESS", "PASS", "FAIL", "NOT VERIFIED"];
 type Result = "PASS" | "FAIL" | "BLOCKED";
-const OPS: Role[] = ["super_admin", "provincial_admin"];
-/** Peran yang boleh memberi sign-off area pilot (kata sandi + MFA). */
-const SIGNERS: Role[] = OPS;
-const ALL: Role[] = ["super_admin", "provincial_admin", "reviewer", "youth_companion"];
+/**
+ * Pilot Terkendali (staging, evidence uji, verifikasi pihak kedua, sign-off kesiapan operasional) — HANYA Super Admin.
+ * Peran lain (Admin Provinsi, Pemuda Pendamping, Reviewer) ditolak 403 di setiap endpoint, termasuk akses langsung.
+ */
+const PILOT: Role[] = ["super_admin"];
+const OPS: Role[] = PILOT;
+/** Peran yang boleh memberi sign-off area pilot (kata sandi + MFA): Super Admin berbeda sejumlah PILOT_SIGNOFFS_REQUIRED. */
+const SIGNERS: Role[] = PILOT;
+const ALL: Role[] = PILOT;
+const ANY: Role[] = ["super_admin", "provincial_admin", "reviewer", "youth_companion"];
 
 // ------------------------------------------------------------------ Penyaringan data sensitif
 const SENSITIVE: [RegExp, string][] = [
@@ -239,7 +245,7 @@ function testStateFrom(db: Deps["db"], def: TestDef, recs: Rec[]): TestState {
   const rejected = reviews.filter((r) => r.body.decision === "reject");
   const accepted = reviews.filter((r) => r.body.decision === "accept" && r.actor_id !== ev.actor_id);
   if (rejected.length) problems.push(...rejected.map((r) => `Ditolak verifikator: ${r.body.note}`));
-  if (!problems.length && !accepted.length) problems.push("Menunggu verifikasi pihak kedua (super admin / admin provinsi selain pencatat).");
+  if (!problems.length && !accepted.length) problems.push("Menunggu verifikasi pihak kedua (Super Admin selain pencatat).");
   return problems.length ? { ...base, status: "NOT VERIFIED", reasons: problems, latest, acceptedReviewIds: [] } : { ...base, status: "PASS", reasons: [], latest, acceptedReviewIds: accepted.map((r) => r.id) };
 }
 export const testState = (d: Pick<Deps, "db">, def: TestDef) => testStateFrom(d.db, def, load(d.db));
@@ -265,7 +271,7 @@ export async function computeWorkflow(d: Pick<Deps, "db" | "cfg" | "now" | "stor
   const chain = verifyPilotChain(d.db);
   const attachments = o.verifyFiles === false ? null : await verifyPilotAttachments(d);
   const required = d.cfg.pilotSignoffsRequired;
-  // Penanda tangan sign-off = akun aktif Super Admin / Admin Provinsi; siap bila MFA aktif dan tidak dalam masa tahan pemulihan.
+  // Penanda tangan sign-off = akun aktif Super Admin; siap bila MFA aktif dan tidak dalam masa tahan pemulihan.
   const signerRows = q.all<{ id: string; name: string; role: string; mfa: string | null }>(d.db, `SELECT u.id, u.name, u.role, m.status AS mfa FROM users u LEFT JOIN user_mfa m ON m.user_id = u.id WHERE u.active = 1 AND u.role IN (${SIGNERS.map(() => "?").join(",")}) ORDER BY u.name`, ...SIGNERS);
   const signers = signerRows.map((a) => ({ name: a.name, role: a.role, mfa: a.mfa === "active", hold: mfaHoldUntil(d, a.id) }));
   const readySigners = signers.filter((a) => (a.mfa || !d.cfg.mfa.required) && !a.hold).length;
@@ -278,7 +284,7 @@ export async function computeWorkflow(d: Pick<Deps, "db" | "cfg" | "now" | "stor
     let res = aggregate(tests, prereqOk(st)); let computed: Record<string, unknown> | undefined;
     if (st.computed === "signer-mfa") {
       computed = { required, ready: readySigners };
-      if (readySigners < required && res.status !== "FAIL") res = { status: "BLOCKED", reasons: [`Penanda tangan (Super Admin/Admin Provinsi) ber-MFA aktif tanpa masa tahan: ${readySigners}/${required}.`, ...res.reasons] };
+      if (readySigners < required && res.status !== "FAIL") res = { status: "BLOCKED", reasons: [`Penanda tangan (Super Admin) ber-MFA aktif tanpa masa tahan: ${readySigners}/${required}.`, ...res.reasons] };
     } else if (st.computed === "evidence-integrity") {
       const pending = evidenceStages.filter((id) => byId.get(id)?.status !== "PASS");
       computed = { chainIntact: chain.intact, entries: chain.entries, attachmentsOk: attachments?.ok ?? null };
@@ -318,8 +324,8 @@ export async function computeWorkflow(d: Pick<Deps, "db" | "cfg" | "now" | "stor
 
 // ------------------------------------------------------------------ Sign-off
 export async function signOff(d: Deps, user: User | null, b: Record<string, unknown>) {
-  const u = need(user, ALL);
-  if (!SIGNERS.includes(u.role)) throw forbidden("Sign-off pilot hanya oleh Super Admin atau Admin Provinsi.", "PILOT_SIGNER");
+  const u = need(user, ANY);
+  if (!SIGNERS.includes(u.role)) throw forbidden("Sign-off pilot hanya oleh Super Admin.", "PILOT_SIGNER");
   const area = SIGNOFF_AREAS.find((a) => a.id === s(b.area, 40)); if (!area) throw notFound("Area sign-off");
   const decision = s(b.decision, 10); if (decision !== "approve" && decision !== "reject") throw bad("Keputusan sign-off: approve atau reject.", { decision: "approve/reject" });
   const note = s(b.note, 1000); if (note.length < 10) throw bad("Catatan sign-off wajib (min. 10 karakter): dasar keputusan.", { note: "Catatan wajib." });

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { createReviewService } from "../../src/services/ipit/review/review.service";
-import { operationsNav, findNavItem } from "../../src/content/dashboard-nav";
+import { canAccessRoute, findNavItem, navFor } from "../../src/content/dashboard-nav";
 
 const realFetch = globalThis.fetch;
 function mockFetch(status: number, body: unknown, spy?: (url: string, init: RequestInit) => void) {
@@ -41,9 +41,10 @@ test("kueri antrean/ledger hanya memuat filter yang diisi", async () => {
   assert.deepEqual(urls, ["https://api.example.test/ipit/review/queue?risk=high&page=2", "https://api.example.test/ipit/rewards/ledger?status=on-hold"]);
 });
 test("menu operasi: tiap item punya halaman, dibatasi peran, dan dikenali breadcrumb", () => {
-  const items = operationsNav.flatMap((g) => g.items); assert.equal(items.length, 4);
-  for (const i of items) { assert.ok(existsSync(`src/app/ipit/dashboard${i.href.replace("/ipit/dashboard", "")}/page.tsx`), i.href); assert.ok(i.roles && i.roles.length > 0); assert.equal(findNavItem(i.href)?.item.label, i.label); }
+  const B = "/ipit/dashboard";
+  for (const p of ["tinjauan", "ledger-reward", "operasi", "jejak-audit"]) { assert.ok(existsSync(`src/app${B}/${p}/page.tsx`), p); assert.ok(findNavItem(`${B}/${p}`, "super_admin"), p); }
   assert.ok(existsSync("src/app/ipit/dashboard/tinjauan/[id]/page.tsx"));
-  assert.deepEqual(items.find((i) => i.label === "Jejak Audit")!.roles, ["super_admin"]);
-  assert.ok(!items.some((i) => i.roles!.includes("youth_companion") && /Antrean|Audit/.test(i.label)), "pendamping tidak melihat antrean/audit");
+  const hrefs = (r: string) => navFor(r).flatMap((g) => g.items).map((i) => i.href);
+  for (const r of ["provincial_admin", "reviewer", "youth_companion"]) assert.ok(!hrefs(r).includes(`${B}/jejak-audit`), `${r} tanpa audit`);
+  for (const p of ["tinjauan", "operasi", "jejak-audit"]) { assert.ok(!hrefs("youth_companion").includes(`${B}/${p}`), p); assert.equal(canAccessRoute(`${B}/${p}`, "youth_companion"), false, p); }
 });

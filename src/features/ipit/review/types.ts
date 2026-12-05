@@ -30,3 +30,18 @@ export type OpsDashboard = {
 export type AuditItem = { seq: number; at: string; actorName: string | null; actorRole: string | null; action: string; entityType: string; entityId: string | null; detail: unknown; hash: string };
 export type LedgerPage = Paged<LedgerEntry> & { totals: { approvedIdr: number; pendingIdr: number; onHoldIdr: number; counts: Record<string, number> } };
 export type ReviewResult<T> = { kind: "ok"; data: T } | { kind: "unconfigured" } | { kind: "unauthenticated" } | { kind: "forbidden"; message: string } | { kind: "rejected"; code: string; message: string } | { kind: "error"; message: string };
+
+/** GET /ipit/reward-settings — nominal reward seragam untuk semua jenis laporan (diatur Super Admin). */
+export type RewardSetting = {
+  current: { amountIdr: number; version: number; reference: string | null; setBy: string; setAt: string } | null;
+  conditions: { minAttachments: number; needsReportApproval: boolean; needsHumanRewardApproval: boolean; perMonthLimit: number | null };
+  otherActiveRules: number;
+  history: { version: number; amountIdr: number; active: boolean; reference: string | null; reason: string; setBy: string; setAt: string; endedAt: string | null }[];
+};
+export type AppealKind = "report-decision" | "reward-decision" | "reward-amount";
+export type AppealStatus = "open" | "in-review" | "upheld" | "overturned" | "withdrawn";
+export type Appeal = {
+  id: string; reportId: string; ledgerId: string | null; kind: AppealKind; filedBy: string; reason: string; status: AppealStatus; handledBy: string | null;
+  resolution: string | null; resolvedBy: string | null; resolvedAt: string | null; outcomeLedgerId: string | null; createdAt: string; version: number;
+  reportTitle?: string; reportNumber?: string | null; filedByName?: string | null; handledByName?: string | null; resolvedByName?: string | null;
+};

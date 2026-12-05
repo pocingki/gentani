@@ -32,6 +32,8 @@ export type ActivityHistoryEntry = {
 };
 
 export type ActivityReport = {
+  /** Status tinjauan reviewer dari server (pending | approved | rejected | needs-correction | escalated). Opsional: data lama/offline. */
+  reviewStatus?: string;
   id: string;
   /** Nomor laporan diterbitkan server saat dikirim; null untuk draf. */
   reportNumber: string | null;

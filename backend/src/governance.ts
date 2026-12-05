@@ -125,7 +125,11 @@ export function fileAppeal(d: Deps, user: User | null, b: Record<string, unknown
 export function listAppeals(d: Deps, user: User | null, p: { status?: string; reportId?: string }) {
   const u = require_(user, "report:read");
   const rows = q.all<AppealRow>(d.db, `SELECT * FROM appeals WHERE (? IS NULL OR status = ?) AND (? IS NULL OR report_id = ?) ORDER BY created_at DESC LIMIT 500`, p.status ?? null, p.status ?? null, p.reportId ?? null, p.reportId ?? null);
-  return { items: rows.filter((a) => { const r = getRow(d, a.report_id)!; if (u.role === "youth_companion") return r.companion_id === u.id; try { assertReviewScope(d, u, r); return true; } catch { return false; } }).map(appealView) };
+  const nm = (id: string | null) => (id ? q.one<{ name: string }>(d.db, "SELECT name FROM users WHERE id = ?", id)?.name ?? "—" : null);
+  return { items: rows.filter((a) => { const r = getRow(d, a.report_id)!; if (u.role === "youth_companion") return r.companion_id === u.id; try { assertReviewScope(d, u, r); return true; } catch { return false; } }).map((a) => {
+    const r = q.one<{ title: string; report_number: string | null }>(d.db, "SELECT title, report_number FROM activity_reports WHERE id = ?", a.report_id);
+    return { ...appealView(a), reportTitle: r?.title ?? "", reportNumber: r?.report_number ?? null, filedByName: nm(a.filed_by), handledByName: nm(a.handled_by), resolvedByName: nm(a.resolved_by) };
+  }) };
 }
 /** Mulai menangani: peninjau independen — bukan pengaju, bukan pengambil keputusan awal. */
 export function startAppeal(d: Deps, user: User | null, id: string) {

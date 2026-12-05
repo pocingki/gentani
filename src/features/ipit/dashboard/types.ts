@@ -13,6 +13,8 @@ export type SessionAccountStatus = AccountStatus | "ditolak";
 export type SessionRole = "pemuda-pendamping" | "admin";
 
 export type SessionUser = {
+  /** ID akun dari server (untuk membandingkan kepemilikan, mis. pengaju banding). */
+  id?: string;
   name: string;
   /** Email akun (dari server). */
   email?: string;

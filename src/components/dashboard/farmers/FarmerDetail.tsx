@@ -20,7 +20,7 @@ import { NikField } from "./NikField";
 import { LoadingNote, ServiceError } from "./ServiceStates";
 import { useAsyncResult } from "./useAsync";
 import { consentEvidence } from "@/config/farmers";
-import { AssignCompanionForm, FarmerVerificationPanel } from "./FarmerAdminActions";
+import { AssignCompanionForm, CONSENT_STATUS_LABEL, ConsentChangeForm, FarmerVerificationPanel } from "./FarmerAdminActions";
 
 const TABS = [
   ["ringkasan", "Ringkasan"], ["identitas", "Identitas dan alamat"], ["sektor", "Sektor usaha"], ["lahan", "Data lahan"],
@@ -218,6 +218,7 @@ function ConsentTab({ f, onChanged }: { f: Farmer; onChanged: () => void }) {
   return (
     <div className="space-y-5">
       <Dl>
+        <Row k="Status persetujuan"><span className={c.status && c.status !== "granted" ? "font-semibold text-[#a1301f]" : "font-semibold text-forest"}>{CONSENT_STATUS_LABEL[c.status ?? (c.given ? "granted" : "refused")]}</span></Row>
         <Row k="Diberi tahu">{c.informed ? "Ya" : "Belum"}</Row>
         <Row k="Menyetujui">{c.given ? "Ya" : "Belum"}</Row>
         <Row k="Tanggal">{formatShortDate(c.consentDate)}</Row>
@@ -227,6 +228,7 @@ function ConsentTab({ f, onChanged }: { f: Farmer; onChanged: () => void }) {
         <Row k="Bukti">{c.evidence ? `${c.evidence.fileName} (diunggah ${formatShortDate(c.evidence.uploadedAt)})` : <span className="text-muted">Belum ada bukti terlampir</span>}</Row>
       </Dl>
       <p className="text-xs text-muted">Berkas bukti disimpan privat di server dan tidak memiliki tautan unduhan publik.</p>
+      <ConsentChangeForm f={f} onChanged={onChanged} />
       {!c.evidence && (
         <div>
           <label htmlFor="evidence-add" className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-leaf px-5 text-sm font-semibold text-leaf hover:bg-leaf hover:text-white">

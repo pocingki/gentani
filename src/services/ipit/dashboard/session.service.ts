@@ -16,7 +16,7 @@ export function createSessionService(apiUrl: string) {
 
     async getSession(): Promise<SessionResult> {
       try {
-        const res = await apiFetch<{ name?: unknown; email?: unknown; province?: unknown; accountStatus?: unknown; role?: unknown; ipitRole?: unknown; mustChangePassword?: unknown }>(
+        const res = await apiFetch<{ id?: unknown; name?: unknown; email?: unknown; province?: unknown; accountStatus?: unknown; role?: unknown; ipitRole?: unknown; mustChangePassword?: unknown }>(
           apiUrl,
           "/ipit/auth/session",
         );
@@ -26,6 +26,7 @@ export function createSessionService(apiUrl: string) {
         return {
           kind: "ok",
           user: {
+            ...(typeof res.id === "string" ? { id: res.id } : {}),
             name: res.name,
             email: typeof res.email === "string" ? res.email : undefined,
             province: typeof res.province === "string" ? res.province : null,

@@ -18,6 +18,8 @@ import {
   Users,
   UsersRound,
   Contact,
+  Gavel,
+  Settings,
   type LucideIcon,
 } from "lucide-react";
 
@@ -58,6 +60,7 @@ const item = (label: string, path: string, icon: LucideIcon, purpose: string): N
 const notifikasi = item("Notifikasi", "notifikasi", Bell, "Pemberitahuan dari server: keputusan tinjauan, permintaan koreksi, verifikasi lahan, keputusan pendaftaran.");
 const profil = item("Profil dan Pengaturan", "profil", UserCog, "Data akun dari server dan penggantian kata sandi.");
 const keamanan = item("Keamanan Akun (MFA)", "keamanan", KeyRound, "Aplikasi autentikator (TOTP) dan kode pemulihan.");
+const banding = item("Banding", "banding", Gavel, "Keberatan atas laporan atau reward yang ditolak dan nominal reward; diputus peninjau independen.");
 const akun: NavGroup = { id: "akun", label: "Akun", items: [notifikasi, keamanan, profil] };
 
 export const ROLE_NAV: Record<IpitRole, NavGroup[]> = {
@@ -77,6 +80,8 @@ export const ROLE_NAV: Record<IpitRole, NavGroup[]> = {
     { id: "pengawasan", label: "Verifikasi & Pengawasan", items: [
       item("Verifikasi & Koreksi", "tinjauan", ScanSearch, "Antrean tinjauan laporan, permintaan koreksi, dan eskalasi."),
       item("Monitoring Reward", "ledger-reward", Scale, "Ledger reward append-only seluruh provinsi (tanpa pembayaran)."),
+      item("Pengaturan Reward", "pengaturan-reward", Settings, "Nominal reward yang sama untuk semua jenis laporan."),
+      banding,
       item("Rekap Operasional", "operasi", Activity, "Metrik operasional nasional dari basis data."),
       item("Jejak Audit", "jejak-audit", History, "Riwayat tindakan yang tidak dapat diubah."),
     ] },
@@ -101,6 +106,7 @@ export const ROLE_NAV: Record<IpitRole, NavGroup[]> = {
     { id: "verifikasi", label: "Verifikasi & Rekap", items: [
       item("Verifikasi & Koreksi", "tinjauan", ScanSearch, "Antrean tinjauan laporan dan permintaan koreksi di provinsi Anda."),
       item("Reward Provinsi", "ledger-reward", Scale, "Ledger reward di provinsi Anda (tanpa pembayaran)."),
+      banding,
       item("Rekap Provinsi", "operasi", Activity, "Rekap operasional provinsi Anda dari basis data."),
     ] },
     akun,
@@ -113,6 +119,7 @@ export const ROLE_NAV: Record<IpitRole, NavGroup[]> = {
       item("Unit Usaha & Komoditas", "unit-usaha", Sprout, "Unit usaha dan komoditas petani dampingan."),
       item("Laporan Aktivitas", "laporan", ClipboardList, "Laporan aktivitas, unggah bukti, status verifikasi & koreksi, draf offline."),
       item("Reward Saya", "ledger-reward", Scale, "Catatan reward milik Anda (tanpa pembayaran)."),
+      banding,
     ] },
     akun,
   ],
@@ -123,6 +130,7 @@ export const ROLE_NAV: Record<IpitRole, NavGroup[]> = {
       item("Lahan", "lahan", MapPinned, "Lahan dalam wilayah tinjauan Anda."),
       item("Laporan Aktivitas", "laporan", ClipboardList, "Laporan aktivitas dalam wilayah tinjauan Anda."),
       item("Ledger Reward", "ledger-reward", Scale, "Ledger reward dalam wilayah Anda (tanpa pembayaran)."),
+      banding,
       item("Rekap Operasional", "operasi", Activity, "Metrik operasional wilayah Anda."),
     ] },
     akun,
@@ -182,6 +190,8 @@ export const ROUTE_RULES: { pattern: RegExp; roles: readonly IpitRole[] }[] = [
   { pattern: new RegExp(`^${B}/laporan/(?:tambah|[^/]+/edit)$`), roles: ["youth_companion"] },
   { pattern: new RegExp(seg("laporan")), roles: ALL },
   { pattern: new RegExp(seg("ledger-reward")), roles: ALL },
+  { pattern: new RegExp(seg("pengaturan-reward")), roles: SA },
+  { pattern: new RegExp(seg("banding")), roles: ALL },
   { pattern: new RegExp(`^${B}/(?:petani|lahan)/(?:tambah|[^/]+/(?:edit|ukur))$`), roles: WRITERS },
   { pattern: new RegExp(seg("petani")), roles: ALL },
   { pattern: new RegExp(seg("lahan")), roles: ALL },

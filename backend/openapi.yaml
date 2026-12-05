@@ -402,6 +402,34 @@ paths:
         "200": { description: OK }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+  /ipit/reward-settings:
+    get:
+      tags: [Reward]
+      summary: "Nominal reward seragam yang berlaku untuk semua jenis laporan + riwayat (rules:read)"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+    post:
+      tags: [Reward]
+      summary: "Tetapkan/ubah nominal reward seragam (Super Admin). Body {amountIdr, reference, reason}. Versi lama dipensiunkan; tercatat di audit."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+  /ipit/reward-settings/disable:
+    post:
+      tags: [Reward]
+      summary: "Hentikan reward (Super Admin). Body {reason}."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
   /ipit/reward-policies:
     get:
       tags: [Reward]

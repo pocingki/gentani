@@ -29,6 +29,8 @@ export type ConsentRecord = {
   evidence: { fileName: string; uploadedAt: string } | null;
   recordedBy: string;
   recordedAt: string;
+  /** Status terkini dari server: berlaku, dicabut, atau ditolak. Opsional untuk data lama. */
+  status?: "granted" | "withdrawn" | "refused";
 };
 
 export type CompanionRef = { id: string; name: string };
@@ -164,6 +166,8 @@ export type CompanionCapacity = {
 export type CapacityRequestInput = { requestedMax: number; reason: string };
 export type ReassignInput = { toCompanionId: string; reason: string };
 /** Nilai yang diterima POST /ipit/farmers/{id}/verification. terverifikasi → "Disetujui", ditolak → "Ditolak", belum-diverifikasi → kembali "Diajukan". */
+/** POST /ipit/farmers/{id}/consents — catatan persetujuan baru (append-only). */
+export type ConsentChangeInput = { status: "granted" | "withdrawn"; method: ConsentMethod; methodNote: string | null; givenOn: string | null; reason: string | null };
 export type FarmerVerificationDecision = "terverifikasi" | "ditolak" | "belum-diverifikasi";
 
 /* ───── Audit ───── */

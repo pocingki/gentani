@@ -1,4 +1,4 @@
-import type { AuditItem, LedgerPage, OpsDashboard, Paged, QueueItem, ReviewDetail, ReviewResult } from "@/features/ipit/review/types";
+import type { Appeal, AppealKind, AuditItem, LedgerPage, OpsDashboard, Paged, QueueItem, ReviewDetail, ReviewResult, RewardSetting } from "@/features/ipit/review/types";
 import { ApiError, apiFetch, IPIT_API_URL } from "../api-client";
 
 /**
@@ -33,6 +33,15 @@ export function createReviewService(apiUrl: string) {
     ledger: (p: { status?: string; period?: string; page?: number }) => call<LedgerPage>(`/ipit/rewards/ledger${qs(p)}`),
     decideReward: (id: string, action: "approve" | "reject" | "hold", reason: string) => post<unknown>(`/ipit/rewards/${encodeURIComponent(id)}/decision`, { action, reason }),
     reverseReward: (id: string, reason: string) => post<unknown>(`/ipit/rewards/${encodeURIComponent(id)}/reverse`, { reason }),
+    adjustReward: (id: string, amountIdr: number, reason: string) => post<unknown>(`/ipit/rewards/${encodeURIComponent(id)}/adjust`, { amountIdr, reason }),
+    rewardSetting: () => call<RewardSetting>("/ipit/reward-settings"),
+    setRewardSetting: (input: { amountIdr: number; reference: string; reason: string }) => post<RewardSetting>("/ipit/reward-settings", input),
+    disableRewardSetting: (reason: string) => post<RewardSetting>("/ipit/reward-settings/disable", { reason }),
+    appeals: (p: { status?: string; reportId?: string } = {}) => call<{ items: Appeal[] }>(`/ipit/appeals${qs(p)}`),
+    fileAppeal: (input: { reportId: string; kind: AppealKind; reason: string }) => post<Appeal>("/ipit/appeals", input),
+    startAppeal: (id: string) => post<Appeal>(`/ipit/appeals/${encodeURIComponent(id)}/start`, {}),
+    resolveAppeal: (id: string, input: { outcome: "upheld" | "overturned"; resolution: string; adjustmentIdr?: number; expectedVersion: number }) => post<Appeal>(`/ipit/appeals/${encodeURIComponent(id)}/resolve`, input),
+    withdrawAppeal: (id: string, reason: string) => post<Appeal>(`/ipit/appeals/${encodeURIComponent(id)}/withdraw`, { reason }),
     dashboard: () => call<OpsDashboard>("/ipit/dashboard/operations"),
     audit: (p: { entityType?: string; entityId?: string; action?: string; page?: number }) => call<Paged<AuditItem>>(`/ipit/audit${qs(p)}`),
     verifyAudit: () => call<{ intact: boolean; firstBrokenSeq: number | null; checkedAt: string }>("/ipit/audit/verify"),

@@ -38,7 +38,7 @@ test("ROLE-MENU Admin Provinsi: provinsi, pendamping, data provinsi, verifikasi,
 
 test("ROLE-MENU Pemuda Pendamping: lapangan, petani dampingan, lahan & GPS, unit usaha, laporan, reward sendiri — TANPA fitur admin", () => {
   const h = hrefs("youth_companion");
-  assert.deepEqual(h, [`${B}/lapangan`, `${B}/petani`, `${B}/lahan`, `${B}/unit-usaha`, `${B}/laporan`, `${B}/ledger-reward`, `${B}/notifikasi`, `${B}/keamanan`, `${B}/profil`]);
+  assert.deepEqual(h, [`${B}/lapangan`, `${B}/petani`, `${B}/lahan`, `${B}/unit-usaha`, `${B}/laporan`, `${B}/ledger-reward`, `${B}/banding`, `${B}/notifikasi`, `${B}/keamanan`, `${B}/profil`]);
   for (const p of ["nasional", "provinsi", "pengguna", "pendamping", "pendaftaran", "tinjauan", "operasi", "jejak-audit", "pilot", "diagnostik-perangkat"]) assert.equal(canAccessRoute(`${B}/${p}`, "youth_companion"), false, p);
   assert.ok(labels("youth_companion").includes("Petani Dampingan") && labels("youth_companion").includes("Reward Saya"));
 });
@@ -72,7 +72,7 @@ test("ROLE-MENU konsisten: setiap item menu punya halaman, lolos penjaga rute un
     assert.equal(canAccessRoute(i.href, r), true, `${r} ${i.href}`);
     assert.equal(findNavItem(i.href, r)?.item.label, i.label);
   }
-  assert.equal(allNavItems.length, 19, "halaman unik di semua menu peran");
+  assert.equal(allNavItems.length, 21, "halaman unik di semua menu peran (+ Pengaturan Reward, Banding — 2026-12-05)");
   assert.match(readFileSync("src/components/dashboard/shell/Sidebar.tsx", "utf8"), /navFor\(user\.ipitRole\)/);
   for (const gone of ["AGRI Market", "Academy", "Kebutuhan dan Bantuan", "Insentif dan Penarikan"]) assert.ok(!allNavItems.some((i) => i.label === gone), gone);
 });

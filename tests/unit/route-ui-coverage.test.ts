@@ -12,23 +12,17 @@ import { join } from "node:path";
  */
 const API_ONLY: Record<string, string> = {
   "POST /ipit/auth/token": "token untuk klien API/uji; UI memakai /ipit/auth/login (cookie).",
-  "POST /ipit/farmers/:id/consents": "pencatatan persetujuan ulang/penarikan via API; belum ada alur UI (dilaporkan ke pemilik).",
   "POST /ipit/farmers/:id/lands": "API master lama; UI memakai POST /ipit/land.",
   "POST /ipit/farmers/:id/business-units": "API master lama; UI memakai POST /ipit/business-units.",
   "POST /ipit/land/:id/photos": "unggah foto lahan multipart dirakit di komponen survei.",
   "POST /ipit/commodities/:id/cycles": "API lama; UI memakai /business-units/:id/production-cycles.",
   "POST /ipit/activity-reports/:id/attachments": "unggah multipart dirakit lewat base(id).",
-  "POST /ipit/rewards/:id/adjust": "penyesuaian nominal reward — belum ada UI (dilaporkan ke pemilik; reward tetap sesuai konfigurasi).",
-  "POST /ipit/reward-policies": "tata kelola kebijakan reward — belum ada UI (dilaporkan ke pemilik).",
+  "POST /ipit/reward-policies": "kebijakan reward berversi (empat mata); UI memakai Pengaturan Reward (/ipit/reward-settings) sesuai keputusan pemilik 2026-12-05.",
   "POST /ipit/reward-policies/:id/approve": "idem.",
   "POST /ipit/reward-policies/:id/retire": "idem.",
-  "POST /ipit/reward-rules": "aturan reward — belum ada UI (dilaporkan ke pemilik).",
+  "POST /ipit/reward-rules": "aturan reward per jenis; UI memakai Pengaturan Reward (nominal seragam) sesuai keputusan pemilik 2026-12-05.",
   "POST /ipit/reward-rules/:id/active": "idem.",
-  "POST /ipit/appeals": "banding keputusan — belum ada UI (dilaporkan ke pemilik).",
-  "POST /ipit/appeals/:id/start": "idem.",
-  "POST /ipit/appeals/:id/resolve": "idem.",
-  "POST /ipit/appeals/:id/withdraw": "idem.",
-  "POST /ipit/benchmark/datasets": "benchmark AI internal (tanpa AI di operasional).",
+  "POST /ipit/benchmark/datasets": "benchmark AI internal; pemilik memutuskan tanpa AI di operasional, jadi tidak ada layar.",
   "POST /ipit/benchmark/datasets/:id/freeze": "idem.",
   "POST /ipit/benchmark/datasets/:id/versions": "idem.",
   "POST /ipit/benchmark/datasets/:id/runs": "idem.",
@@ -63,5 +57,5 @@ test("setiap rute backend yang mengubah data punya pemanggil di frontend, atau t
   assert.deepEqual(missing, [], `Rute tanpa UI (tambahkan tombol/layanan, atau catat di API_ONLY beserta alasan):\n${missing.join("\n")}`);
   const stale = Object.keys(API_ONLY).filter((k) => !routes.includes(k));
   assert.deepEqual(stale, [], "API_ONLY memuat rute yang sudah tidak ada");
-  assert.ok(served("/ipit/farmers/:id/verification"), "verifikasi petani harus punya pemanggil UI");
+  for (const r of ["/ipit/farmers/:id/verification", "/ipit/farmers/:id/consents", "/ipit/rewards/:id/adjust", "/ipit/appeals", "/ipit/appeals/:id/resolve", "/ipit/reward-settings"]) assert.ok(served(r), `${r} harus punya pemanggil UI`);
 });

@@ -17,6 +17,9 @@ import { LoadingNote, ServiceError } from "../farmers/ServiceStates";
 import { useAsyncResult } from "../farmers/useAsync";
 import { AttachmentPicker, type AttachmentView } from "./ActivityFormFields";
 import { ReportStatusBadge } from "./badges";
+import { FileAppealButton } from "../review/AppealsView";
+import { canFileAppeal } from "@/features/ipit/review/appeals";
+import { useSession } from "../shell/SessionContext";
 
 const base = "/ipit/dashboard/laporan";
 const btn = "inline-flex min-h-11 items-center gap-2 rounded-full border border-leaf px-5 text-sm font-semibold text-leaf hover:bg-leaf hover:text-white";
@@ -45,6 +48,7 @@ function Detail({ r, history, reload }: { r: ActivityReport; history: ReturnType
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
+  const role = useSession().user.ipitRole;
   const eid = encodeURIComponent(r.id);
   const mode = editModeOf(r.status);
   const att: AttachmentView[] = r.attachments.map((a) => ({ id: a.id, fileName: a.fileName, mimeType: a.mimeType, sizeBytes: a.sizeBytes, at: a.uploadedAt, previewUrl: a.url, storage: a.storage }));
@@ -77,6 +81,13 @@ function Detail({ r, history, reload }: { r: ActivityReport; history: ReturnType
         <ReportStatusBadge status={r.status} />
         <span className="text-muted">Versi {r.version}</span>
       </div>
+      {r.reviewStatus === "rejected" && (
+        <section aria-labelledby="appeal-title" className="rounded-xl border border-[#e8c4bd] bg-[#fdf3f1] p-4 text-sm">
+          <h2 id="appeal-title" className="font-display text-base font-bold text-[#a1301f]">Laporan ditolak reviewer</h2>
+          <p className="mt-1">Laporan yang ditolak tidak dapat dikoreksi. Bila keputusan ini dinilai keliru, ajukan banding; banding ditangani peninjau lain, dan statusnya dapat dipantau di menu Banding.</p>
+          {canFileAppeal(role) && <div className="mt-3"><FileAppealButton reportId={r.id} kind="report-decision" onFiled={reload} /></div>}
+        </section>
+      )}
       {!r.reportNumber && <p className="-mt-3 text-xs text-muted">Nomor laporan diterbitkan oleh server saat laporan dikirim; tidak dibuat oleh frontend.</p>}
       <section aria-labelledby="st-h" className="rounded-xl border border-mist bg-paper p-5">
         <h2 id="st-h" className="font-display text-base font-bold text-forest">Arti status saat ini</h2>

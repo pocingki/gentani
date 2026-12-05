@@ -1,9 +1,10 @@
 import type { ServiceResult } from "@/features/ipit/dashboard/types";
 import type {
   AssignmentRecord, AuditEntry, CapacityRequestInput, CompanionCapacity, DuplicateCheckInput, DuplicateCheckResult,
-  Farmer, FarmerCreateInput, FarmerSearchParams, FarmerSearchResult, FarmerUpdateInput, FarmerVerificationDecision, MutationErrorCode, MutationResult, ReassignInput,
+  Farmer, FarmerCreateInput, FarmerSearchParams, FarmerSearchResult, FarmerUpdateInput, FarmerVerificationDecision, ConsentChangeInput, MutationErrorCode, MutationResult, ReassignInput,
 } from "@/features/ipit/farmers/types";
 import { applyFarmerSearch } from "@/features/ipit/farmers/query";
+import { CONSENT_TEXT_VERSION } from "@/config/farmers";
 import { ApiError, apiFetch, IPIT_API_URL, serverMessage } from "../api-client";
 
 /**
@@ -172,6 +173,14 @@ export function createFarmerService(apiUrl: string) {
       } catch (e) { return writeFail(e); }
     },
 
+
+    /** Mencabut atau mencatat ulang persetujuan pengumpulan data (append-only; versi teks = yang tampil di aplikasi). */
+    async recordConsent(id: string, input: ConsentChangeInput): Promise<MutationResult<null>> {
+      try {
+        await apiFetch<unknown>(apiUrl, `/ipit/farmers/${encodeURIComponent(id)}/consents`, { method: "POST", json: { purpose: "data_collection", noticeVersion: CONSENT_TEXT_VERSION, ...input } });
+        return { kind: "ok", data: null };
+      } catch (e) { return writeFail(e); }
+    },
 
     /** Keputusan verifikasi pendaftaran petani (Super Admin, Admin Provinsi, Reviewer — farmer:verify di server). Alasan wajib, tercatat di audit. */
     async setVerification(id: string, input: { status: FarmerVerificationDecision; reason: string }): Promise<MutationResult<Farmer>> {

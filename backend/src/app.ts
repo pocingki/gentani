@@ -25,6 +25,7 @@ import { audit } from "./audit";
 import { fileHash } from "./images";
 import * as C from "./consent";
 import * as G from "./governance";
+import * as RS from "./reward-settings";
 import * as B from "./benchmark";
 import * as L from "./lands";
 import * as BU from "./units";
@@ -253,6 +254,9 @@ export function buildRouter(d: Deps) {
   r.post("/ipit/rewards/:id/reverse", (c) => ({ status: 201, json: W.reverseReward(d, c.user, c.params.id!, obj(c.body)) }));
   r.post("/ipit/rewards/:id/adjust", (c) => ({ status: 201, json: W.adjustReward(d, c.user, c.params.id!, obj(c.body)) }));
   // Tata kelola reward (Phase 5) — kebijakan DRAFT sampai persetujuan pemilik program dicatat.
+  r.get("/ipit/reward-settings", (c) => ({ json: RS.getRewardSetting(d, c.user) }));
+  r.post("/ipit/reward-settings", (c) => ({ json: RS.setRewardSetting(d, c.user, obj(c.body)) }));
+  r.post("/ipit/reward-settings/disable", (c) => ({ json: RS.disableRewardSetting(d, c.user, obj(c.body)) }));
   r.get("/ipit/reward-policies", (c) => ({ json: G.listPolicies(d, c.user) }));
   r.post("/ipit/reward-policies", (c) => ({ status: 201, json: G.createPolicy(d, c.user, obj(c.body)) }));
   r.post("/ipit/reward-policies/:id/approve", (c) => ({ json: G.approvePolicy(d, c.user, c.params.id!, obj(c.body)) }));

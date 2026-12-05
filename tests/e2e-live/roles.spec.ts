@@ -30,7 +30,7 @@ test("Super Admin: login → Dashboard Nasional; menu nasional lengkap termasuk 
   await expect(page.getByRole("heading", { name: "Rincian per provinsi" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Provinsi Demo" })).toBeVisible();
   const h = await menuHrefs(page);
-  for (const p of ["nasional", "pengguna", "pendamping", "jejak-audit", "pilot", "keamanan"]) expect(h, p).toContain(`/ipit/dashboard/${p}`);
+  for (const p of ["nasional", "pengguna", "pendamping", "jejak-audit", "pilot", "keamanan", "pengaturan-reward", "banding"]) expect(h, p).toContain(`/ipit/dashboard/${p}`);
   expect(h).not.toContain("/ipit/dashboard/lapangan");
   expect((await api(page, "/ipit/dashboard/national")).status()).toBe(200);
   // Super Admin dapat membuka satu provinsi dari tabel nasional
@@ -46,8 +46,8 @@ test("Admin Provinsi: login → Dashboard Provinsi; tanpa menu Super Admin; URL 
   await expect(page.getByRole("heading", { name: "Pemuda pendamping" })).toBeVisible();
   const h = await menuHrefs(page);
   for (const p of ["provinsi", "pendamping", "petani", "tinjauan", "pendaftaran"]) expect(h, p).toContain(`/ipit/dashboard/${p}`);
-  for (const p of ["nasional", "pengguna", "jejak-audit", "pilot", "diagnostik-perangkat"]) expect(h, p).not.toContain(`/ipit/dashboard/${p}`);
-  for (const p of ["/ipit/dashboard/nasional", "/ipit/dashboard/pengguna", "/ipit/dashboard/jejak-audit", "/ipit/dashboard/pilot", "/ipit/dashboard/pilot/S-01", "/ipit/dashboard/lapangan"]) await denied(page, p);
+  for (const p of ["nasional", "pengguna", "jejak-audit", "pilot", "diagnostik-perangkat", "pengaturan-reward"]) expect(h, p).not.toContain(`/ipit/dashboard/${p}`);
+  for (const p of ["/ipit/dashboard/nasional", "/ipit/dashboard/pengguna", "/ipit/dashboard/jejak-audit", "/ipit/dashboard/pilot", "/ipit/dashboard/pilot/S-01", "/ipit/dashboard/lapangan", "/ipit/dashboard/pengaturan-reward"]) await denied(page, p);
   for (const p of ["/ipit/dashboard/national", "/ipit/pilot/workflow", "/ipit/admin/users", "/ipit/audit", "/ipit/dashboard/province?province=Provinsi%20Lain"]) expect((await api(page, p)).status(), p).toBe(403);
   expect((await api(page, "/ipit/companions")).status()).toBe(200);
 });
@@ -58,7 +58,7 @@ test("Pemuda Pendamping: login → Beranda Lapangan; menu lapangan saja; fitur A
   await expect(page.getByRole("heading", { name: "Laporan yang perlu dikoreksi" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Lahan yang perlu disurvei / diukur GPS" })).toBeVisible();
   const h = await menuHrefs(page);
-  expect(h).toEqual(["/ipit/dashboard/lapangan", "/ipit/dashboard/petani", "/ipit/dashboard/lahan", "/ipit/dashboard/unit-usaha", "/ipit/dashboard/laporan", "/ipit/dashboard/ledger-reward", "/ipit/dashboard/notifikasi", "/ipit/dashboard/keamanan", "/ipit/dashboard/profil"]);
+  expect(h).toEqual(["/ipit/dashboard/lapangan", "/ipit/dashboard/petani", "/ipit/dashboard/lahan", "/ipit/dashboard/unit-usaha", "/ipit/dashboard/laporan", "/ipit/dashboard/ledger-reward", "/ipit/dashboard/banding", "/ipit/dashboard/notifikasi", "/ipit/dashboard/keamanan", "/ipit/dashboard/profil"]);
   for (const p of ["/ipit/dashboard/nasional", "/ipit/dashboard/provinsi", "/ipit/dashboard/pendamping", "/ipit/dashboard/pendaftaran", "/ipit/dashboard/tinjauan", "/ipit/dashboard/operasi", "/ipit/dashboard/pilot", "/ipit/dashboard/pengguna"]) await denied(page, p);
   for (const p of ["/ipit/dashboard/national", "/ipit/dashboard/province", "/ipit/companions", "/ipit/dashboard/operations", "/ipit/pilot/workflow", "/ipit/registrations", "/ipit/review/queue"]) expect((await api(page, p)).status(), p).toBe(403);
   expect((await api(page, "/ipit/dashboard/field")).status()).toBe(200);

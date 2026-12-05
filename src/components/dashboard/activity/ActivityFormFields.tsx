@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Camera, FileText, Trash2 } from "lucide-react";
-import { ALLOWED_EXT_LABEL, ALLOWED_MIME, DESCRIPTION_MAX, MAX_ATTACHMENTS, activityTypes, getActivityType } from "@/config/activity";
+import { DESCRIPTION_MAX, MAX_ATTACHMENTS, activityTypes, fieldEvidence, getActivityType, needsLandGeofence } from "@/config/activity";
+import { checkGeofence, geofenceMessage } from "@/features/ipit/land/geofence";
+import type { PolygonGeometry } from "@/features/ipit/land/types";
+import { CameraCapture, type CapturedPhoto } from "./CameraCapture";
 import { visibleRelations, relationNeed } from "@/features/ipit/activity/rules";
 import type { ActivityFormValues } from "@/features/ipit/activity/types";
 import { gpsAccuracyWarning } from "@/features/ipit/activity/validation";
@@ -16,6 +19,19 @@ import { cn } from "@/lib/cn";
 
 export type SetField = <K extends keyof ActivityFormValues>(key: K, value: ActivityFormValues[K]) => void;
 type P = { values: ActivityFormValues; errors: FieldErrors; set: SetField };
+/** Poligon lahan hasil ukur (berlaku, atau revisi yang menunggu verifikasi). undefined = memuat; null = belum diukur / tanpa lahan. */
+export function useLandPolygon(landId: string): PolygonGeometry | null | undefined {
+  const [st, setSt] = useState<{ key: string; geo: PolygonGeometry | null } | null>(null);
+  useEffect(() => {
+    if (!landId) return;
+    let off = false;
+    landService.get(landId).then((r) => { if (!off) setSt({ key: landId, geo: r.kind === "ok" ? (r.data.geometry ?? r.data.pendingRevision?.geometry ?? null) : null }); });
+    return () => { off = true; };
+  }, [landId]);
+  if (!landId) return null;
+  return st?.key === landId ? st.geo : undefined;
+}
+
 const grouped = () => { const m = new Map<string, typeof activityTypes>(); for (const t of activityTypes) m.set(t.group, [...(m.get(t.group) ?? []), t]); return [...m]; };
 
 export function IdentityFields({ values: v, errors: e, set }: P) {
@@ -118,12 +134,16 @@ export function RelationFields({ values: v, errors: e, set }: P) {
 export function DetailFields({ values: v, errors: e, set }: P) {
   const [gps, setGps] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const warn = gpsAccuracyWarning(v.accuracyM.trim() !== "" ? Number(v.accuracyM) : null);
+  const onLand = needsLandGeofence(v.type);
+  const land = useLandPolygon(onLand ? v.landParcelId : "");
+  const tol = fieldEvidence.geofenceToleranceM;
+  const fence = land && v.lat && v.lng ? checkGeofence(land, { lat: Number(v.lat), lng: Number(v.lng) }, tol) : null;
   function locate() {
-    if (typeof navigator === "undefined" || !navigator.geolocation) return setGps({ busy: false, error: "Perangkat atau browser ini tidak menyediakan GPS. Isi koordinat manual atau lewati." });
+    if (typeof navigator === "undefined" || !navigator.geolocation) return setGps({ busy: false, error: "Perangkat atau browser ini tidak menyediakan GPS. Laporan wajib disertai lokasi GPS." });
     setGps({ busy: true, error: null });
     navigator.geolocation.getCurrentPosition(
       (pos) => { set("lat", pos.coords.latitude.toFixed(6)); set("lng", pos.coords.longitude.toFixed(6)); set("accuracyM", String(Math.round(pos.coords.accuracy))); setGps({ busy: false, error: null }); },
-      (err) => setGps({ busy: false, error: err.code === 1 ? "Izin lokasi ditolak. Aktifkan izin lokasi di browser atau isi koordinat manual." : err.code === 3 ? "Waktu pengambilan lokasi habis. Coba lagi di tempat terbuka." : "Lokasi tidak dapat diambil saat ini." }),
+      (err) => setGps({ busy: false, error: err.code === 1 ? "Izin lokasi ditolak. Aktifkan izin lokasi di browser; laporan wajib disertai lokasi GPS." : err.code === 3 ? "Waktu pengambilan lokasi habis. Coba lagi di tempat terbuka." : "Lokasi tidak dapat diambil saat ini." }),
       { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
     );
   }
@@ -137,18 +157,21 @@ export function DetailFields({ values: v, errors: e, set }: P) {
         <Field id="regencyName" label="Kabupaten/kota lokasi aktivitas" required error={e.regencyName}>{(p) => <input {...p} className={inputClass} value={v.regencyName} onChange={(ev) => set("regencyName", ev.target.value)} />}</Field>
       </div>
       <fieldset className="space-y-3 rounded-xl border border-mist p-4">
-        <legend className="px-2 font-display text-sm font-bold text-forest">Lokasi GPS (opsional)</legend>
-        <p className="text-xs text-muted">Koordinat diambil satu kali saat tombol ditekan, hanya ketika halaman ini terbuka. Tidak ada pelacakan di latar belakang.</p>
+        <legend className="px-2 font-display text-sm font-bold text-forest">Lokasi GPS (wajib)</legend>
+        <p className="text-xs text-muted">
+          Koordinat diambil dari GPS perangkat saat tombol ditekan (tidak dapat diketik). {onLand ? `Anda harus berada di dalam lahan yang dipilih, atau paling jauh ${tol} m di luar batasnya.` : ""} Tidak ada pelacakan di latar belakang.
+        </p>
+        {onLand && v.landParcelId && land === null && <p role="alert" className="text-sm text-[#7d2217]" data-testid="land-not-measured">Lahan ini belum diukur. Ukur lahan terlebih dahulu di menu Lahan sebelum melapor.</p>}
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={locate} disabled={gps.busy} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-leaf px-5 text-sm font-semibold text-leaf hover:bg-leaf hover:text-white disabled:opacity-60">{gps.busy ? "Mengambil lokasi…" : "Ambil lokasi saat ini"}</button>
+          <button type="button" id="lat" aria-describedby={e.lat ? "lat-error" : undefined} onClick={locate} disabled={gps.busy} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-leaf px-5 text-sm font-semibold text-leaf hover:bg-leaf hover:text-white disabled:opacity-60">{gps.busy ? "Mengambil lokasi…" : "Ambil lokasi saat ini"}</button>
           {(v.lat || v.lng) && <button type="button" onClick={() => { set("lat", ""); set("lng", ""); set("accuracyM", ""); }} className="inline-flex min-h-11 items-center rounded-full border border-[#7d8d82] px-5 text-sm font-semibold hover:border-leaf">Hapus koordinat</button>}
         </div>
         {gps.error && <p role="alert" className="text-sm text-[#7d2217]">{gps.error}</p>}
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field id="lat" label="Lintang" optional error={e.lat}>{(p) => <input {...p} inputMode="decimal" className={inputClass} value={v.lat} onChange={(ev) => set("lat", ev.target.value)} />}</Field>
-          <Field id="lng" label="Bujur" optional error={e.lng}>{(p) => <input {...p} inputMode="decimal" className={inputClass} value={v.lng} onChange={(ev) => set("lng", ev.target.value)} />}</Field>
-          <Field id="accuracyM" label="Akurasi (m)" optional error={e.accuracyM}>{(p) => <input {...p} inputMode="decimal" className={inputClass} value={v.accuracyM} onChange={(ev) => set("accuracyM", ev.target.value)} />}</Field>
-        </div>
+        {v.lat && v.lng
+          ? <p className="text-sm" data-testid="gps-value">Lokasi: {v.lat}, {v.lng}{v.accuracyM ? ` (±${v.accuracyM} m)` : ""}</p>
+          : <p className="text-sm text-muted" data-testid="gps-value">Lokasi belum diambil.</p>}
+        {fence && <p className={cn("text-sm", fence.ok ? "text-forest" : "text-[#7d2217]")} role={fence.ok ? "status" : "alert"} data-testid="geofence-status">{geofenceMessage(fence, tol)}</p>}
+        {(e.lat || e.lng || e.accuracyM) && <FieldError id="lat-error">{e.lat || e.lng || e.accuracyM}</FieldError>}
         {warn && <p className="text-sm text-[#5c4d0e]" data-testid="gps-warning">{warn}</p>}
       </fieldset>
     </div>
@@ -168,28 +191,17 @@ export type AttachmentView = { id: string; fileName: string; mimeType: string; s
 const kb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const when = (iso: string) => new Date(iso).toLocaleString("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
-/** Pemilih dokumentasi: tipe/ukuran divalidasi oleh pemanggil (onAdd mengembalikan daftar pesan galat). */
-export function AttachmentPicker({ items, onAdd, onRemove, error, note, busy, readOnly }: {
-  items: AttachmentView[]; onAdd: (files: File[]) => string[] | Promise<string[]>; onRemove?: (id: string) => void; error?: string; note?: string; busy?: boolean; readOnly?: boolean;
+/** Dokumentasi laporan: HANYA foto dari kamera aplikasi (tanpa galeri/berkas). onCapture mengembalikan pesan galat atau null. */
+export function AttachmentPicker({ items, onCapture, onRemove, error, note, busy, readOnly, land }: {
+  items: AttachmentView[]; onCapture?: (p: CapturedPhoto) => Promise<string | null> | string | null; onRemove?: (id: string) => void; error?: string; note?: string; busy?: boolean; readOnly?: boolean; land?: PolygonGeometry | null;
 }) {
-  const [problems, setProblems] = useState<string[]>([]);
-  const ref = useRef<HTMLInputElement>(null);
-  async function pick(list: FileList | null) {
-    if (!list || list.length === 0) return;
-    const out = await onAdd([...list]);
-    setProblems(out);
-    if (ref.current) ref.current.value = "";
-  }
   return (
     <div className="space-y-4" data-testid="attachments">
-      {!readOnly && <p className="text-sm text-muted">Foto atau PDF, maksimal {MAX_ATTACHMENTS} berkas. Format {ALLOWED_EXT_LABEL}. {note}</p>}
-      {!readOnly && <div>
-        <label htmlFor="attachments" className="mb-1.5 block text-[0.95rem] font-semibold">Tambah dokumentasi</label>
-        <input id="attachments" ref={ref} type="file" multiple accept={ALLOWED_MIME.join(",")} disabled={busy} onChange={(e) => void pick(e.target.files)}
-          aria-invalid={error ? true : undefined} className="block w-full rounded-xl border border-dashed border-[#7d8d82] bg-white p-3 text-sm file:mr-3 file:rounded-full file:border-0 file:bg-leaf file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white" />
+      {!readOnly && <p className="text-sm text-muted">Foto wajib diambil langsung dengan kamera di aplikasi ini — foto dari galeri tidak diterima. Minimal {fieldEvidence.minCameraPhotos}, maksimal {MAX_ATTACHMENTS} foto. {land ? `Ambil foto di dalam lahan (paling jauh ${fieldEvidence.geofenceToleranceM} m di luar batas). ` : ""}{note}</p>}
+      {!readOnly && onCapture && <div>
+        <CameraCapture onCapture={onCapture} disabled={busy || items.length >= MAX_ATTACHMENTS} land={land} />
         {error && <FieldError>{error}</FieldError>}
       </div>}
-      {problems.length > 0 && <ul role="alert" className="space-y-1 text-sm text-[#7d2217]" data-testid="attachment-problems">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
       {items.length === 0 ? <p className="text-sm text-muted">Belum ada dokumentasi.</p> : (
         <ul className="grid gap-3 sm:grid-cols-2" data-testid="attachment-list">
           {items.map((a) => (

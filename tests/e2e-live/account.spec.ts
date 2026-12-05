@@ -1,5 +1,8 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { SEED_PASSWORD } from "../../playwright.live.config";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+const sharp = createRequire(join(process.cwd(), "backend", "package.json"))("sharp");
 
 /**
  * Akun, administrasi pengguna, dan notifikasi — Next.js SUNGGUHAN + backend SUNGGUHAN (seed sintetis @demo.ipit.local). Tanpa mock API.
@@ -83,10 +86,18 @@ test("notifikasi nyata: permintaan koreksi reviewer → pendamping melihatnya, m
   const farmerId = farmers.items[0].id as string;
   const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
   const cr = await page.request.post(`${API}/ipit/activity-reports`, { headers: c({ "Idempotency-Key": `notif-${RUN}` }), data: {
-    farmerId, type: "pemupukan", date: today, startTime: "08:00", endTime: "09:00", title: `Pemupukan uji notifikasi ${RUN}`, description: "Pemupukan susulan pada lahan petani sesuai jadwal; data uji sintetis e2e.",
-    provinceName: "Provinsi Demo", regencyName: "Kabupaten Demo", landParcelId: null, businessUnitId: null, commodityId: null, cycleId: null, coordinates: null, outcome: "", followUp: "" } });
+    farmerId, type: "pelatihan-edukasi", date: today, startTime: "08:00", endTime: "09:00", title: `Pemupukan uji notifikasi ${RUN}`, description: "Pelatihan pemupukan susulan bagi petani sesuai jadwal; data uji sintetis e2e.",
+    provinceName: "Provinsi Demo", regencyName: "Kabupaten Demo", landParcelId: null, businessUnitId: null, commodityId: null, cycleId: null, coordinates: { lat: -6.9, lng: 107.6, accuracyM: 5 }, outcome: "", followUp: "" } });
   expect(cr.status(), await cr.text()).toBe(201); const rep = await cr.json();
-  const sub = await page.request.post(`${API}/ipit/activity-reports/${rep.id}/submit`, { headers: c({ "Idempotency-Key": `notif-${RUN}:s` }), data: { expectedVersion: rep.version } });
+  // bukti lapangan wajib: satu jepretan kamera aplikasi (JPEG tanpa EXIF + titik GPS & waktu jepret)
+  const px = Buffer.alloc(320 * 320 * 3, 90); for (let i = 0; i < px.length; i += 7) px[i] = (i * 31 + RUN.length) & 255;
+  const photo = await sharp(px, { raw: { width: 320, height: 320, channels: 3 } }).jpeg({ quality: 80 }).toBuffer();
+  const attId = `att-notif-${RUN}`;
+  const up = await page.request.post(`${API}/ipit/activity-reports/${rep.id}/attachments`, { headers: c({ "Idempotency-Key": attId }), multipart: {
+    file: { name: "foto.jpg", mimeType: "image/jpeg", buffer: photo },
+    metadata: JSON.stringify({ id: attId, fileName: "foto.jpg", mimeType: "image/jpeg", capture: { source: "camera", lat: -6.9, lng: 107.6, accuracyM: 5, capturedAt: new Date().toISOString() } }) } });
+  expect(up.status(), await up.text()).toBe(201); const withPhoto = await up.json();
+  const sub = await page.request.post(`${API}/ipit/activity-reports/${rep.id}/submit`, { headers: c({ "Idempotency-Key": `notif-${RUN}:s` }), data: { expectedVersion: withPhoto.version } });
   expect(sub.status(), await sub.text()).toBe(200); const s = await sub.json();
   const rv = await token(request, "reviewer@demo.ipit.local");
   const nc = await request.post(`${API}/ipit/activity-reports/${rep.id}/needs-correction`, { headers: { authorization: `Bearer ${rv}` }, data: { reason: "Mohon lengkapi foto dokumentasi", expectedVersion: s.version } });

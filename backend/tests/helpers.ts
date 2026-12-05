@@ -30,7 +30,7 @@ export const CONSENTS = (ai = true) => [
   ...(ai ? [{ purpose: "ai_processing", status: "granted", method: "tertulis", noticeVersion: "draft-0.1", givenOn: "2026-06-01", evidenceRef: "FORM-UJI-001" }] : []),
 ];
 export function envFor(extra: Record<string, string> = {}): Record<string, string | undefined> {
-  return { NODE_ENV: "test", AI_PROVIDER: "fake", AI_MODEL_REPORT: "test-model-r", AI_MODEL_PHOTO: "test-model-p", AI_MODEL_CONSISTENCY: "test-model-c", AI_MODEL_REWARD: "test-model-w", ...extra };
+  return { NODE_ENV: "test", REPORT_FIELD_CHECKS: "false", AI_PROVIDER: "fake", AI_MODEL_REPORT: "test-model-r", AI_MODEL_PHOTO: "test-model-p", AI_MODEL_CONSISTENCY: "test-model-c", AI_MODEL_REWARD: "test-model-w", ...extra };
 }
 export async function makeWorld(opts: { provider?: AiProvider | null; env?: Record<string, string>; cfg?: Partial<Config>; db?: ReturnType<typeof openDb>; store?: import("../src/types").Deps["store"] } = {}) {
   const clock = { t: new Date("2026-06-10T08:00:00Z") };

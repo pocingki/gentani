@@ -24,6 +24,15 @@ export const ALLOWED_EXT_LABEL = "JPG, PNG, atau PDF";
 /** Akurasi GPS yang masih diterima sebagai lokasi aktivitas (meter). Di atas ini ditampilkan sebagai peringatan, bukan ditolak. */
 export const GPS_WARN_ACCURACY_M = 50;
 
+/**
+ * BUKTI LAPANGAN (keputusan pemilik 2026-12-06): untuk aktivitas di lahan, posisi pelapor dan titik pengambilan foto harus
+ * di dalam poligon lahan hasil ukur atau paling jauh `geofenceToleranceM` di luar batas; setiap laporan wajib minimal
+ * `minCameraPhotos` foto yang diambil langsung dengan kamera di aplikasi (bukan dari galeri).
+ */
+export const fieldEvidence = { geofenceToleranceM: 5, minCameraPhotos: 1, photoMaxAgeDays: 7 };
+/** Aktivitas yang dilakukan di lahan (wajib lahan terukur + geofence). Tipe dengan land "none" (mis. pelatihan, pemasaran) hanya wajib GPS + foto kamera. */
+export const needsLandGeofence = (type: string) => { const t = activityTypes.find((x) => x.value === type); return !!t && t.land !== "none"; };
+
 type Need = "none" | "optional" | "required";
 export type ActivityTypeConfig = {
   value: string;

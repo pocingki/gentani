@@ -221,9 +221,9 @@ export function buildRouter(d: Deps) {
     if (!c.contentType.startsWith("multipart/form-data") || !c.raw) throw bad("Gunakan multipart/form-data dengan bagian 'file' dan 'metadata'.");
     const parts = parseMultipart(c.raw, c.contentType); const file = parts.find((p) => p.name === "file" && p.filename !== undefined); const meta = parts.find((p) => p.name === "metadata");
     if (!file) throw bad("Bagian 'file' wajib.", { file: "Berkas wajib." });
-    let m: { id?: string; fileName?: string; mimeType?: string } = {}; try { m = meta ? JSON.parse(meta.data.toString("utf8")) : {}; } catch { throw bad("Metadata bukan JSON."); }
+    let m: { id?: string; fileName?: string; mimeType?: string; capture?: unknown } = {}; try { m = meta ? JSON.parse(meta.data.toString("utf8")) : {}; } catch { throw bad("Metadata bukan JSON."); }
     const attId = (typeof c.headers["idempotency-key"] === "string" && c.headers["idempotency-key"]) || m.id || ""; if (!attId) throw bad("ID lampiran wajib (Idempotency-Key atau metadata.id).");
-    const v = await A.addAttachment(d, c.user, c.params.id!, { data: file.data, name: m.fileName || file.filename || "berkas", claimedMime: m.mimeType || file.type || "" }, attId);
+    const v = await A.addAttachment(d, c.user, c.params.id!, { data: file.data, name: m.fileName || file.filename || "berkas", claimedMime: m.mimeType || file.type || "", capture: A.parseCapture(m.capture) }, attId);
     runAssessSafe(d, v.id, c.user); return { status: 201, json: v };
   });
   r.del("/ipit/activity-reports/:id/attachments/:attId", async (c) => ({ json: await A.removeAttachment(d, c.user, c.params.id!, c.params.attId!) }));

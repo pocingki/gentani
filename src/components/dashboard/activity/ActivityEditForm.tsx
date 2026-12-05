@@ -15,7 +15,9 @@ import { useToast } from "@/components/ui/Toast";
 import { PageHeader } from "../shell/PageHeader";
 import { LoadingNote, ServiceError } from "../farmers/ServiceStates";
 import { useAsyncResult } from "../farmers/useAsync";
-import { AttachmentPicker, DetailFields, IdentityFields, OutcomeFields, RelationFields, type AttachmentView, type SetField } from "./ActivityFormFields";
+import { AttachmentPicker, DetailFields, IdentityFields, OutcomeFields, RelationFields, useLandPolygon, type AttachmentView, type SetField } from "./ActivityFormFields";
+import type { CapturedPhoto } from "./CameraCapture";
+import { needsLandGeofence } from "@/config/activity";
 import { ReportStatusBadge } from "./badges";
 
 const base = "/ipit/dashboard/laporan";
@@ -42,6 +44,7 @@ function Form({ r, reload }: { r: ActivityReport; reload: () => void }) {
   const formRef = useRef<HTMLFormElement>(null);
   const toast = useToast();
   const submitKey = useRef(newIdempotencyKey());
+  const land = useLandPolygon(needsLandGeofence(values.type) ? values.landParcelId : "");
 
   useEffect(() => { if (focusTick) formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [focusTick]);
   useEffect(() => { if (done) document.getElementById("edit-done-title")?.focus(); }, [done]);
@@ -74,16 +77,14 @@ function Form({ r, reload }: { r: ActivityReport; reload: () => void }) {
     else setError({ message: res.message, conflict: false });
   }
 
-  async function addFiles(files: File[]): Promise<string[]> {
-    const problems: string[] = [];
-    for (const f of files) {
-      const p = validateAttachmentFile(f, att.length);
-      if (p) { problems.push(`${f.name}: ${p}`); continue; }
-      const res = await activityService.uploadAttachment(r.id, { id: crypto.randomUUID(), fileName: f.name, mimeType: f.type, sizeBytes: f.size, blob: f }, att.length);
-      if (res.kind === "ok") { setAtt(res.data.attachments); setVersion(res.data.version); }
-      else problems.push(`${f.name}: ${res.kind === "rejected" || res.kind === "invalid" ? res.message : "gagal diunggah"}`);
-    }
-    return problems;
+  /** Foto kamera aplikasi langsung diunggah (dengan titik GPS & waktu jepret). */
+  async function addPhoto(p: CapturedPhoto): Promise<string | null> {
+    const fileName = `foto-${p.capture.capturedAt.replace(/[:.]/g, "-")}.jpg`;
+    const bad = validateAttachmentFile({ name: fileName, type: "image/jpeg", size: p.blob.size }, att.length);
+    if (bad) return bad;
+    const res = await activityService.uploadAttachment(r.id, { id: crypto.randomUUID(), fileName, mimeType: "image/jpeg", sizeBytes: p.blob.size, blob: p.blob, capture: p.capture }, att.length);
+    if (res.kind === "ok") { setAtt(res.data.attachments); setVersion(res.data.version); setErrors((e) => { const { attachments: _a, ...rest } = e; void _a; return rest; }); return null; }
+    return res.kind === "rejected" || res.kind === "invalid" ? res.message : "Foto gagal diunggah.";
   }
   async function removeFile(aid: string) {
     const res = await activityService.removeAttachment(r.id, aid);
@@ -92,7 +93,8 @@ function Form({ r, reload }: { r: ActivityReport; reload: () => void }) {
 
   async function save(submit: boolean) {
     setError(null);
-    const errs = validateActivityAll(values, att.length);
+    // Koreksi laporan lama tidak dipaksa ulang bukti lapangan; server memeriksa ulang bila lokasi/lahan/tipe diubah.
+    const errs = validateActivityAll(values, att.length, new Date(), mode !== "correction");
     // Draf boleh disimpan dengan isian belum lengkap kecuali identitas dasar; pengiriman dan koreksi harus lengkap.
     const needFull = submit || !isDraft;
     const relevant = needFull ? errs : Object.fromEntries(Object.entries(errs).filter(([k]) => ["farmerId", "type", "title", "date"].includes(k)));
@@ -154,7 +156,7 @@ function Form({ r, reload }: { r: ActivityReport; reload: () => void }) {
           <RelationFields values={values} errors={errors} set={set} />
         </Part>
         <Part title="Detail aktivitas"><DetailFields values={values} errors={errors} set={set} /></Part>
-        <Part title="Dokumentasi"><AttachmentPicker items={views} onAdd={addFiles} onRemove={isDraft ? (aid) => void removeFile(aid) : undefined} error={errors.attachments}
+        <Part title="Dokumentasi"><AttachmentPicker items={views} onCapture={addPhoto} land={land} onRemove={isDraft ? (aid) => void removeFile(aid) : undefined} error={errors.attachments}
           note={isDraft ? "Berkas langsung diunggah dan dapat dihapus selama masih draf." : "Berkas yang ditambahkan tercatat di riwayat dan tidak dapat dihapus."} /></Part>
         <Part title="Hasil dan tindak lanjut"><OutcomeFields values={values} errors={errors} set={set} /></Part>
 

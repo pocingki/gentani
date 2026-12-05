@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, LoaderCircle, Save, Send } from "lucide-react";
-import { getActivityType } from "@/config/activity";
+import { needsLandGeofence } from "@/config/activity";
 import { typeLabel } from "@/features/ipit/activity/labels";
 import { newDraft } from "@/features/ipit/activity/offline/store";
 import { syncDraft } from "@/features/ipit/activity/offline/sync";
@@ -23,7 +23,8 @@ import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/cn";
 import { PageHeader } from "../shell/PageHeader";
 import { FarmerPicker } from "../land/FarmerPicker";
-import { AttachmentPicker, DetailFields, IdentityFields, OutcomeFields, RelationFields, type AttachmentView, type SetField } from "./ActivityFormFields";
+import { AttachmentPicker, DetailFields, IdentityFields, OutcomeFields, RelationFields, useLandPolygon, type AttachmentView, type SetField } from "./ActivityFormFields";
+import type { CapturedPhoto } from "./CameraCapture";
 import { SyncBadge } from "./badges";
 import { getActivityLocal } from "./localStore";
 
@@ -54,6 +55,7 @@ export function ActivityWizard({ farmerId, draftId }: { farmerId?: string; draft
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef<ActivityDraft | null>(null);
   const toast = useToast();
+  const land = useLandPolygon(draft && needsLandGeofence(draft.values.type) ? draft.values.landParcelId : "");
 
   const persist = useCallback(async (d: ActivityDraft) => {
     latest.current = d;
@@ -135,17 +137,15 @@ export function ActivityWizard({ farmerId, draftId }: { farmerId?: string; draft
     update((d) => d.values.farmerId !== fid ? d : { ...d, values: { ...d.values, provinceName: d.values.provinceName || r.data.address.provinceName, regencyName: d.values.regencyName || r.data.address.regencyName } });
   }
 
-  async function addFiles(files: File[]): Promise<string[]> {
-    if (!draft) return [];
-    const problems: string[] = []; const ok: ActivityDraft["attachments"] = [];
-    for (const f of files) {
-      const p = validateAttachmentFile(f, draft.attachments.length + ok.length);
-      if (p) problems.push(`${f.name}: ${p}`);
-      else ok.push({ id: crypto.randomUUID(), fileName: f.name, mimeType: f.type, sizeBytes: f.size, blob: f, addedAt: new Date().toISOString() });
-    }
-    if (ok.length) update((d) => ({ ...d, attachments: [...d.attachments, ...ok] }), true);
+  /** Foto dari kamera aplikasi disimpan ke draf lokal beserta titik GPS & waktu jepretnya. */
+  function addPhoto(p: CapturedPhoto): string | null {
+    if (!draft) return null;
+    const fileName = `foto-${p.capture.capturedAt.replace(/[:.]/g, "-")}.jpg`;
+    const bad = validateAttachmentFile({ name: fileName, type: "image/jpeg", size: p.blob.size }, draft.attachments.length);
+    if (bad) return bad;
+    update((d) => ({ ...d, attachments: [...d.attachments, { id: crypto.randomUUID(), fileName, mimeType: "image/jpeg", sizeBytes: p.blob.size, blob: p.blob, addedAt: new Date().toISOString(), capture: p.capture }] }), true);
     setErrors((e) => { const { attachments: _a, ...rest } = e; void _a; return rest; });
-    return problems;
+    return null;
   }
   const removeFile = (id: string) => update((d) => ({ ...d, attachments: d.attachments.filter((a) => a.id !== id) }), true);
 
@@ -230,8 +230,8 @@ export function ActivityWizard({ farmerId, draftId }: { farmerId?: string; draft
           </div>
         )}
         {step === 2 && <DetailFields values={v} errors={errors} set={set} />}
-        {step === 3 && <AttachmentPicker items={views} onAdd={addFiles} onRemove={removeFile} error={errors.attachments}
-          note={`Berkas disimpan di perangkat ini sampai laporan terkirim. ${getActivityType(v.type)?.documentation === "required" ? "Tipe ini wajib dokumentasi." : "Opsional untuk tipe ini."}`} />}
+        {step === 3 && <AttachmentPicker items={views} onCapture={addPhoto} onRemove={removeFile} error={errors.attachments} land={land}
+          note="Foto disimpan di perangkat ini sampai laporan terkirim." />}
         {step === 4 && <OutcomeFields values={v} errors={errors} set={set} />}
         {step === 5 && <Review draft={draft} masked={masked} onEdit={goTo} />}
 

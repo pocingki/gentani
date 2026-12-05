@@ -57,7 +57,17 @@ test("tidak semua aktivitas butuh lahan atau unit usaha", () => {
   assert.deepEqual(validateActivityRelations(form({ type: "koordinasi-kelompok" })), {});
   assert.match(validateActivityRelations(form({ type: "persiapan-lahan" })).landParcelId, /wajib/);
   assert.match(validateActivityRelations(form({ type: "pencatatan-produksi" })).businessUnitId, /wajib/);
-  assert.deepEqual(validateActivityRelations(form({ type: "pencatatan-produksi", businessUnitId: "ua" })), {});
+  assert.deepEqual(validateActivityRelations(form({ type: "pencatatan-produksi", businessUnitId: "ua" }), false), {});
+});
+
+test("BUKTI LAPANGAN: aktivitas di lahan wajib lahan; GPS wajib; minimal 1 foto kamera (server memakai ev=false + pemeriksaan sendiri)", () => {
+  assert.match(validateActivityRelations(form({ type: "pencatatan-produksi", businessUnitId: "ua" })).landParcelId, /lahan/);
+  assert.deepEqual(validateActivityRelations(form({ type: "pelatihan-edukasi" })), {}, "pelatihan tidak di lahan");
+  assert.match(validateActivityDetail(form({ lat: "", lng: "" })).lat, /Lokasi GPS wajib/);
+  assert.equal(validateActivityDetail(form({ lat: "", lng: "" }), false).lat, undefined);
+  assert.match(validateDocumentation("pemupukan", 0).attachments, /kamera aplikasi/);
+  assert.deepEqual(validateDocumentation("pemupukan", 1), {});
+  assert.deepEqual(validateDocumentation("pemupukan", 0, false), {});
 });
 
 test("validasi tanggal dan waktu", () => {
@@ -111,9 +121,9 @@ test("status: aturan transisi satu tempat", () => {
 
 
 test("dokumentasi wajib menurut tipe (aturan yang sama dipakai server)", () => {
-  assert.match(validateDocumentation("panen", 0).attachments, /wajib/);
-  assert.deepEqual(validateDocumentation("panen", 1), {});
-  assert.deepEqual(validateDocumentation("pemupukan", 0), {});
+  assert.match(validateDocumentation("panen", 0, false).attachments, /wajib/);
+  assert.deepEqual(validateDocumentation("panen", 1, false), {});
+  assert.deepEqual(validateDocumentation("pemupukan", 0, false), {});
 });
 
 
@@ -179,8 +189,10 @@ test("validasi: draf minimum vs submit penuh; langkah pertama tidak valid", () =
   assert.ok(Object.keys(validateActivityAll(form({ title: "" }), 0, now)).includes("title"));
   assert.equal(firstInvalidActivityStep(form({ date: "" }), 0, now), 0);
   assert.equal(firstInvalidActivityStep(form({ type: "persiapan-lahan", date: "2026-11-30" }), 1, now), 1);
-  assert.equal(firstInvalidActivityStep(form({ type: "panen", businessUnitId: "ua" }), 0, now), 3);
-  assert.equal(firstInvalidActivityStep(form({ type: "pemupukan" }), 0, now), -1);
+  assert.equal(firstInvalidActivityStep(form({ type: "panen", businessUnitId: "ua" }), 0, now, false), 3);
+  assert.equal(firstInvalidActivityStep(form({ type: "pemupukan" }), 0, now, false), -1);
+  assert.equal(firstInvalidActivityStep(form({ type: "pemupukan", landParcelId: "l1", lat: "-6.9", lng: "107.6" }), 0, now), 3, "tanpa foto kamera");
+  assert.equal(firstInvalidActivityStep(form({ type: "pemupukan", landParcelId: "l1", lat: "-6.9", lng: "107.6" }), 1, now), -1);
 });
 
 test("offline: draf lokal stabil, bukan laporan server, dipulihkan, ditolak bila tidak valid", async () => {

@@ -50,6 +50,8 @@ export type Config = {
   /** Atestasi OPERATOR bahwa volume DB/berkas/backup terenkripsi di tingkat disk. Tidak diverifikasi perangkat lunak. */
   volumeEncryptionAttested: boolean;
   reward: { requireApprovedPolicy: boolean };
+  /** Bukti lapangan laporan (geofence lahan + foto kamera). Selalu aktif di produksi; REPORT_FIELD_CHECKS=false hanya untuk tes lama. */
+  fieldChecks: boolean;
   /** Batas petani aktif per pendamping (aturan brief 03B, DRAFT). null = tidak dikonfigurasi → tidak ditegakkan, UI menyembunyikan kapasitas. */
   companionMaxActiveFarmers: number | null;
 };
@@ -153,6 +155,7 @@ export function loadConfig(e: Record<string, string | undefined> = process.env, 
     volumeEncryptionAttested,
     // Produksi: reward hanya dari aturan di bawah kebijakan yang persetujuan pemilik programnya tercatat. Tidak dapat dimatikan di produksi.
     reward: { requireApprovedPolicy: prod ? true : e.REWARD_REQUIRE_APPROVED_POLICY === "true" },
+    fieldChecks: prod ? true : e.REPORT_FIELD_CHECKS !== "false",
     companionMaxActiveFarmers: e.COMPANION_MAX_ACTIVE_FARMERS?.trim() ? Math.max(1, Math.trunc(Number(e.COMPANION_MAX_ACTIVE_FARMERS)) || 1) : null,
   };
 }

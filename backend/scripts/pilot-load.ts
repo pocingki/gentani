@@ -75,10 +75,11 @@ async function companion(i: number, round: number) {
   await screen();
   const rep = (await call("laporan.buat", "POST", "/ipit/activity-reports", { token: tok, json: { farmerId: f.id, type: "pendampingan-budidaya", date: new Date().toISOString().slice(0, 10), startTime: "08:00", endTime: "09:30",
     title: `Pendampingan budidaya ${round}-${i}`, description: "Pendampingan teknik budidaya padi, pengecekan pertumbuhan tanaman dan pengaturan air di lahan petani (data sintetis uji beban).",
-    provinceName: PROV, regencyName: "Kabupaten Beban", landParcelId: land.id, businessUnitId: unit?.id ?? null, commodityId: null, cycleId: null, coordinates: null, outcome: "Petani memahami jadwal pengairan.", followUp: "" } })).json;
+    provinceName: PROV, regencyName: "Kabupaten Beban", landParcelId: land.id, businessUnitId: unit?.id ?? null, commodityId: null, cycleId: null, coordinates: { lat: y + 0.0005, lng: x + 0.0005, accuracyM: 4 }, outcome: "Petani memahami jadwal pengairan.", followUp: "" } })).json;
   if (!rep?.id) return;
   const af = new FormData(); const img = await jpeg(round * 10_000 + i + 5000);
-  af.set("file", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "bukti.jpg"); af.set("metadata", JSON.stringify({ id: `att-beban-${round}-${i}`, fileName: "bukti.jpg", mimeType: "image/jpeg", sizeBytes: img.length }));
+  af.set("file", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "bukti.jpg"); af.set("metadata", JSON.stringify({ id: `att-beban-${round}-${i}`, fileName: "bukti.jpg", mimeType: "image/jpeg", sizeBytes: img.length,
+    capture: { source: "camera", lat: y + 0.0005, lng: x + 0.0005, accuracyM: 4, capturedAt: new Date().toISOString() } })); // bukti lapangan: jepretan kamera aplikasi di dalam lahan
   const up = (await call("laporan.unggah", "POST", `/ipit/activity-reports/${rep.id}/attachments`, { token: tok, form: af })).json;
   await call("laporan.kirim", "POST", `/ipit/activity-reports/${rep.id}/submit`, { token: tok, headers: { "Idempotency-Key": `r-${round}-${i}` }, json: { expectedVersion: up?.version ?? rep.version } });
   await call("laporan.daftar", "POST", "/ipit/activity-reports/search", { token: tok, json: {} });

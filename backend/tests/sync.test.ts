@@ -89,7 +89,7 @@ test("kesalahan server 5xx: dapat diulang; validasi lokal tidak memanggil server
 test("penolakan server (petani bukan tanggung jawab pendamping) → gagal tidak-retryable, tidak ada data tersimpan", async () => {
   const t = await setup();
   try {
-    const other = farmerFor(t.w, t.w.c2, 9); const d = newDraft(formFromInput(baseInput(other.f.id) as unknown as ActivityInput, "x")); const img = await jpeg(7);
+    const other = farmerFor(t.w, t.w.c2, 9); const d = newDraft(formFromInput(baseInput(other.f.id, { landParcelId: other.land.id, coordinates: { lat: -6.9, lng: 107.6, accuracyM: 10 } }) as unknown as ActivityInput, "x")); const img = await jpeg(7);
     d.attachments.push({ id: "att-sync-rej-0001", fileName: "f.jpg", mimeType: "image/jpeg", sizeBytes: img.length, blob: new Blob([new Uint8Array(img)], { type: "image/jpeg" }), addedAt: "" }); await t.store.put(d);
     const out = await syncDraft(d.draftId, t.store, t.service); assert.equal(out.kind, "failed"); if (out.kind === "failed") assert.equal(out.retryable, false); assert.equal(t.counts().reports, 0);
   } finally { await t.done(); }

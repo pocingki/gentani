@@ -237,7 +237,9 @@ test("H2. detail unit: tambah komoditas lalu siklus produksi lewat UI → tersim
   await expect(page.locator("main")).toContainText("Musim Tanam 1", { timeout: 15_000 });
 });
 
-test("J+K. laporan aktivitas lewat wizard + unggah foto bukti → terkirim ke server", async ({ page }) => {
+test("J+K. laporan aktivitas: lokasi GPS wajib di dalam lahan terukur (≤ 5 m di luar) + foto dari kamera aplikasi → terkirim ke server", async ({ page, context }) => {
+  await context.grantPermissions(["geolocation", "camera"], { origin: "http://localhost:3100" });
+  await context.setGeolocation({ latitude: -6.8995, longitude: 107.6005, accuracy: 4 }); // tengah lahan hasil ukur F2
   await login(page, "pendamping-1");
   await page.goto(`/ipit/dashboard/laporan/tambah?farmerId=${encodeURIComponent(state.farmerId!)}`);
   const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
@@ -247,12 +249,28 @@ test("J+K. laporan aktivitas lewat wizard + unggah foto bukti → terkirim ke se
   await page.locator("#endTime").fill("09:30");
   await page.locator("#title").fill(`Pendampingan budidaya ${RUN}`);
   await next(page);
-  const lp = page.locator("#landParcelId"); if (await lp.isVisible().catch(() => false)) await lp.selectOption({ label: LAND }).catch(() => undefined);
+  await page.locator("#landParcelId").selectOption({ label: LAND });
   await next(page);
+  // Koordinat tidak dapat diketik: hanya dari GPS perangkat.
+  await expect(page.locator("input#lat, input#lng")).toHaveCount(0);
+  await next(page);
+  await expect(page.locator("main")).toContainText(/Lokasi GPS wajib/);
+  // Di luar lahan (±55 m dari batas) → ditolak di perangkat; di dalam lahan → lolos.
+  await context.setGeolocation({ latitude: -6.8985, longitude: 107.6005, accuracy: 4 });
+  await page.getByRole("button", { name: "Ambil lokasi saat ini" }).click();
+  await expect(page.getByTestId("geofence-status")).toContainText(/di luar batas lahan\. Maksimal 5 m/, { timeout: 15_000 });
+  await context.setGeolocation({ latitude: -6.8995, longitude: 107.6005, accuracy: 4 });
+  await page.getByRole("button", { name: "Ambil lokasi saat ini" }).click();
+  await expect(page.getByTestId("geofence-status")).toHaveText("Posisi Anda berada di dalam lahan.", { timeout: 15_000 });
   await page.locator("#description").fill("Pendampingan teknik budidaya padi, pengecekan pertumbuhan tanaman dan pengaturan air di lahan petani (data sintetis).");
   for (const [id, v] of [["provinceName", "Provinsi Demo"], ["regencyName", "Kabupaten Demo"]] as const) { const el = page.locator(`#${id}`); if (!(await el.inputValue())) await el.fill(v); }
   await next(page);
-  await page.locator("#attachments").setInputFiles(await syntheticJpeg(SEED + 21));
+  // Tidak ada pemilih berkas/galeri — hanya kamera aplikasi.
+  await expect(page.getByTestId("attachments").locator("input[type=file]")).toHaveCount(0);
+  await page.getByTestId("camera-open").click();
+  await expect(page.getByTestId("camera-gps")).toContainText("berada di dalam lahan", { timeout: 15_000 });
+  await expect(page.getByTestId("camera-shutter")).toBeEnabled({ timeout: 15_000 });
+  await page.getByTestId("camera-shutter").click();
   await expect(page.getByTestId("attachment-item")).toHaveCount(1, { timeout: 10_000 });
   await next(page);
   await page.locator("#outcome").fill("Petani memahami jadwal pengairan.");

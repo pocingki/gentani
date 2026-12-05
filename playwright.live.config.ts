@@ -19,7 +19,8 @@ const env = { DATABASE_PATH: ".e2e/ipit.sqlite", DATA_DIR: ".e2e/data", PORT: "4
   SEED_ADMIN_EMAIL: "admin@demo.ipit.local", SEED_ADMIN_PASSWORD: SEED_PASSWORD, SEED_DEMO_PASSWORD: SEED_PASSWORD };
 export default defineConfig({
   testDir: "./tests/e2e-live", workers: 1, retries: 0, timeout: 60_000,
-  use: { baseURL: WEB, trace: "retain-on-failure" },
+  // Kamera palsu Chromium (pola uji) untuk foto laporan yang wajib dari kamera aplikasi.
+  use: { baseURL: WEB, trace: "retain-on-failure", launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } },
   projects: [{ name: "desktop", use: { viewport: { width: 1280, height: 800 } } }, { name: "mobile", use: { viewport: { width: 390, height: 844 } } }],
   webServer: [
     { command: "node --import tsx scripts/e2e-server.ts", cwd: "./backend", url: `${API}/ipit/health`, env, reuseExistingServer: !!process.env.PW_REUSE, timeout: 120_000 },

@@ -148,5 +148,5 @@ function Detail({ r, history, reload }: { r: ActivityReport; history: ReturnType
 
 function AttachmentList({ items }: { items: AttachmentView[] }) {
   if (items.length === 0) return <p className="text-sm text-muted">Tidak ada dokumentasi.</p>;
-  return <AttachmentPicker items={items} onAdd={() => []} busy note="" readOnly />;
+  return <AttachmentPicker items={items} busy note="" readOnly />;
 }

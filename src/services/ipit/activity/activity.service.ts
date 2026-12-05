@@ -82,7 +82,7 @@ const isHistory = (x: unknown): x is ActivityHistoryEntry[] => Array.isArray(x) 
 const isSummary = (x: unknown): x is ActivitySummary => { const s = x as ActivitySummary | null; return !!s && !!s.counts && typeof s.counts.total === "number" && Array.isArray(s.byType) && Array.isArray(s.recent); };
 
 
-export type AttachmentUpload = { id: string; fileName: string; mimeType: string; sizeBytes: number; blob: Blob; capturedAt?: string };
+export type AttachmentUpload = { id: string; fileName: string; mimeType: string; sizeBytes: number; blob: Blob; capturedAt?: string; capture?: { lat: number; lng: number; accuracyM: number | null; capturedAt: string } };
 
 export function createActivityService(apiUrl: string) {
   const q = encodeURIComponent;
@@ -147,7 +147,7 @@ export function createActivityService(apiUrl: string) {
       return mut(() => {
         const body = new FormData();
         body.append("file", file.blob, file.fileName);
-        body.append("metadata", JSON.stringify({ id: file.id, fileName: file.fileName, mimeType: file.mimeType, sizeBytes: file.sizeBytes, capturedAt: file.capturedAt ?? null }));
+        body.append("metadata", JSON.stringify({ id: file.id, fileName: file.fileName, mimeType: file.mimeType, sizeBytes: file.sizeBytes, capturedAt: file.capture?.capturedAt ?? file.capturedAt ?? null, capture: file.capture ? { source: "camera", ...file.capture } : null }));
         return apiFetch<unknown>(apiUrl, `${base(reportId)}/attachments`, { method: "POST", body, headers: { "Idempotency-Key": file.id } });
       });
     },

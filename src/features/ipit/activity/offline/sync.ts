@@ -86,7 +86,7 @@ async function syncDraftOnce(draftId: string, store: ActivityLocalStore, service
   // 2) unggah dokumentasi yang belum terunggah
   for (const a of d.attachments) {
     if (d.sync.uploaded.includes(a.id)) continue;
-    const r = await service.uploadAttachment(reportId, { id: a.id, fileName: a.fileName, mimeType: a.mimeType, sizeBytes: a.sizeBytes, blob: a.blob });
+    const r = await service.uploadAttachment(reportId, { id: a.id, fileName: a.fileName, mimeType: a.mimeType, sizeBytes: a.sizeBytes, blob: a.blob, capture: a.capture });
     if (r.kind !== "ok") return fail(r);
     report = r.data;
     await save({ uploaded: [...d.sync.uploaded, a.id], reportVersion: r.data.version });

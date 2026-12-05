@@ -965,7 +965,7 @@ paths:
   /ipit/activity-reports/{id}/attachments:
     post:
       tags: [Laporan]
-      summary: "Unggah lampiran (multipart; Idempotency-Key = id lampiran)"
+      summary: "Unggah foto laporan (multipart; Idempotency-Key = id lampiran). Bagian metadata (JSON) wajib memuat capture {source: camera, lat, lng, accuracyM, capturedAt}: hanya JPEG jepretan kamera aplikasi (tanpa EXIF), waktu pengambilan ≤ 7 hari. Ditolak: CAMERA_PHOTO_REQUIRED / CAMERA_PHOTO_STALE (422). Saat laporan dikirim, lokasi laporan & titik foto diperiksa terhadap poligon lahan (≤ 5 m di luar batas): OUTSIDE_LAND / PHOTO_OUTSIDE_LAND / LAND_NOT_MEASURED / LAND_REQUIRED / LOCATION_REQUIRED."
       parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Idem" }]
       security: [{ cookieAuth: [] }, { bearerAuth: [] }]
       requestBody: { content: { multipart/form-data: { schema: { type: object, properties: { file: { type: string, format: binary } } } } } }

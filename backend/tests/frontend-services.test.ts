@@ -122,16 +122,18 @@ test("offline: konflik versi dari server → draf lokal berstatus conflict, tida
     const { syncDraft } = await import("@/features/ipit/activity/offline/sync");
     const { formFromInput } = await import("@/features/ipit/activity/payload");
     const store = createMemoryActivityStore();
-    const d = newDraft(formFromInput(t.input() as never, "Petani Uji 1")); await store.put(d);
+    const d = newDraft(formFromInput(t.input({ landParcelId: t.s.land.id, coordinates: { lat: -6.9, lng: 107.6, accuracyM: 10 } }) as never, "Petani Uji 1")); const img = await jpeg(41);
+    d.attachments.push({ id: "att-conflict-0001", fileName: "foto.jpg", mimeType: "image/jpeg", sizeBytes: img.length, blob: new Blob([new Uint8Array(img)], { type: "image/jpeg" }), addedAt: new Date().toISOString(), capture: { lat: -6.9, lng: 107.6, accuracyM: 10, capturedAt: new Date().toISOString() } }); await store.put(d);
     const failSubmit = new Proxy(t.svc, { get(o, p, r) { return p === "submit" ? async () => ({ kind: "error", message: "Tidak dapat terhubung ke server." } as const) : Reflect.get(o, p, r); } }) as typeof t.svc;
     const first = await syncDraft(d.draftId, store, failSubmit); assert.equal(first.kind, "failed");
     const saved = (await store.get(d.draftId))!; assert.ok(saved.sync.reportId);
-    ok(await t.svc.update(saved.sync.reportId!, { changes: { title: "Diubah dari perangkat lain" }, expectedVersion: 1 }));
+    const v0 = saved.sync.reportVersion ?? 1; // unggah foto menaikkan versi
+    ok(await t.svc.update(saved.sync.reportId!, { changes: { title: "Diubah dari perangkat lain" }, expectedVersion: v0 }));
     const stale = new Proxy(t.svc, { get(o, p, r) { return p === "get" ? async (id: string) => { const g = await t.svc.get(id); return g.kind === "ok" ? { ...g, data: { ...g.data, version: 1 } } : g; } : Reflect.get(o, p, r); } }) as typeof t.svc;
     await store.put({ ...saved, values: { ...saved.values, description: "Deskripsi lokal berbeda dari server, cukup panjang untuk valid." } });
     const out = await syncDraft(d.draftId, store, stale);
     assert.equal(out.kind, "failed");
-    if (out.kind === "failed") { assert.equal(out.conflict, true); assert.equal(out.retryable, false); assert.equal(out.draft.sync.state, "conflict"); assert.equal(out.draft.sync.serverVersion, 2); }
+    if (out.kind === "failed") { assert.equal(out.conflict, true); assert.equal(out.retryable, false); assert.equal(out.draft.sync.state, "conflict"); assert.equal(out.draft.sync.serverVersion, v0 + 1); }
     assert.ok(await store.get(d.draftId));
   } finally { await t.done(); }
 });

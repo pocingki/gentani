@@ -1,6 +1,6 @@
 import {
   ALLOWED_EXT_LABEL, ALLOWED_MIME, DESCRIPTION_MAX, DESCRIPTION_MIN, FOLLOWUP_MAX, GPS_WARN_ACCURACY_M, MAX_ATTACHMENTS, MAX_FILE_BYTES, OUTCOME_MAX,
-  REASON_MIN, TITLE_MAX, TITLE_MIN, getActivityType,
+  REASON_MIN, TITLE_MAX, TITLE_MIN, fieldEvidence, getActivityType, needsLandGeofence,
 } from "@/config/activity";
 import type { BusinessUnit } from "@/features/ipit/business/types";
 import { isIsoDate, parseNumber, todayIso } from "@/features/ipit/business/validation";
@@ -36,13 +36,17 @@ export function validateActivityIdentity(v: ActivityFormValues, now: Date = new 
 }
 
 /** Langkah 1: petani dan relasi (kewajiban relasi mengikuti tipe aktivitas). */
-export function validateActivityRelations(v: ActivityFormValues): FieldErrors {
+/**
+ * `ev` = aturan BUKTI LAPANGAN (lahan wajib untuk aktivitas di lahan, lokasi GPS wajib, foto kamera wajib). Bawaan aktif di aplikasi;
+ * server memanggil dengan ev=false karena memeriksanya sendiri (assertFieldEvidence) dengan kode galat khusus dan geofence poligon.
+ */
+export function validateActivityRelations(v: ActivityFormValues, ev = true): FieldErrors {
   const e: FieldErrors = {};
   if (blank(v.farmerId)) e.farmerId = "Pilih petani terlebih dahulu.";
   const cfg = getActivityType(v.type);
   if (cfg) {
     const n = normalizeRelations({ type: v.type, landParcelId: v.landParcelId || null, businessUnitId: v.businessUnitId || null, commodityId: v.commodityId || null, cycleId: v.cycleId || null });
-    if (relationNeed(cfg, "land") === "required" && !n.landParcelId) e.landParcelId = `Aktivitas "${cfg.label}" wajib dihubungkan ke lahan.`;
+    if ((relationNeed(cfg, "land") === "required" || (ev && needsLandGeofence(v.type))) && !n.landParcelId) e.landParcelId = `Aktivitas "${cfg.label}" wajib dihubungkan ke lahan.`;
     if (relationNeed(cfg, "unit") === "required" && !n.businessUnitId) e.businessUnitId = `Aktivitas "${cfg.label}" wajib dihubungkan ke unit usaha.`;
     if (relationNeed(cfg, "commodity") === "required" && !n.commodityId) e.commodityId = `Aktivitas "${cfg.label}" wajib dihubungkan ke komoditas.`;
     if (relationNeed(cfg, "cycle") === "required" && !n.cycleId) e.cycleId = `Aktivitas "${cfg.label}" wajib dihubungkan ke siklus produksi.`;
@@ -52,8 +56,8 @@ export function validateActivityRelations(v: ActivityFormValues): FieldErrors {
   return e;
 }
 
-/** Langkah 2: detail (deskripsi, lokasi, GPS opsional). */
-export function validateActivityDetail(v: ActivityFormValues): FieldErrors {
+/** Langkah 2: detail (deskripsi, lokasi, GPS wajib bila ev). */
+export function validateActivityDetail(v: ActivityFormValues, ev = true): FieldErrors {
   const e: FieldErrors = {};
   const d = v.description.trim();
   if (d.length < DESCRIPTION_MIN) e.description = `Deskripsi kegiatan wajib diisi (minimal ${DESCRIPTION_MIN} karakter).`;
@@ -61,6 +65,7 @@ export function validateActivityDetail(v: ActivityFormValues): FieldErrors {
   if (blank(v.provinceName)) e.provinceName = "Provinsi lokasi aktivitas wajib diisi.";
   if (blank(v.regencyName)) e.regencyName = "Kabupaten/kota lokasi aktivitas wajib diisi.";
   const hasLat = !blank(v.lat), hasLng = !blank(v.lng);
+  if (ev && !hasLat && !hasLng) e.lat = "Lokasi GPS wajib. Tekan \"Ambil lokasi saat ini\" saat berada di lokasi kegiatan.";
   if (hasLat !== hasLng) { if (!hasLat) e.lat = "Isi lintang bila bujur diisi."; else e.lng = "Isi bujur bila lintang diisi."; }
   if (hasLat) { const n = Number(v.lat.trim().replace(",", ".")); if (!Number.isFinite(n) || n < -90 || n > 90) e.lat = "Lintang harus antara -90 dan 90."; }
   if (hasLng) { const n = Number(v.lng.trim().replace(",", ".")); if (!Number.isFinite(n) || n < -180 || n > 180) e.lng = "Bujur harus antara -180 dan 180."; }
@@ -89,28 +94,29 @@ export function validateAttachmentFile(f: FileLike, existingCount: number): stri
   return null;
 }
 /** Dokumentasi wajib menurut tipe aktivitas. */
-export function validateDocumentation(typeValue: string, attachmentCount: number): FieldErrors {
+export function validateDocumentation(typeValue: string, attachmentCount: number, ev = true): FieldErrors {
   const cfg = getActivityType(typeValue);
+  if (ev && attachmentCount < fieldEvidence.minCameraPhotos) return { attachments: `Wajib minimal ${fieldEvidence.minCameraPhotos} foto yang diambil langsung dengan kamera aplikasi.` };
   if (cfg?.documentation === "required" && attachmentCount < 1) return { attachments: `Aktivitas "${cfg.label}" wajib menyertakan minimal satu dokumentasi (foto atau PDF).` };
   return {};
 }
 
-export function validateActivityStep(step: number, v: ActivityFormValues, attachmentCount: number, now: Date = new Date()): FieldErrors {
+export function validateActivityStep(step: number, v: ActivityFormValues, attachmentCount: number, now: Date = new Date(), ev = true): FieldErrors {
   if (step === 0) return validateActivityIdentity(v, now);
-  if (step === 1) return validateActivityRelations(v);
-  if (step === 2) return validateActivityDetail(v);
-  if (step === 3) return validateDocumentation(v.type, attachmentCount);
+  if (step === 1) return validateActivityRelations(v, ev);
+  if (step === 2) return validateActivityDetail(v, ev);
+  if (step === 3) return validateDocumentation(v.type, attachmentCount, ev);
   if (step === 4) return validateActivityOutcome(v);
   return {};
 }
-export function firstInvalidActivityStep(v: ActivityFormValues, attachmentCount: number, now: Date = new Date()): number {
-  for (let s = 0; s < 5; s++) if (Object.keys(validateActivityStep(s, v, attachmentCount, now)).length) return s;
+export function firstInvalidActivityStep(v: ActivityFormValues, attachmentCount: number, now: Date = new Date(), ev = true): number {
+  for (let s = 0; s < 5; s++) if (Object.keys(validateActivityStep(s, v, attachmentCount, now, ev)).length) return s;
   return -1;
 }
 /** Seluruh validasi bentuk untuk submit. Untuk draf hanya syarat minimum (lihat validateDraftMinimum). */
-export const validateActivityAll = (v: ActivityFormValues, attachmentCount: number, now: Date = new Date()): FieldErrors => {
+export const validateActivityAll = (v: ActivityFormValues, attachmentCount: number, now: Date = new Date(), ev = true): FieldErrors => {
   let all: FieldErrors = {};
-  for (let s = 0; s < 5; s++) all = { ...all, ...validateActivityStep(s, v, attachmentCount, now) };
+  for (let s = 0; s < 5; s++) all = { ...all, ...validateActivityStep(s, v, attachmentCount, now, ev) };
   return all;
 };
 /** Draf boleh disimpan dengan isian sebagian; yang tetap wajib: petani dan tanggal/tipe yang bila diisi harus valid. */

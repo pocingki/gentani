@@ -9,7 +9,9 @@ import { HttpError, bad, conflict, forbidden, notFound } from "./http";
 import { getFarmerScoped, farmerInScope, activeCompanionId } from "./scope";
 import { require_, type User } from "./auth";
 import { exifCapturedAt, fileHash, perceptualHash, sniff } from "./images";
-import { MAX_ATTACHMENTS, MAX_FILE_BYTES } from "@/config/activity";
+import { MAX_ATTACHMENTS, MAX_FILE_BYTES, fieldEvidence, getActivityType, needsLandGeofence } from "@/config/activity";
+import { checkGeofence, geofenceMessage } from "@/features/ipit/land/geofence";
+import type { PolygonGeometry } from "@/features/ipit/land/types";
 import { canArchive, canMarkNeedsCorrection, canSubmit, editModeOf, canRemoveAttachment } from "@/features/ipit/activity/rules";
 import { checkRelations, validateActivityAll, validateActivityReason, validateDraftMinimum, validateDocumentation } from "@/features/ipit/activity/validation";
 import { diffReport, formFromInput } from "@/features/ipit/activity/payload";
@@ -21,6 +23,57 @@ export type ReportRow = {
   outcome: string; follow_up: string; status: ReportStatus; review_status: string; version: number; content_hash: string | null; created_at: string; updated_at: string; submitted_at: string | null; submitted_by: string | null;
 };
 export type ReportView = ActivityReport & { reviewStatus: string };
+
+/** Metadata pengambilan foto dari kamera aplikasi (dikirim bersama unggahan). */
+export type CaptureMeta = { source: "camera"; lat: number; lng: number; accuracyM: number | null; capturedAt: string };
+export function parseCapture(m: unknown): CaptureMeta | null {
+  const c = m as Partial<CaptureMeta> | null | undefined;
+  if (!c || c.source !== "camera" || !Number.isFinite(c.lat) || !Number.isFinite(c.lng) || typeof c.capturedAt !== "string" || Number.isNaN(Date.parse(c.capturedAt))) return null;
+  if (c.lat! < -90 || c.lat! > 90 || c.lng! < -180 || c.lng! > 180) return null;
+  return { source: "camera", lat: c.lat!, lng: c.lng!, accuracyM: Number.isFinite(c.accuracyM) ? Number(c.accuracyM) : null, capturedAt: new Date(c.capturedAt).toISOString() };
+}
+/** JPEG berisi blok EXIF (APP1 "Exif") = berkas dari kamera/galeri HP, bukan jepretan kamera aplikasi (kanvas tanpa EXIF). */
+export function hasExif(buf: Buffer): boolean {
+  let i = 2; // lewati SOI
+  while (i + 4 < buf.length && buf[i] === 0xff) {
+    const marker = buf[i + 1]!; const len = buf.readUInt16BE(i + 2);
+    if (marker === 0xe1 && buf.toString("latin1", i + 4, i + 8) === "Exif") return true;
+    if (marker === 0xda) break; // awal data gambar
+    i += 2 + len;
+  }
+  return false;
+}
+/** Poligon lahan hasil ukur: geometri berlaku, atau revisi hasil ukur yang menunggu verifikasi. */
+export function landPolygon(d: Deps, landId: string): PolygonGeometry | null {
+  const l = q.one<{ geometry_json: string | null; pending_json: string | null }>(d.db, "SELECT geometry_json, pending_json FROM lands WHERE id = ?", landId);
+  if (!l) return null;
+  try { if (l.geometry_json) return JSON.parse(l.geometry_json) as PolygonGeometry; if (l.pending_json) return (JSON.parse(l.pending_json) as { geometry?: PolygonGeometry }).geometry ?? null; } catch { /* rusak = belum terukur */ }
+  return null;
+}
+/**
+ * Bukti lapangan (keputusan pemilik 2026-12-06): lokasi GPS wajib; aktivitas di lahan wajib lahan TERUKUR dan posisi di dalam
+ * poligon atau ≤ toleransi di luar; minimal satu foto kamera aplikasi yang titik pengambilannya juga lolos geofence.
+ */
+export function assertFieldEvidence(d: Deps, i: { type: string; landId: string | null; lat: number | null; lng: number | null }, reportId: string | null) {
+  if (!d.cfg.fieldChecks) return;
+  const tol = fieldEvidence.geofenceToleranceM; const e: Record<string, string> = {}; let code = "FIELD_EVIDENCE";
+  let poly: PolygonGeometry | null = null;
+  if (needsLandGeofence(i.type)) {
+    if (!i.landId) { e.landParcelId = `Aktivitas "${getActivityType(i.type)?.label ?? i.type}" dilakukan di lahan: pilih lahan petani.`; code = "LAND_REQUIRED"; }
+    else if (!(poly = landPolygon(d, i.landId))) { e.landParcelId = "Lahan ini belum diukur (belum ada poligon). Ukur lahan terlebih dahulu sebelum melapor."; code = "LAND_NOT_MEASURED"; }
+  }
+  if (i.lat === null || i.lng === null) { e.lat = "Lokasi GPS wajib: tekan \"Ambil lokasi saat ini\" di lahan."; if (code === "FIELD_EVIDENCE") code = "LOCATION_REQUIRED"; }
+  else if (poly) { const g = checkGeofence(poly, { lat: i.lat, lng: i.lng }, tol); if (!g.ok) { e.lat = geofenceMessage(g, tol); code = "OUTSIDE_LAND"; } }
+  if (reportId) {
+    const photos = q.all<{ file_name: string; capture_lat: number | null; capture_lng: number | null }>(d.db, "SELECT file_name, capture_lat, capture_lng FROM activity_attachments WHERE report_id = ? AND capture_source = 'camera'", reportId);
+    if (photos.length < fieldEvidence.minCameraPhotos) { e.attachments = `Wajib minimal ${fieldEvidence.minCameraPhotos} foto yang diambil langsung dengan kamera aplikasi.`; if (code === "FIELD_EVIDENCE") code = "CAMERA_PHOTO_REQUIRED"; }
+    else if (poly) {
+      const out = photos.filter((p) => p.capture_lat !== null && p.capture_lng !== null && !checkGeofence(poly!, { lat: p.capture_lat, lng: p.capture_lng }, tol).ok);
+      if (out.length) { e.attachments = `${out.length} foto diambil di luar lahan (lebih dari ${tol} m dari batas). Hapus dan ambil ulang di lahan.`; if (code === "FIELD_EVIDENCE") code = "PHOTO_OUTSIDE_LAND"; }
+    }
+  }
+  if (Object.keys(e).length) throw new HttpError(422, code, Object.values(e)[0]!, e);
+}
 
 export const contentHash = (i: Pick<ActivityInput, "farmerId" | "type" | "date" | "title" | "description">) =>
   sha256([i.farmerId, i.type, i.date, i.title.toLowerCase().replace(/\s+/g, " ").trim(), i.description.toLowerCase().replace(/\s+/g, " ").trim()].join("|"));
@@ -115,7 +168,7 @@ export function createReport(d: Deps, user: User | null, body: Record<string, un
   const farmer = (() => { try { return assertActiveCompanion(d, u, input.farmerId); } catch (e) { if (e instanceof HttpError && e.status === 404) throw new HttpError(422, "FARMER_INVALID", "Petani tidak ditemukan atau Anda tidak berhak."); throw e; } })();
   assertDataCollectionConsent(d, input.farmerId);
   const form = formFromInput(input, farmer.full_name);
-  const errs = submit ? validateActivityAll(form, 0, d.now()) : validateDraftMinimum(form, d.now());
+  const errs = submit ? validateActivityAll(form, 0, d.now(), false) : validateDraftMinimum(form, d.now());
   if (Object.keys(errs).length) throw bad("Laporan belum valid.", errs);
   relationCheck(d, input);
   return tx(d.db, () => {
@@ -165,8 +218,9 @@ export function submitReport(d: Deps, user: User | null, id: string, body: Recor
   if (typeof body.expectedVersion !== "number") throw bad("expectedVersion wajib.");
   if (body.expectedVersion !== cur.version) throw conflict("VERSION_CONFLICT", "Laporan sudah berubah di tempat lain.", { serverVersion: cur.version });
   const prev = toView(d, cur);
-  const errs = validateActivityAll(formFromInput(inputOf(prev), prev.farmerName), attCount(d, id), d.now());
+  const errs = validateActivityAll(formFromInput(inputOf(prev), prev.farmerName), attCount(d, id), d.now(), false);
   if (Object.keys(errs).length) throw bad("Laporan belum lengkap untuk dikirim.", errs, errs.attachments ? "ATTACHMENT_REQUIRED" : "VALIDATION");
+  assertFieldEvidence(d, { type: cur.type, landId: cur.land_id, lat: cur.lat, lng: cur.lng }, id);
   assertActiveCompanion(d, u, cur.farmer_id);
   relationCheck(d, inputOf(prev));
   return tx(d.db, () => {
@@ -193,8 +247,9 @@ export function correctReport(d: Deps, user: User | null, id: string, body: Reco
   if ("farmerId" in patch && patch.farmerId !== cur.farmer_id) throw bad("Petani tidak dapat diganti.", { farmerId: "Petani tidak dapat diganti." });
   const prev = toView(d, cur); const merged = { ...inputOf(prev), ...patch } as ActivityInput;
   const form = formFromInput(merged, prev.farmerName);
-  const errs = validateActivityAll(form, attCount(d, id), d.now()); if (Object.keys(errs).length) throw bad("Koreksi belum valid.", errs);
+  const errs = validateActivityAll(form, attCount(d, id), d.now(), false); if (Object.keys(errs).length) throw bad("Koreksi belum valid.", errs);
   relationCheck(d, merged);
+  if ("coordinates" in patch || "landParcelId" in patch || "type" in patch) assertFieldEvidence(d, { type: merged.type, landId: merged.landParcelId, lat: merged.coordinates?.lat ?? null, lng: merged.coordinates?.lng ?? null }, null);
   const { summary } = diffReport(prev, form);
   if (summary.length === 0) throw bad("Belum ada perubahan untuk dikoreksi.", { changes: "Belum ada perubahan untuk dikoreksi." });
   return tx(d.db, () => {
@@ -260,7 +315,7 @@ export function getHistory(d: Deps, user: User | null, id: string) {
     .map((h) => ({ id: h.id, at: h.at, by: h.by_user, kind: h.kind, summary: h.summary, reason: h.reason, version: h.version, changes: JSON.parse(h.changes_json) }));
 }
 
-export async function addAttachment(d: Deps, user: User | null, reportId: string, file: { data: Buffer; name: string; claimedMime: string }, attId: string) {
+export async function addAttachment(d: Deps, user: User | null, reportId: string, file: { data: Buffer; name: string; claimedMime: string; capture?: CaptureMeta | null }, attId: string) {
   const u = writer(d, user);
   const cur = ownReport(d, u, reportId);
   if (cur.status === "archived") throw conflict("ATTACHMENT_LOCKED", "Laporan diarsipkan; dokumentasi tidak dapat ditambah.");
@@ -275,6 +330,14 @@ export async function addAttachment(d: Deps, user: User | null, reportId: string
   const s = sniff(file.data);
   if (!s) throw new HttpError(422, "ATTACHMENT_INVALID", "Format berkas tidak didukung. Gunakan JPEG, PNG, atau PDF.");
   if (file.claimedMime && file.claimedMime !== s.mime) throw new HttpError(422, "ATTACHMENT_INVALID", "Isi berkas tidak sesuai dengan tipe yang dinyatakan.");
+  const cap = file.capture ?? null;
+  if (d.cfg.fieldChecks) {
+    // Hanya foto dari kamera aplikasi: JPEG tanpa EXIF (berkas galeri/kamera HP membawa EXIF) + titik GPS & waktu pengambilan.
+    if (!cap) throw new HttpError(422, "CAMERA_PHOTO_REQUIRED", "Foto harus diambil langsung dengan kamera di aplikasi (bukan dari galeri), dengan lokasi GPS aktif.");
+    if (s.mime !== "image/jpeg" || hasExif(file.data)) throw new HttpError(422, "CAMERA_PHOTO_REQUIRED", "Berkas ini bukan jepretan kamera aplikasi. Ambil foto langsung dari aplikasi.");
+    const t = Date.parse(cap.capturedAt), now = d.now().getTime();
+    if (t > now + 5 * 60_000 || now - t > fieldEvidence.photoMaxAgeDays * 86_400_000) throw new HttpError(422, "CAMERA_PHOTO_STALE", `Waktu pengambilan foto tidak wajar (maksimal ${fieldEvidence.photoMaxAgeDays} hari sebelum diunggah).`);
+  }
   const sha = fileHash(file.data); const ph = await perceptualHash(file.data, s.mime);
   // Kunci memuat awalan hash isi: isi berbeda dengan ID sama tidak dapat menimpa objek milik rekaman lain.
   const key = `reports/${reportId}/${attId}-${sha.slice(0, 16)}`;
@@ -292,7 +355,8 @@ export async function addAttachment(d: Deps, user: User | null, reportId: string
       assertDataCollectionConsent(d, now_.farmer_id);
       if (attCount(d, reportId) >= MAX_ATTACHMENTS) throw new HttpError(422, "ATTACHMENT_INVALID", `Maksimal ${MAX_ATTACHMENTS} berkas dokumentasi per laporan.`); // balapan: permintaan lain dengan ID sama sudah menyimpan
       const safeName = file.name.replace(/[^\w.\- ()]/g, "_").slice(0, 120) || "berkas";
-      q.run(d.db, "INSERT INTO activity_attachments(id,report_id,file_name,mime,size_bytes,sha256,phash,width,height,storage_key,uploaded_at,uploaded_by,captured_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", attId, reportId, safeName, s.mime, file.data.length, sha, ph, s.width, s.height, key, d.now().toISOString(), u.id, s.mime === "image/jpeg" ? exifCapturedAt(file.data) : null);
+      q.run(d.db, "INSERT INTO activity_attachments(id,report_id,file_name,mime,size_bytes,sha256,phash,width,height,storage_key,uploaded_at,uploaded_by,captured_at,capture_source,capture_lat,capture_lng,capture_accuracy_m) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        attId, reportId, safeName, s.mime, file.data.length, sha, ph, s.width, s.height, key, d.now().toISOString(), u.id, cap?.capturedAt ?? (s.mime === "image/jpeg" ? exifCapturedAt(file.data) : null), cap ? "camera" : null, cap?.lat ?? null, cap?.lng ?? null, cap?.accuracyM ?? null);
       q.run(d.db, "UPDATE activity_reports SET version=version+1, updated_at=? WHERE id=?", d.now().toISOString(), reportId);
       const r = getRow(d, reportId)!; const v = toView(d, r);
       history(d, r, u, "dokumentasi", `Dokumentasi ditambahkan: ${safeName}.`, null, [{ field: "Dokumentasi", previous: "", next: safeName }], v);

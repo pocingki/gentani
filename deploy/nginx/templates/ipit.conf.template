@@ -66,6 +66,6 @@ server {
   # Aplikasi lapangan MEMBUTUHKAN geolokasi & kamera (origin sendiri saja).
   add_header Permissions-Policy "geolocation=(self), camera=(self), microphone=(), payment=(), usb=()" always;
   # CSP mode LAPOR dulu (Next.js memakai skrip inline). Tegakkan (ganti ke Content-Security-Policy) setelah laporan staging bersih.
-  add_header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://${IPIT_API_DOMAIN} ${IPIT_CSP_CONNECT_EXTRA}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+  add_header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://${IPIT_API_DOMAIN} https://tiles.openfreemap.org ${IPIT_CSP_CONNECT_EXTRA}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
   location / { limit_req zone=ipit_api burst=120 nodelay; include /etc/nginx/snippets/proxy.conf; proxy_pass http://ipit_frontend; }
 }

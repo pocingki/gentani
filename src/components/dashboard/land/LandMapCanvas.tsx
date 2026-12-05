@@ -29,6 +29,8 @@ export function LandMapCanvas({ data, label, height = 420, fit = true, onReady }
       try {
         const ml = await import("maplibre-gl"); // maplibre-gl 6.x: ESM, named export saja (tanpa default)
         if (cancelled || !box.current) return;
+        // Worker disajikan dari situs sendiri (public/vendor, disalin saat build); ?v= menyegarkan cache saat versi berganti.
+        ml.setWorkerUrl(`/vendor/maplibre-gl-worker.mjs?v=${ml.getVersion()}`);
         map = new ml.Map({ container: box.current, style: styleUrl, center: [118, -2], zoom: 3.5, attributionControl: { compact: true } });
         mapRef.current = map;
         map.addControl(new ml.NavigationControl({ showCompass: true }), "top-right");
@@ -41,7 +43,7 @@ export function LandMapCanvas({ data, label, height = 420, fit = true, onReady }
           setError(null);
           map.addSource("land", { type: "geojson", data: latest.current.data });
           map.addLayer({ id: "land-fill", type: "fill", source: "land", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": ["match", ["get", "kind"], "pending", "#d9a521", "draft", "#75A96B", "#176B45"], "fill-opacity": 0.28 } });
-          map.addLayer({ id: "land-line", type: "line", source: "land", filter: ["any", ["==", ["geometry-type"], "Polygon"], ["==", ["geometry-type"], "LineString"]], paint: { "line-color": ["match", ["get", "kind"], "pending", "#a77a0c", "#104B34"], "line-width": 3, "line-dasharray": ["case", ["==", ["get", "kind"], "draft"], ["literal", [2, 1]], ["literal", [1, 0]]] } });
+          map.addLayer({ id: "land-line", type: "line", source: "land", filter: ["any", ["==", ["geometry-type"], "Polygon"], ["==", ["geometry-type"], "LineString"]], paint: { "line-color": ["match", ["get", "kind"], "pending", "#a77a0c", "#104B34"], "line-width": 3, "line-dasharray": ["case", ["==", ["get", "label"], "penutup"], ["literal", [1, 2]], ["literal", [1, 0]]] } });
           map.addLayer({ id: "land-vertex", type: "circle", source: "land", filter: ["==", ["get", "kind"], "vertex"], paint: { "circle-radius": 6, "circle-color": ["case", ["get", "low"], "#d9a521", "#ffffff"], "circle-stroke-color": "#104B34", "circle-stroke-width": 2 } });
           map.addLayer({ id: "land-current", type: "circle", source: "land", filter: ["==", ["get", "kind"], "current"], paint: { "circle-radius": 8, "circle-color": "#1d6fd1", "circle-stroke-color": "#ffffff", "circle-stroke-width": 3 } });
           const b = boundsOfData(latest.current.data);
@@ -68,7 +70,7 @@ export function LandMapCanvas({ data, label, height = 420, fit = true, onReady }
     <div role="alert" className="rounded-xl border border-[#e0b4ab] bg-[#fbeeeb] p-5 text-sm text-[#7a2517]">
       <p className="font-semibold">Peta tidak dapat ditampilkan.</p>
       <p className="mt-1">{error}</p>
-      <p className="mt-2">Periksa NEXT_PUBLIC_MAP_STYLE_URL dan koneksi internet. Data lahan tetap dapat dibaca; pratinjau skematis tersedia di halaman detail.</p>
+      <p className="mt-2">Periksa koneksi internet lalu muat ulang halaman. Pengukuran GPS tetap berjalan tanpa peta.</p>
     </div>
   );
   return (

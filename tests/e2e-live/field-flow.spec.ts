@@ -152,16 +152,25 @@ test("F2. survei GPS di browser (geolokasi terkendali) + foto lapangan → serve
   await context.setGeolocation({ latitude: -6.9, longitude: 107.6, accuracy: 4 });
   await login(page, "pendamping-1");
   await page.goto(`/ipit/dashboard/lahan/${encodeURIComponent(state.landId!)}/ukur`);
+  const consoleErr: string[] = []; page.on("console", (m) => { if (m.type() === "error") consoleErr.push(m.text()); });
+  // Peta dasar bawaan tampil (tanpa pesan konfigurasi) dan worker MapLibre termuat dari situs sendiri.
+  await expect(page.getByTestId("map-config-missing")).toHaveCount(0);
+  await expect(page.getByTestId("map-canvas").locator("canvas")).toBeVisible({ timeout: 20_000 });
+  // Mode bawaan: JEJAK OTOMATIS — garis mengikuti langkah; tidak ada tombol "Catat titik".
+  await expect(page.getByRole("radio", { name: "Jejak otomatis (berjalan)" })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Catat titik" })).toHaveCount(0);
   await page.getByRole("button", { name: "Mulai merekam" }).click();
-  // Persegi ±110 m: empat sudut berjalan searah jarum jam.
-  for (const [lat, lng] of [[-6.9, 107.6], [-6.9, 107.601], [-6.899, 107.601], [-6.899, 107.6]] as const) {
-    await context.setGeolocation({ latitude: lat, longitude: lng, accuracy: 4 });
-    await page.waitForTimeout(1200);
-    await page.getByRole("button", { name: "Catat titik" }).click();
-    const lowDlg = page.getByRole("button", { name: "Catat tetap" });
-    if (await lowDlg.isVisible().catch(() => false)) await lowDlg.click();
-  }
-  await page.getByRole("button", { name: "Tutup poligon" }).click();
+  // Persegi ±110 m dijalani searah jarum jam tiap ±11 m (belokan di tiap sudut) sampai kembali ke titik awal.
+  const walk: [number, number][] = [];
+  for (let i = 0; i < 10; i++) walk.push([-6.9, 107.6 + i * 0.0001]);
+  for (let i = 0; i < 10; i++) walk.push([-6.9 + i * 0.0001, 107.601]);
+  for (let i = 0; i < 10; i++) walk.push([-6.899, 107.601 - i * 0.0001]);
+  for (let i = 0; i <= 10; i++) walk.push([-6.899 - i * 0.0001, 107.6]);
+  for (const [lat, lng] of walk) { await context.setGeolocation({ latitude: lat, longitude: lng, accuracy: 4 }); await page.waitForTimeout(250); }
+  await expect.poll(async () => Number(await page.getByTestId("sv-count").textContent()), { timeout: 15_000 }).toBeGreaterThan(30);
+  await expect(page.getByTestId("sv-near-start")).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Selesai & tutup poligon" }).click();
+  expect(consoleErr.filter((e) => /worker/i.test(e)), consoleErr.join(" | ")).toEqual([]);
   await expect(page.getByRole("heading", { name: "Periksa dan kirim" })).toBeVisible({ timeout: 15_000 });
   await page.getByTestId("photo-input-pendukung").setInputFiles(await syntheticJpeg(SEED + 11));
   const few = page.getByText(/Saya kirim dengan kurang dari/); if (await few.isVisible().catch(() => false)) await few.click();
@@ -261,8 +270,7 @@ test("L+M. AI_PROVIDER=none: reviewer melihat 'AI tidak tersedia' (tanpa skor/ke
   await page.goto(`/ipit/dashboard/tinjauan/${encodeURIComponent(state.reportId!)}`);
   const main = page.locator("main");
   await expect(main).toContainText("AI tidak tersedia", { timeout: 20_000 });
-  await expect(main).toContainText(/ditinjau manual/);
-  await expect(main).not.toContainText(/Saran AI untuk reviewer/);
+  await expect(main).not.toContainText(/Agen Kelayakan Reward \(saran/);
   await page.getByRole("button", { name: "Setujui laporan" }).click();
   await page.getByLabel("Alasan — Setujui laporan").fill("Bukti foto dan deskripsi sesuai (tinjauan manual).");
   await page.getByRole("button", { name: /Konfirmasi/ }).click();

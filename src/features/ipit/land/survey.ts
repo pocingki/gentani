@@ -1,6 +1,7 @@
 import { gpsConfig } from "@/config/land";
 import { buildPolygon, distanceM, isValidPosition, previewAreaM2 } from "./geometry";
 import type { GeometryCheck, GeometryIssue, SurveyVertex } from "./types";
+import { autoStepM, cleanTrack } from "./track";
 
 /**
  * Logika survei GPS sebagai mesin status MURNI (tanpa DOM) agar dapat diuji. Geolocation API dihubungkan lewat
@@ -12,9 +13,14 @@ export type Fix = { lat: number; lng: number; accuracyM: number | null; timestam
 export type SurveyPhase = "siap" | "merekam" | "jeda" | "ditutup";
 export type Permission = "unknown" | "granted" | "denied" | "unavailable";
 export type Signal = "none" | "ok" | "low-accuracy" | "timeout" | "lost";
+/** otomatis = garis mengikuti langkah (titik direkam sendiri); manual = tekan "Catat titik" di tiap sudut. */
+export type SurveyMode = "otomatis" | "manual";
 
 export type SurveyState = {
   phase: SurveyPhase;
+  mode: SurveyMode;
+  /** Pembaruan GPS berakurasi rendah yang dilewati mode otomatis (tidak dijadikan titik). */
+  skippedLow: number;
   permission: Permission;
   signal: Signal;
   lastFix: Fix | null;
@@ -32,7 +38,7 @@ export type SurveyAction =
   | { type: "FIX"; fix: Fix }
   | { type: "FIX_ERROR"; code: 1 | 2 | 3 }
   | { type: "TICK"; now: number }
-  | { type: "START" } | { type: "PAUSE" } | { type: "RESUME" }
+  | { type: "START"; mode?: SurveyMode } | { type: "SET_MODE"; mode: SurveyMode } | { type: "PAUSE" } | { type: "RESUME" }
   | { type: "ADD"; confirmLowAccuracy?: boolean }
   | { type: "CONFIRM_LOW" } | { type: "CANCEL_LOW" }
   | { type: "UNDO" }
@@ -42,7 +48,7 @@ export type SurveyAction =
   | { type: "RESET" };
 
 export const initialSurvey: SurveyState = {
-  phase: "siap", permission: "unknown", signal: "none", lastFix: null, vertices: [], closed: null, issues: [], pendingLowAccuracy: null, notice: null,
+  phase: "siap", mode: "manual", skippedLow: 0, permission: "unknown", signal: "none", lastFix: null, vertices: [], closed: null, issues: [], pendingLowAccuracy: null, notice: null,
 };
 
 export const isLowAccuracy = (accuracyM: number | null, warn = gpsConfig.warnAccuracyM) => accuracyM === null || !Number.isFinite(accuracyM) || accuracyM > warn;
@@ -65,7 +71,15 @@ export function surveyReducer(s: SurveyState, a: SurveyAction): SurveyState {
     case "FIX": {
       const { lat, lng } = a.fix;
       if (!isValidPosition([lng, lat])) return { ...s, notice: "Koordinat dari perangkat tidak valid dan diabaikan." };
-      return { ...s, permission: "granted", lastFix: a.fix, signal: isLowAccuracy(a.fix.accuracyM) ? "low-accuracy" : "ok", notice: s.notice?.startsWith("Koordinat dari perangkat") ? null : s.notice };
+      const low = isLowAccuracy(a.fix.accuracyM);
+      const next: SurveyState = { ...s, permission: "granted", lastFix: a.fix, signal: low ? "low-accuracy" : "ok", notice: s.notice?.startsWith("Koordinat dari perangkat") ? null : s.notice };
+      if (s.phase !== "merekam" || s.mode !== "otomatis") return next;
+      // Mode jejak otomatis: titik direkam sendiri saat pengguna berpindah; pembaruan berakurasi rendah dilewati (tidak dicatat diam-diam).
+      if (low) return { ...next, skippedLow: s.skippedLow + 1, notice: `Menunggu akurasi GPS membaik (±${a.fix.accuracyM?.toFixed(0) ?? "?"} m). Garis berlanjut otomatis setelah akurasi ≤ ${gpsConfig.warnAccuracyM} m.` };
+      const prev = s.vertices[s.vertices.length - 1];
+      if (prev && distanceM([prev.lng, prev.lat], [lng, lat]) < autoStepM(a.fix.accuracyM, gpsConfig.minVertexDistanceM)) return next.notice?.startsWith("Menunggu akurasi") ? { ...next, notice: null } : next;
+      if (s.vertices.length >= gpsConfig.maxVertices) return { ...next, notice: `Batas ${gpsConfig.maxVertices} titik tercapai. Tutup poligon sekarang.` };
+      return { ...next, vertices: [...s.vertices, toVertex(a.fix)], issues: [], notice: next.notice?.startsWith("Menunggu akurasi") ? null : next.notice };
     }
     case "FIX_ERROR":
       if (a.code === 1) return { ...s, permission: "denied", signal: "none", notice: "Izin lokasi ditolak. Aktifkan izin lokasi untuk situs ini di pengaturan browser." };
@@ -77,7 +91,8 @@ export function surveyReducer(s: SurveyState, a: SurveyAction): SurveyState {
       return s;
     case "START":
       if (s.permission === "denied" || s.permission === "unavailable" || s.phase === "ditutup") return s;
-      return { ...s, phase: "merekam", notice: null };
+      return { ...s, phase: "merekam", mode: a.mode ?? s.mode, notice: null };
+    case "SET_MODE": return s.phase === "ditutup" ? s : { ...s, mode: a.mode, pendingLowAccuracy: null, notice: null };
     case "PAUSE": return s.phase === "merekam" ? { ...s, phase: "jeda", pendingLowAccuracy: null } : s;
     case "RESUME": return s.phase === "jeda" ? { ...s, phase: "merekam", notice: null } : s;
     case "ADD": {
@@ -99,18 +114,20 @@ export function surveyReducer(s: SurveyState, a: SurveyAction): SurveyState {
       return { ...s, vertices: s.vertices.filter((_, i) => i !== a.index), issues: [], notice: null };
     case "CLOSE": {
       if (s.vertices.length < 3) return { ...s, issues: [{ code: "TOO_FEW_VERTICES", message: "Poligon membutuhkan minimal tiga titik batas yang berbeda." }], notice: null };
-      const r = buildPolygon(s.vertices.map((v) => [v.lng, v.lat]));
+      // Jejak otomatis dirapikan dulu (titik berlebih & simpul goyangan GPS dibuang); titik manual dipakai apa adanya.
+      const vs = s.mode === "otomatis" ? cleanTrack(s.vertices) : s.vertices;
+      const r = buildPolygon(vs.map((v) => [v.lng, v.lat]));
       if (!r.valid) return { ...s, issues: r.issues, notice: null };
-      return { ...s, phase: "ditutup", closed: r, issues: [], pendingLowAccuracy: null, notice: null };
+      return { ...s, vertices: vs, phase: "ditutup", closed: r, issues: [], pendingLowAccuracy: null, notice: null };
     }
     case "REOPEN": return s.phase === "ditutup" ? { ...s, phase: "jeda", closed: null, issues: [] } : s;
     case "RESTORE": {
-      const base: SurveyState = { ...initialSurvey, permission: s.permission, signal: s.signal, lastFix: s.lastFix, vertices: a.vertices, phase: "jeda" };
+      const base: SurveyState = { ...initialSurvey, mode: s.mode, permission: s.permission, signal: s.signal, lastFix: s.lastFix, vertices: a.vertices, phase: "jeda" };
       if (!a.closed) return base;
       const r = buildPolygon(a.vertices.map((v) => [v.lng, v.lat]));
       return r.valid ? { ...base, phase: "ditutup", closed: r } : base;
     }
-    case "RESET": return { ...initialSurvey, permission: s.permission, signal: s.signal, lastFix: s.lastFix };
+    case "RESET": return { ...initialSurvey, mode: s.mode, permission: s.permission, signal: s.signal, lastFix: s.lastFix };
   }
 }
 

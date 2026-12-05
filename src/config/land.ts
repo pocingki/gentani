@@ -3,8 +3,12 @@
  * bukan ketentuan resmi organisasi. Ambang akurasi dan toleransi overlap harus ditetapkan oleh GENTANI.
  */
 
-/** URL style peta (MapLibre style JSON) milik penyedia yang sah. Kosong = peta tidak dikonfigurasi. Jangan taruh kunci rahasia di sini. */
-export const MAP_STYLE_URL = (process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? "").trim();
+/**
+ * URL style peta (MapLibre style JSON). Bawaan: OpenFreeMap "liberty" — gratis, tanpa kunci/pendaftaran, boleh untuk penggunaan
+ * komersial, data © OpenStreetMap (atribusi tampil otomatis di peta). Ganti lewat NEXT_PUBLIC_MAP_STYLE_URL bila memakai penyedia lain.
+ */
+export const DEFAULT_MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+export const MAP_STYLE_URL = (process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? "").trim() || DEFAULT_MAP_STYLE_URL;
 /** Style citra satelit OPSIONAL. Hanya tampil bila penyedia yang sah dikonfigurasi. */
 export const MAP_SATELLITE_STYLE_URL = (process.env.NEXT_PUBLIC_MAP_SATELLITE_STYLE_URL ?? "").trim();
 
@@ -18,6 +22,8 @@ export const gpsConfig = {
   staleSignalMs: 15_000,
   /** Titik baru yang lebih dekat dari ini ke titik sebelumnya ditolak (hindari duplikat tak sengaja). */
   minVertexDistanceM: 2,
+  /** Batas titik per survei (sama dengan batas server). */
+  maxVertices: 2000,
 };
 
 export const overlapConfig = {

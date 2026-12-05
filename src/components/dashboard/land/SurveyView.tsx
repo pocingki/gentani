@@ -12,7 +12,8 @@ import { buildSubmitPayload, createSyncEngine } from "@/features/ipit/land/offli
 import type { DraftRecord, LandLocalStore, QueueEntry } from "@/features/ipit/land/offline/types";
 import { OVERLAP_LABEL, overlapNeedsReview } from "@/features/ipit/land/overlap";
 import { canStartSurvey, needsReasonForSurvey } from "@/features/ipit/land/rules";
-import { initialSurvey, lowAccuracyCount, previewArea, queryGeolocationPermission, startWatch, surveyReducer, type GeolocationLike } from "@/features/ipit/land/survey";
+import { backNearStart } from "@/features/ipit/land/track";
+import { initialSurvey, lowAccuracyCount, previewArea, queryGeolocationPermission, startWatch, surveyReducer, type GeolocationLike, type SurveyMode } from "@/features/ipit/land/survey";
 import type { LandParcel, OverlapItem } from "@/features/ipit/land/types";
 import { validateSurveyReason } from "@/features/ipit/land/validation";
 import { landService } from "@/services/ipit/land";
@@ -50,7 +51,7 @@ export function SurveyView({ id }: { id: string }) {
 }
 
 function Survey({ parcel }: { parcel: LandParcel }) {
-  const [s, dispatch] = useReducer(surveyReducer, initialSurvey);
+  const [s, dispatch] = useReducer(surveyReducer, { ...initialSurvey, mode: "otomatis" as SurveyMode });
   const [draftId, setDraftId] = useState(newId);
   const [baseRevision, setBaseRevision] = useState(parcel.geometryRevision);
   const [reason, setReason] = useState("");
@@ -109,6 +110,18 @@ function Survey({ parcel }: { parcel: LandParcel }) {
     return () => { stop(); clearInterval(t); };
   }, [watching]);
 
+  /* Layar tetap menyala selama merekam (Screen Wake Lock; diabaikan bila browser tidak mendukung) */
+  const recording = s.phase === "merekam";
+  useEffect(() => {
+    if (!recording) return;
+    let lock: { release: () => Promise<void> } | null = null; let live = true;
+    const req = async () => { try { const wl = (navigator as unknown as { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } }).wakeLock; const l = await wl?.request("screen"); if (live) lock = l ?? null; else void l?.release(); } catch { /* tidak didukung / ditolak */ } };
+    void req();
+    const vis = () => { if (document.visibilityState === "visible") void req(); };
+    document.addEventListener("visibilitychange", vis);
+    return () => { live = false; document.removeEventListener("visibilitychange", vis); void lock?.release().catch(() => {}); };
+  }, [recording]);
+
   /* Draf otomatis ke IndexedDB (titik GPS tidak dibuang diam-diam) */
   useEffect(() => {
     if (!storeInfo || done || (s.vertices.length === 0 && photos.length === 0)) return;
@@ -144,7 +157,7 @@ function Survey({ parcel }: { parcel: LandParcel }) {
   }
   async function start() {
     if (!watching) await enableGps();
-    dispatch({ type: "START" });
+    dispatch({ type: "START", mode: s.mode });
     if (!startedRef.current && parcel.status === "belum-diukur") { startedRef.current = true; void landService.startSurvey(parcel.id); }
   }
   function pause() {
@@ -221,8 +234,8 @@ function Survey({ parcel }: { parcel: LandParcel }) {
   }
 
   const data = useMemo(() => buildMapData({
-    geometry: parcel.geometry, vertices: s.vertices, closedDraft: s.closed?.geometry ?? null, current: s.lastFix,
-  }), [parcel.geometry, s.vertices, s.closed, s.lastFix]);
+    geometry: parcel.geometry, vertices: s.vertices, closedDraft: s.closed?.geometry ?? null, current: s.lastFix, markers: s.mode === "otomatis" ? "start" : "all",
+  }), [parcel.geometry, s.vertices, s.closed, s.lastFix, s.mode]);
 
   if (done) return (
     <div className="space-y-4" data-testid="survey-done">
@@ -234,6 +247,8 @@ function Survey({ parcel }: { parcel: LandParcel }) {
 
   const rec = s.phase === "merekam";
   const locked = s.phase === "ditutup";
+  const auto = s.mode === "otomatis";
+  const nearStart = rec && auto && backNearStart(s.vertices, s.lastFix);
   return (
     <div className="space-y-6">
       <PageHeader title={`Ukur lahan: ${parcel.name}`} description="Ukur dengan berjalan mengelilingi batas lahan yang sebenarnya." />
@@ -255,12 +270,33 @@ function Survey({ parcel }: { parcel: LandParcel }) {
 
       <section aria-labelledby="sv-guide" className="rounded-xl border border-mist bg-paper p-5 text-sm">
         <h2 id="sv-guide" className="font-display text-base font-bold text-forest">Cara mengukur</h2>
-        <ol className="mt-2 list-decimal space-y-1 pl-5">
-          <li>Berdiri di sudut pertama batas lahan, di area terbuka, lalu tekan Mulai merekam.</li>
-          <li>Tunggu akurasi membaik, lalu tekan Catat titik di setiap sudut sambil berjalan mengikuti batas yang sebenarnya.</li>
-          <li>Kembali mendekati titik awal, tekan Tutup poligon, lalu periksa luas dan bentuknya.</li>
-          <li>Ambil foto batas, isi alasan bila survei ulang, lalu kirim.</li>
-        </ol>
+        {!locked && (
+          <fieldset className="mt-3" disabled={rec}>
+            <legend className="sr-only">Cara merekam</legend>
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Cara merekam">
+              {([["otomatis", "Jejak otomatis (berjalan)"], ["manual", "Titik manual (per sudut)"]] as const).map(([m, l]) => (
+                <label key={m} className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-4 text-sm font-semibold ${s.mode === m ? "border-leaf bg-leaf text-white" : "border-mist bg-white"}`}>
+                  <input type="radio" name="sv-mode" className="sr-only" checked={s.mode === m} onChange={() => dispatch({ type: "SET_MODE", mode: m })} />{l}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        {auto ? (
+          <ol className="mt-3 list-decimal space-y-1 pl-5">
+            <li>Berdiri di batas lahan, di area terbuka, lalu tekan Mulai merekam.</li>
+            <li>Berjalan menyusuri batas lahan. Garis tergambar otomatis mengikuti langkah Anda, termasuk saat berbelok atau bergeser; tidak perlu menekan apa pun di tiap sudut.</li>
+            <li>Setelah kembali ke dekat titik awal, tekan Selesai &amp; tutup poligon, lalu periksa luas dan bentuknya.</li>
+            <li>Ambil foto batas, isi alasan bila survei ulang, lalu kirim.</li>
+          </ol>
+        ) : (
+          <ol className="mt-3 list-decimal space-y-1 pl-5">
+            <li>Berdiri di sudut pertama batas lahan, di area terbuka, lalu tekan Mulai merekam.</li>
+            <li>Tunggu akurasi membaik, lalu tekan Catat titik di setiap sudut sambil berjalan mengikuti batas yang sebenarnya.</li>
+            <li>Kembali mendekati titik awal, tekan Tutup poligon, lalu periksa luas dan bentuknya.</li>
+            <li>Ambil foto batas, isi alasan bila survei ulang, lalu kirim.</li>
+          </ol>
+        )}
         <p className="mt-2 text-muted">Biarkan layar tetap menyala dan halaman ini terbuka. GPS di latar belakang tidak andal di browser; titik yang sudah dicatat tersimpan di perangkat.</p>
       </section>
 
@@ -268,7 +304,7 @@ function Survey({ parcel }: { parcel: LandParcel }) {
         <div className="space-y-4">
           {!MAP_STYLE_URL && <MapConfigNotice />}
           {MAP_STYLE_URL
-            ? <Canvas data={data} label="Peta pengukuran" height={380} fit={s.vertices.length <= 1 || locked} />
+            ? <Canvas data={data} label="Peta pengukuran" height={380} fit={s.vertices.length <= 1 || locked || (rec && auto)} />
             : <GeometryPreview label="Pratinjau titik batas" height={340} vertices={s.vertices} current={s.lastFix}
                 shapes={[...(parcel.geometry ? [{ ring: parcel.geometry.coordinates[0], kind: "active" as const, closed: true }] : []), ...(s.closed ? [{ ring: s.closed.geometry.coordinates[0], kind: "draft" as const, closed: true }] : [])]} />}
         </div>
@@ -295,17 +331,20 @@ function Survey({ parcel }: { parcel: LandParcel }) {
       <div className="flex flex-wrap gap-2" role="group" aria-label="Kontrol pengukuran">
         {s.phase === "siap" && <button type="button" className={primary} onClick={() => void start()} disabled={s.permission === "denied" || s.permission === "unavailable"}>Mulai merekam</button>}
         {s.phase === "jeda" && <button type="button" className={primary} onClick={() => { if (!watching) void enableGps(); dispatch({ type: "RESUME" }); }}>Lanjutkan</button>}
-        {rec && <button type="button" className={primary} onClick={() => dispatch({ type: "ADD" })}>Catat titik</button>}
+        {rec && !auto && <button type="button" className={primary} onClick={() => dispatch({ type: "ADD" })}>Catat titik</button>}
         {rec && <button type="button" className={outline} onClick={pause}>Jeda</button>}
         {(rec || s.phase === "jeda") && <button type="button" className={outline} onClick={() => dispatch({ type: "UNDO" })} disabled={s.vertices.length === 0}>Batalkan titik terakhir</button>}
-        {(rec || s.phase === "jeda") && <button type="button" className={outline} onClick={() => void close()}>Tutup poligon</button>}
+        {(rec || s.phase === "jeda") && <button type="button" className={nearStart ? primary : outline} onClick={() => void close()}>{auto ? "Selesai & tutup poligon" : "Tutup poligon"}</button>}
         {locked && <button type="button" className={outline} onClick={() => dispatch({ type: "REOPEN" })}>Buka kembali untuk diubah</button>}
       </div>
+      {nearStart && <p role="status" className="rounded-lg border border-leaf bg-moss p-3 text-sm text-forest" data-testid="sv-near-start">Anda sudah kembali dekat titik awal. Tekan Selesai &amp; tutup poligon bila batas sudah dikelilingi.</p>}
       {s.issues.length > 0 && <ul role="alert" className="space-y-1 text-sm text-[#a1301f]" data-testid="sv-issues">{s.issues.map((i) => <li key={i.code}>{i.message}</li>)}</ul>}
 
       {s.vertices.length > 0 && (
         <section aria-labelledby="sv-vx" className="rounded-xl border border-mist bg-white p-5">
           <h2 id="sv-vx" className="mb-2 font-display text-base font-bold text-forest">Titik batas ({s.vertices.length})</h2>
+          {auto && !locked && <p className="mb-2 text-sm text-muted">Titik direkam otomatis sepanjang jejak. Saat poligon ditutup, titik yang berlebih pada garis lurus dan simpul kecil akibat goyangan GPS dirapikan.</p>}
+          <details open={!auto || locked || s.vertices.length <= 12}><summary className="cursor-pointer text-sm font-semibold text-leaf">Lihat daftar titik</summary>
           <ol className="divide-y divide-mist text-sm">
             {s.vertices.map((v, i) => (
               <li key={`${v.recordedAt}-${i}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -314,13 +353,14 @@ function Survey({ parcel }: { parcel: LandParcel }) {
               </li>
             ))}
           </ol>
+          </details>
         </section>
       )}
 
       {locked && (
         <section aria-labelledby="sv-send" className="space-y-5 rounded-xl border border-mist bg-white p-5 sm:p-6">
           <h2 id="sv-send" className="font-display text-lg font-bold text-forest">Periksa dan kirim</h2>
-          <p className="text-sm">Poligon valid dengan {s.vertices.length} titik, luas <strong>{formatAreaBoth(s.closed!.areaM2)}</strong>. Valid secara geometri bukan berarti terverifikasi.</p>
+          <p className="text-sm">Poligon valid dengan {s.vertices.length} titik{auto ? " (jejak dirapikan)" : ""}, luas <strong>{formatAreaBoth(s.closed!.areaM2)}</strong>. Valid secara geometri bukan berarti terverifikasi.</p>
           <Overlap overlap={overlap} ack={overlapAck} setAck={setOverlapAck} />
           {lows > 0 && (
             <label className="flex items-start gap-3 text-sm"><input type="checkbox" className="mt-1 size-5 accent-[#176B45]" checked={lowAck} onChange={(e) => setLowAck(e.target.checked)} />

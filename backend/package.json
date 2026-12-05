@@ -12,6 +12,7 @@
     "seed:local": "tsx --env-file=.env --tsconfig tsconfig.json src/seed.ts",
     "seed": "tsx --tsconfig tsconfig.json src/seed.ts",
     "test": "tsx --tsconfig tsconfig.json --test tests/*.test.ts",
+    "test:lifecycle": "tsx --tsconfig tsconfig.json --test --test-concurrency=1 tests/lifecycle/*.test.ts",
     "typecheck": "tsc -p tsconfig.json",
     "db:backup": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts backup",
     "db:check": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts check",

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { q } from "../src/db";
 import { createUser } from "../src/auth";
 import { jpeg, ktpJpeg, makeWorld, PW } from "./helpers";
-import { startApi, postRegistration } from "./http-helper";
+import { startApi, postRegistration, drainChecks } from "./http-helper";
 
 const BIRTH = "2001-02-03";
 async function regForm(nik: string, email: string, over: Record<string, string> = {}) {
@@ -68,7 +68,8 @@ test("REG-REVIEW: cakupan verifikator, minta perbaikan → pendaftar memperbaiki
     const badRes = await api.call("POST", "/ipit/registrations/resubmit", { form: bad }); assert.equal(badRes.status, 422); assert.ok(badRes.json.fieldErrors["value.email"]);
     const good = fix("pemuda.baru@contoh.invalid"); good.set("file.idPhoto", new Blob([new Uint8Array(img)], { type: "image/jpeg" }), "ktp2.jpg");
     const ok = await api.call("POST", "/ipit/registrations/resubmit", { form: good });
-    assert.equal(ok.status, 200, JSON.stringify(ok.json)); assert.equal(ok.json.status, "menunggu-verifikasi"); assert.equal(ok.json.revisionCount, 1);
+    assert.equal(ok.status, 202, JSON.stringify(ok.json)); assert.equal(ok.json.status, "menunggu-verifikasi"); assert.equal(ok.json.revisionCount, 1); assert.equal(ok.json.checkInProgress, true);
+    await drainChecks(api);
     assert.equal((await api.call("POST", "/ipit/registrations/resubmit", { form: good })).json.code, "NOT_REVISABLE");
     const det2 = (await api.call("GET", `/ipit/registrations/${id}`, { token: pa })).json;
     assert.equal(det2.profile.email, "pemuda.baru@contoh.invalid"); assert.equal(det2.fullName, "Pemuda Sintetis", "isian yang tidak diminta tidak berubah");

@@ -13,7 +13,9 @@ export type RegistrationCheck = { id: string; trigger: "submit" | "resubmit" | "
   metrics: { idPhoto?: ImageMetrics; profilePhoto?: ImageMetrics }; ocr: { ran: boolean; keywords: string[]; nikRead: boolean; nikMatch: boolean } | null; note: string | null; createdAt: string };
 export type RegistrationDetail = { id: string; registrationNumber: string; fullName: string; nikMasked: string; provinceName: string; regencyName: string; status: "menunggu-verifikasi" | "perlu-perbaikan" | "disetujui" | "ditolak";
   publicNote: string | null; revisionFields: string[]; revisionCount: number; submittedAt: string; updatedAt: string | null; decidedAt: string | null; accountUserId: string | null; accountActivation: "pending" | "active" | "inactive" | null;
-  profile: Record<string, string>; documents: RegistrationDocument[]; allowedDecisions: RegistrationDecision[]; history: RegistrationHistory[]; check?: RegistrationCheck | null };
+  profile: Record<string, string>; documents: RegistrationDocument[]; allowedDecisions: RegistrationDecision[]; history: RegistrationHistory[]; check?: RegistrationCheck | null; checkJob?: RegistrationCheckJob | null };
+/** Job pemeriksaan otomatis putaran saat ini (server: registration_check_jobs). failed = perlu diperiksa manual / Periksa ulang. */
+export type RegistrationCheckJob = { id: string; status: "pending" | "processing" | "completed" | "failed" | "superseded"; trigger: "submit" | "resubmit"; revision: number; attempts: number; nextRunAt: string | null; lastError: string | null; createdAt: string; finishedAt: string | null };
 export type DecisionInput = { decision: RegistrationDecision; note: string; fields?: string[]; expectedStatus?: string };
 export type DecisionResult = { id: string; status: string; account?: { userId: string; email: string; activationPending: true } };
 export type RegistrationPage = { items: RegistrationItem[]; total: number; page: number; pageSize: number };

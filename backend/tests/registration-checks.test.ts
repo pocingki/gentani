@@ -6,7 +6,7 @@ import sharp from "sharp";
 import { q } from "../src/db";
 import { sniff } from "../src/images";
 import { jpeg, ktpJpeg, makeWorld } from "./helpers";
-import { startApi, postRegistration } from "./http-helper";
+import { startApi, postRegistration, drainChecks } from "./http-helper";
 import { decideOutcome, deterministicFindings, imageFindings, parseNik, type CheckFinding } from "../../src/features/ipit/registration-checks";
 import { ktpQualityIssues, measureGray, profileQualityIssues } from "../../src/features/ipit/image-quality";
 
@@ -105,7 +105,8 @@ test("REG-CHECK: foto KTP buram → minta unggah ulang otomatis (tanpa menyebut 
     const f = new FormData(); f.set("registrationNumber", s.json.registrationNumber); f.set("birthDate", BIRTH);
     f.set("file.idPhoto", blob(await ktpImage()), "ktp-baru.jpg");
     const rs = await api.call("POST", "/ipit/registrations/resubmit", { form: f });
-    assert.equal(rs.status, 200, JSON.stringify(rs.json)); assert.equal(rs.json.status, "menunggu-verifikasi");
+    assert.equal(rs.status, 202, JSON.stringify(rs.json)); assert.equal(rs.json.status, "menunggu-verifikasi"); assert.equal(rs.json.checkInProgress, true);
+    await drainChecks(api);
     assert.equal(notified(w, "registration.resubmitted"), 1);
     assert.equal(q.all(w.d.db, "SELECT 1 FROM registration_checks WHERE registration_id = ?", id).length, 2);
 
@@ -129,8 +130,10 @@ test("REG-CHECK: NIK mustahil → tolak seketika; tanggal lahir ≠ NIK → mint
     for (let i = 0; i < 3; i++) {
       const f = new FormData(); const nb = `2001-03-0${5 + i}`;
       f.set("registrationNumber", s.json.registrationNumber); f.set("birthDate", birth); f.set("value.birthDate", nb);
-      const rs = await api.call("POST", "/ipit/registrations/resubmit", { form: f }); assert.equal(rs.status, 200, JSON.stringify(rs.json)); birth = nb;
-      assert.equal(rs.json.status, i < 2 ? "perlu-perbaikan" : "ditolak", `putaran ${i + 1}`);
+      const rs = await api.call("POST", "/ipit/registrations/resubmit", { form: f }); assert.equal(rs.status, 202, JSON.stringify(rs.json)); birth = nb;
+      assert.equal(rs.json.status, "menunggu-verifikasi"); assert.equal(rs.json.checkInProgress, true, "respons bukan hasil final");
+      await drainChecks(api);
+      assert.equal(stOf(w, id).status, i < 2 ? "perlu-perbaikan" : "ditolak", `putaran ${i + 1}`);
     }
     assert.match(stOf(w, id).public_note!, /3 kali perbaikan/);
   } finally { await api.close(); }
@@ -221,22 +224,25 @@ test("REG-OCR: bukan foto KTP / KTP orang lain → minta unggah ulang; NIK beda 
   } finally { await api.close(); }
 });
 
-test("REG-ASYNC: respons pendaftaran TIDAK menunggu pemeriksaan otomatis (OCR dapat > 30 dtk); hasil diterapkan setelah selesai; semua pemeriksaan dapat ditunggu", async () => {
-  const { pendingRegistrationChecks, settleRegistrationChecks } = await import("../src/registrations");
+test("REG-ASYNC: respons pendaftaran TIDAK menunggu pemeriksaan otomatis (OCR dapat > 30 dtk); job tersimpan bersama pendaftaran; hasil diterapkan setelah job selesai", async () => {
   const w = await makeWorld(); const api = await startApi(w);
   try {
-    // NIK mustahil → hasil pasti "tolak"; tetapi respons dikirim SEBELUM pemeriksaan berjalan.
+    // NIK mustahil → hasil pasti "tolak"; tetapi respons dikirim SEBELUM pemeriksaan berjalan (tidak ada worker di uji ini sampai drainChecks).
     const r = await api.call("POST", "/ipit/registrations", { form: await regForm("9973010302010031", "async@contoh.invalid") });
     assert.equal(r.status, 201); assert.match(r.json.registrationNumber, /^REG-2026-[A-Z2-9]{8}$/);
     const id = idOf(w, r.json.registrationNumber);
     assert.equal(stOf(w, id).status, "menunggu-verifikasi", "tersimpan dan menunggu; pemeriksaan belum diterapkan saat respons diterima");
-    assert.equal(pendingRegistrationChecks(), 1);
-    assert.equal(await settleRegistrationChecks(), true);
-    assert.equal(pendingRegistrationChecks(), 0);
+    assert.deepEqual({ ...q.one(w.d.db, "SELECT status, revision, trigger, attempts FROM registration_check_jobs WHERE registration_id = ?", id) }, { status: "pending", revision: 0, trigger: "submit", attempts: 0 });
+    const pub = (await api.call("POST", "/ipit/registrations/status", { body: { registrationNumber: r.json.registrationNumber, birthDate: BIRTH } })).json;
+    assert.equal(pub.status, "menunggu-verifikasi"); assert.equal(pub.checkInProgress, true, "pendaftar melihat pemeriksaan masih berjalan");
+    assert.equal(await drainChecks(api), 1);
     assert.equal(stOf(w, id).status, "ditolak", "hasil pemeriksaan diterapkan setelah selesai");
     assert.equal(q.one<{ n: number }>(w.d.db, "SELECT COUNT(*) AS n FROM registration_checks WHERE registration_id = ? AND applied = 1", id)!.n, 1);
-    // galat validasi tetap ditolak sinkron (422) tanpa menjadwalkan pemeriksaan
+    assert.equal(q.one<{ status: string }>(w.d.db, "SELECT status FROM registration_check_jobs WHERE registration_id = ?", id)!.status, "completed");
+    assert.equal(await drainChecks(api), 0, "job selesai tidak diproses ulang");
+    // galat validasi tetap ditolak sinkron (422) tanpa membuat job
     const noDoc = await regForm("3273010302010031", "nodoc@contoh.invalid"); noDoc.delete("idPhoto");
-    assert.equal((await api.call("POST", "/ipit/registrations", { form: noDoc })).status, 422); assert.equal(pendingRegistrationChecks(), 0);
-  } finally { await settleRegistrationChecks(); await api.close(); }
+    assert.equal((await api.call("POST", "/ipit/registrations", { form: noDoc })).status, 422);
+    assert.equal(q.one<{ n: number }>(w.d.db, "SELECT COUNT(*) AS n FROM registration_check_jobs")!.n, 1);
+  } finally { await api.close(); }
 });

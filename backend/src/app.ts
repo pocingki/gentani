@@ -12,6 +12,7 @@ import { sha256, verifySigned } from "./crypto";
 import { HttpError, MAX_JSON, MAX_UPLOAD, RateLimiter, Router, bad, cors, notFound, parseCookies, parseMultipart, readBody, type Ctx, type Result } from "./http";
 import { changePassword, login, logout, require_, userFromToken, type User } from "./auth";
 import { aiAvailability, retryJob, startWorker } from "./ai/queue";
+import { startCheckWorker, type CheckWorker } from "./registration-jobs";
 import * as F from "./farmers";
 import * as M from "./master";
 import * as A from "./activity";
@@ -333,7 +334,9 @@ export function buildRouter(d: Deps) {
     for (const p of parts) if (p.filename === undefined) fields[p.name] = p.data.toString("utf8");
     applicantLimit(c, "regresubmit", 5, fields.registrationNumber);
     const files = parts.filter((p) => p.filename !== undefined && p.data.length).map((p) => ({ field: p.name, data: p.data, name: p.filename ?? p.name }));
-    return { json: await REG.resubmitRegistration(d, fields, files) };
+    const key = c.headers["idempotency-key"]; // kunci acak per kiriman dari formulir perbaikan: kirim ulang setelah timeout = respons yang sama
+    const res = await REG.resubmitRegistration(d, fields, files, typeof key === "string" && key ? key : null);
+    return { status: res.checkInProgress ? 202 : 200, json: res }; // 202: perbaikan tersimpan, pemeriksaan otomatis masih berjalan
   }, { public: true });
   r.get("/ipit/registrations/:id", (c) => ({ json: REG.getRegistration(d, c.user, c.params.id!) }));
   r.get("/ipit/registrations/:id/documents/:docId", async (c) => {
@@ -421,8 +424,9 @@ export function createHandler(d: Deps) {
     }
   };
 }
-export function startHttp(d: Deps): { server: Server; stopWorker: () => void } {
+export function startHttp(d: Deps): { server: Server; stopWorker: () => void; checkWorker: CheckWorker } {
   const server = createServer(createHandler(d)); const host = process.env.HOST?.trim(); if (host) server.listen(d.cfg.port, host); else server.listen(d.cfg.port); // HOST=127.0.0.1 untuk instalasi tanpa kontainer
   const stopAi = startWorker(d); const stopAnchor = startAnchorScheduler(d.db, d.cfg, d.now);
-  return { server, stopWorker: () => { stopAi(); stopAnchor(); } };
+  const checkWorker = startCheckWorker(d); // job pemeriksaan pendaftaran (tahan crash); dihentikan terpisah saat shutdown (menunggu job aktif)
+  return { server, stopWorker: () => { stopAi(); stopAnchor(); }, checkWorker };
 }

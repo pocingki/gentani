@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Field, inputClass } from "@/components/ui/form";
 import { documentRequirements, educationOptions, mimeLabels, occupationOptions } from "@/config/ipit";
 import { REVISABLE_GROUPS } from "@/features/ipit/registration-review";
-import { registrationStatusService } from "@/services/ipit/registration-status.service";
+import { newRequestKey, registrationStatusService } from "@/services/ipit/registration-status.service";
 import { validateFile } from "@/features/ipit/validation";
 import { blockingMessage, prepareImage } from "@/features/ipit/image-client";
 
@@ -19,6 +19,8 @@ export function RevisionForm({ registrationNumber, birthDate, fields, onDone }: 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Satu kunci per formulir perbaikan: kirim ulang setelah timeout/putus koneksi tidak membuat perbaikan atau pemeriksaan ganda.
+  const requestKey = useRef<string | null>(null);
 
   async function pickFile(id: string, original: File | null) {
     const req = documentRequirements.find((d) => d.id === id); const key = `file.${id}`;
@@ -41,8 +43,15 @@ export function RevisionForm({ registrationNumber, birthDate, fields, onDone }: 
     setErrors(fe); if (Object.keys(fe).length) return;
     setBusy(true);
     const textValues = Object.fromEntries(defs.filter((f) => f.kind !== "document").map((f) => [f.id, values[f.id] ?? ""]));
-    const r = await registrationStatusService.resubmit(registrationNumber, birthDate, textValues, files);
-    setBusy(false);
+    requestKey.current ??= newRequestKey();
+    let r: Awaited<ReturnType<typeof registrationStatusService.resubmit>>;
+    try {
+      r = await registrationStatusService.resubmit(registrationNumber, birthDate, textValues, files, { requestKey: requestKey.current });
+    } catch {
+      r = { kind: "error", message: "Terjadi kesalahan saat mengirim perbaikan. Coba lagi." };
+    } finally {
+      setBusy(false); // formulir tidak pernah terkunci
+    }
     if (r.kind === "ok") { onDone(fields.includes("birthDate") ? textValues.birthDate ?? birthDate : birthDate); return; }
     if (r.kind === "invalid") { setErrors(r.fieldErrors); setFormError(r.message); return; }
     setFormError(r.message);

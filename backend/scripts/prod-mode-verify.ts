@@ -53,7 +53,7 @@ async function main() {
   for (const [email, role, prov] of [["sa@verif.invalid", "super_admin", null], ["ap1@verif.invalid", "reviewer", "Jawa Barat"], ["ap2@verif.invalid", "super_admin", null], ["pa@verif.invalid", "provincial_admin", "Jawa Barat"], ["c1@verif.invalid", "youth_companion", "Jawa Barat"]] as const)
     await createUser(db, { email, name: email.split("@")[0]!, password: PW, role, province: prov });
   db.close();
-  add("DB-MIGRATE", applied.length >= 16 && applied.includes("016_remove_owner_decisions.sql"), `${applied.length} migrasi diterapkan (termasuk 016)`);
+  add("DB-MIGRATE", applied.length >= 17 && applied.includes("016_remove_owner_decisions.sql") && applied.includes("017_registration_check_jobs.sql"), `${applied.length} migrasi diterapkan (termasuk 016 & 017)`);
 
   // 3. Server nyata
   add("MIGRATE-STATUS", cli("migrate", "--status").status === 0, "tidak ada migrasi tertunda sebelum server start (langkah deploy eksplisit)");

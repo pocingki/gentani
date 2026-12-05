@@ -74,24 +74,39 @@ async function duplicateFindings(d: Deps, regId: string, docId: string, data: Bu
   return same.length ? [{ code: "KTP_DUPLICATE_IMAGE", severity: "review", source: "image", message: `Foto KTP sama/sangat mirip dengan foto KTP pada pendaftaran lain (${same.slice(0, 5).join(", ")}); perlu dicek admin.`, fields: [] }] : [];
 }
 
+/** Pemegang sewa job (registration-jobs.ts): hasil hanya ditulis bila sewa masih dipegang & proses tidak sedang dihentikan. */
+export type JobGuard = { id: string; owner: string; aborted: () => boolean };
+export class LeaseLost extends Error { constructor(m = "sewa job pemeriksaan tidak lagi dipegang worker ini") { super(m); this.name = "LeaseLost"; } }
+
 /**
- * Dipanggil SETELAH pendaftaran tersimpan/diperbaiki (status menunggu-verifikasi) dan oleh admin (recheck).
- * Hasil reject/revise langsung diterapkan sebagai keputusan sistem; pass/manual → admin diberi tahu. Mengembalikan id putaran.
+ * Pemeriksaan otomatis satu putaran. Dipanggil worker job (kirim/perbaikan; lihat registration-jobs.ts) dan admin (recheck).
+ * Hasil reject/revise langsung diterapkan sebagai keputusan sistem; pass/manual → admin diberi tahu. Mengembalikan id putaran,
+ * atau null bila pendaftaran tidak lagi menunggu verifikasi pada putaran yang diharapkan (hasil lama tidak pernah diterapkan).
+ * Dengan `job`: catatan pemeriksaan, penerapan hasil, dan status job "completed" ditulis dalam SATU transaksi, hanya bila sewa job
+ * masih dipegang worker ini — tidak ada penerapan ganda walau job diambil ulang worker lain.
  */
-export async function startRegistrationCheck(d: Deps, regId: string, trigger: Trigger): Promise<string | null> {
+export async function startRegistrationCheck(d: Deps, regId: string, trigger: Trigger, opts: { revision?: number; job?: JobGuard } = {}): Promise<string | null> {
   const r0 = q.one<REG.Row>(d.db, "SELECT * FROM youth_registrations WHERE id = ?", regId);
   if (!r0 || r0.status !== "menunggu-verifikasi") return null;
+  if (opts.revision !== undefined && r0.revision_count !== opts.revision) return null;
+  const revision = opts.revision ?? r0.revision_count;
   const photos = await photoFindings(d, r0.id, REG.nikOf(d, r0)); // async (dekode gambar + OCR) — status dicek ulang saat diterapkan
+  if (opts.job?.aborted()) throw new LeaseLost("pemeriksaan dihentikan (shutdown); job tetap tersimpan untuk dilanjutkan");
   const r = q.one<REG.Row>(d.db, "SELECT * FROM youth_registrations WHERE id = ?", regId)!;
   const profile = REG.profileOf(d, r); const nik = REG.nikOf(d, r);
   const findings = [...deterministicFindings(nik, profile), ...dataFindings(d, r, profile), ...photos.findings];
   const res = decideOutcome(findings, { imageChecked: photos.checked, autoRevisions: autoRevisions(d, r.id) });
   const id = uuid();
   const stored: Stored = { findings, reason: res.reason, fields: res.fields, metrics: photos.metrics, ...(photos.ocr ? { ocr: photos.ocr } : {}) };
-  q.run(d.db, "INSERT INTO registration_checks(id,registration_id,revision,trigger,outcome,applied,findings_json,created_at) VALUES (?,?,?,?,?,0,?,?)",
-    id, r.id, r.revision_count, trigger, res.outcome, JSON.stringify(stored), d.now().toISOString());
-  audit(d.db, null, "registration.check", "registration", r.id, { checkId: id, trigger, outcome: res.outcome, codes: findings.filter((f) => f.severity !== "ok").map((f) => f.code) }, d.now());
-  applyOutcome(d, id, r.id, r0.revision_count, res, trigger);
+  tx(d.db, () => {
+    const job = opts.job;
+    if (job && !q.one(d.db, "SELECT 1 FROM registration_check_jobs WHERE id = ? AND status = 'processing' AND lease_owner = ?", job.id, job.owner)) throw new LeaseLost();
+    q.run(d.db, "INSERT INTO registration_checks(id,registration_id,revision,trigger,outcome,applied,findings_json,created_at) VALUES (?,?,?,?,?,0,?,?)",
+      id, r.id, revision, trigger, res.outcome, JSON.stringify(stored), d.now().toISOString());
+    audit(d.db, null, "registration.check", "registration", r.id, { checkId: id, trigger, outcome: res.outcome, codes: findings.filter((f) => f.severity !== "ok").map((f) => f.code), ...(job ? { jobId: job.id } : {}) }, d.now());
+    applyOutcome(d, id, r.id, revision, res, trigger);
+    if (job) q.run(d.db, "UPDATE registration_check_jobs SET status = 'completed', check_id = ?, lease_owner = NULL, lease_until = NULL, last_error = NULL, finished_at = ? WHERE id = ?", id, d.now().toISOString(), job.id);
+  });
   return id;
 }
 
@@ -140,8 +155,13 @@ export async function recheckRegistration(d: Deps, user: User | null, id: string
   const u = require_(user, "registration:review");
   const r = REG.getScoped(d, u, id);
   if (r.status !== "menunggu-verifikasi") throw conflict("NOT_CHECKABLE", "Pemeriksaan ulang hanya untuk pendaftaran yang menunggu verifikasi.");
+  // Job otomatis putaran ini masih antre/berjalan → jangan jalankan OCR kedua (hasil ganda); tunggu hasilnya.
+  if (q.one(d.db, "SELECT 1 FROM registration_check_jobs WHERE registration_id = ? AND revision = ? AND status IN ('pending','processing')", r.id, r.revision_count))
+    throw conflict("CHECK_IN_PROGRESS", "Pemeriksaan otomatis untuk putaran ini masih berjalan. Tunggu hasilnya sebelum memeriksa ulang.");
   const checkId = await startRegistrationCheck(d, r.id, "recheck");
   if (!checkId) throw conflict("NOT_CHECKABLE", "Pendaftaran tidak dapat diperiksa ulang.");
-  audit(d.db, u, "registration.recheck", "registration", r.id, { checkId }, d.now());
+  // Job otomatis yang gagal permanen untuk putaran ini dianggap tertangani oleh pemeriksaan ulang admin.
+  const resolved = q.run(d.db, "UPDATE registration_check_jobs SET status = 'completed', check_id = ?, finished_at = ?, last_error = COALESCE(last_error, '') || ' [ditangani: Periksa ulang admin]' WHERE registration_id = ? AND revision = ? AND status = 'failed'", checkId, d.now().toISOString(), r.id, r.revision_count).changes;
+  audit(d.db, u, "registration.recheck", "registration", r.id, { checkId, ...(resolved ? { resolvedFailedJob: true } : {}) }, d.now());
   return latestCheck(d, r.id);
 }

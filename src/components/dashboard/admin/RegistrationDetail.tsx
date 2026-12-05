@@ -178,7 +178,17 @@ function CheckCard({ r, onChanged }: { r: Detail; onChanged: () => void }) {
   const order: CheckFinding["severity"][] = ["hard", "fix", "review", "ok"];
   return (
     <Card title="Pemeriksaan otomatis" id="reg-check">
-      {!c ? <p className="text-muted">Belum ada pemeriksaan otomatis untuk pendaftaran ini (dikirim sebelum fitur ini aktif).</p> : (
+      {r.checkJob && (r.checkJob.status === "pending" || r.checkJob.status === "processing") && (
+        <p role="status" data-testid="check-job" className="mb-3 rounded-md border border-mist bg-paper px-3 py-2 text-sm">
+          Pemeriksaan otomatis putaran ini {r.checkJob.status === "processing" ? "sedang berjalan" : "dalam antrean"}{r.checkJob.attempts > 0 ? ` (percobaan ke-${r.checkJob.attempts + (r.checkJob.status === "pending" ? 1 : 0)})` : ""}. Hasilnya muncul di sini setelah selesai; muat ulang halaman untuk memperbarui.
+        </p>
+      )}
+      {r.checkJob?.status === "failed" && (
+        <p role="alert" data-testid="check-job" className="mb-3 rounded-md border border-[#e3b3ab] bg-[#fbeeeb] px-3 py-2 text-sm text-[#5c1d14]">
+          Pemeriksaan otomatis gagal setelah {r.checkJob.attempts} percobaan{r.checkJob.lastError ? ` (${r.checkJob.lastError})` : ""}. Periksa dokumen secara manual atau jalankan Periksa ulang.
+        </p>
+      )}
+      {!c ? <p className="text-muted">{r.checkJob ? "Belum ada hasil pemeriksaan otomatis untuk pendaftaran ini." : "Belum ada pemeriksaan otomatis untuk pendaftaran ini (dikirim sebelum fitur ini aktif)."}</p> : (
         <div className="space-y-3 text-sm">
           <p className="flex flex-wrap items-center gap-2" data-testid="check-outcome">
             <CheckBadge o={c.outcome} />

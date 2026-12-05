@@ -17,16 +17,18 @@ export async function startApi(w: World) {
   };
   const tokens: Record<string, string> = {};
   const as = async (email: string) => { if (!tokens[email]) { const r = await call("POST", "/ipit/auth/token", { body: { email, password: PW } }); if (r.status !== 200) throw new Error(`login ${email}: ${r.status} ${JSON.stringify(r.json)}`); tokens[email] = r.json.token; } return tokens[email]!; };
-  return { base, call, as, close: () => new Promise<void>((r) => { server.closeAllConnections?.(); server.close(() => r()); }) };
+  return { base, call, as, d: w.d, close: () => new Promise<void>((r) => { server.closeAllConnections?.(); server.close(() => r()); }) };
 }
 export function upload(bytes: Buffer, name: string, mime: string, id: string) {
   const f = new FormData(); f.set("file", new Blob([new Uint8Array(bytes)], { type: mime }), name); f.set("metadata", JSON.stringify({ id, fileName: name, mimeType: mime, sizeBytes: bytes.length })); return f;
 }
 
-/** POST /ipit/registrations lalu tunggu pemeriksaan otomatis latar belakang selesai (respons tidak lagi menunggu pemeriksaan; lihat registrations.ts). */
-export async function postRegistration(api: { call: (m: string, p: string, o: { form: FormData }) => Promise<Resp> }, o: { form: FormData }): Promise<Resp> {
+type Api = { call: (m: string, p: string, o: { form: FormData; headers?: Record<string, string> }) => Promise<Resp>; d: import("../src/types").Deps };
+/** Menjalankan job pemeriksaan pendaftaran yang jatuh tempo sampai habis (worker nyata, di proses uji). */
+export async function drainChecks(api: Pick<Api, "d">) { const { drainCheckJobs } = await import("../src/registration-jobs"); return drainCheckJobs(api.d); }
+/** POST /ipit/registrations lalu jalankan job pemeriksaannya (respons tidak menunggu pemeriksaan; lihat registration-jobs.ts). */
+export async function postRegistration(api: Api, o: { form: FormData }): Promise<Resp> {
   const r = await api.call("POST", "/ipit/registrations", o);
-  const { settleRegistrationChecks } = await import("../src/registrations");
-  await settleRegistrationChecks();
+  await drainChecks(api);
   return r;
 }

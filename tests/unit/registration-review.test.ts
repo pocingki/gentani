@@ -54,14 +54,14 @@ test("pendaftar: cek status (404 generik), kirim perbaikan multipart value.*/fil
   const calls = stub(200, { registrationNumber: "REG-2026-AAAA2222", applicantName: "A", submittedAt: null, status: "perlu-perbaikan", revisionFields: ["email"] });
   const ok = await svc.lookup(" REG-2026-AAAA2222 ", "2001-02-03");
   assert.equal(ok.kind, "found"); assert.deepEqual(JSON.parse(String(calls[0]!.body)), { registrationNumber: "REG-2026-AAAA2222", birthDate: "2001-02-03" });
-  const c2 = stub(200, { registrationNumber: "REG-2026-AAAA2222", status: "menunggu-verifikasi", revisionCount: 1 });
+  const c2 = stub(202, { registrationNumber: "REG-2026-AAAA2222", status: "menunggu-verifikasi", revisionCount: 1, checkInProgress: true });
   const file = new File([new Uint8Array([1, 2, 3])], "ktp.jpg", { type: "image/jpeg" });
-  const res = await svc.resubmit("REG-2026-AAAA2222", "2001-02-03", { email: "baru@contoh.invalid" }, { idPhoto: file });
-  assert.deepEqual(res, { kind: "ok", revisionCount: 1 });
+  const res = await svc.resubmit("REG-2026-AAAA2222", "2001-02-03", { email: "baru@contoh.invalid" }, { idPhoto: file }, { requestKey: "uji-kunci-0000000001" });
+  assert.deepEqual(res, { kind: "ok", revisionCount: 1, status: "menunggu-verifikasi", checkInProgress: true }, "202: tersimpan, pemeriksaan masih berjalan (bukan hasil final)");
   const form = c2[0]!.body as FormData;
   assert.equal(form.get("value.email"), "baru@contoh.invalid"); assert.ok(form.get("file.idPhoto") instanceof File); assert.equal(form.get("registrationNumber"), "REG-2026-AAAA2222");
   stub(422, { code: "VALIDATION", message: "Perbaikan belum valid.", fieldErrors: { "value.email": "Format email tidak valid." } });
-  const inv = await svc.resubmit("REG-2026-AAAA2222", "2001-02-03", { email: "x" }, {});
+  const inv = await svc.resubmit("REG-2026-AAAA2222", "2001-02-03", { email: "x" }, {}, { requestKey: "uji-kunci-0000000002" });
   assert.equal(inv.kind, "invalid"); if (inv.kind === "invalid") assert.equal(inv.fieldErrors["value.email"], "Format email tidak valid.");
   // Aktivasi akun: sandi dikirim sekali ke endpoint kontrak; sudah aktif → rejected dengan kode server
   const c3 = stub(200, { activated: true, email: "a@b.id" });

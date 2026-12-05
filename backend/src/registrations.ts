@@ -12,7 +12,8 @@ import { notify } from "./notifications";
 import { sniff, fileHash, compressPhoto } from "./images";
 import { STORE_JPEG_QUALITY, STORE_LONG_SIDE } from "@/features/ipit/image-quality";
 import { randomBytes } from "node:crypto";
-import { latestCheck, latestOutcomeSql, startRegistrationCheck } from "./registration-checks";
+import { latestCheck, latestOutcomeSql } from "./registration-checks";
+import { checkInProgress, enqueueCheckJob, jobFor, jobSummary, signalCheckJobs } from "./registration-jobs";
 import { validateEducation, validateIdentity, validateResidence, emptyValues } from "@/features/ipit/validation";
 import { documentRequirements } from "@/config/ipit";
 import type { RegistrationValues } from "@/features/ipit/types";
@@ -50,6 +51,7 @@ export async function submitRegistration(d: Deps, fields: Record<string, string>
       for (const s of stored) q.run(d.db, "INSERT INTO youth_registration_documents(id,registration_id,doc_type,storage_key,sha256,mime,size_bytes,file_name,uploaded_at) VALUES (?,?,?,?,?,?,?,?,?)",
         uuid(), id, s.f.field, s.key, fileHash(s.f.data), s.mime, s.f.data.length, s.f.name.replace(/[^\w.\- ()]/g, "_").slice(0, 120) || s.f.field, now.toISOString());
       audit(d.db, null, "registration.submit", "registration", id, { registrationNumber: number, province: v.provinceName.trim(), documents: stored.map((s) => s.f.field) }, now);
+      enqueueCheckJob(d, id, 0, "submit"); // atomik dengan pendaftaran: tidak ada pendaftaran tersimpan tanpa job pemeriksaan
     });
   } catch (e) {
     for (const s of stored) await d.store.delete(s.key);
@@ -57,41 +59,10 @@ export async function submitRegistration(d: Deps, fields: Record<string, string>
     if (/UNIQUE constraint failed: youth_registrations\.nik_hash/.test((e as Error).message)) throw conflict("DUPLICATE_REGISTRATION", "NIK ini sudah pernah didaftarkan. Hubungi admin program bila Anda perlu memperbarui pendaftaran.");
     throw e;
   }
-  // Pemeriksaan otomatis (dekode gambar, foto ganda, OCR KTP — dapat > 30 dtk untuk foto yang sulit dibaca) TIDAK menahan respons:
-  // pendaftaran sudah tersimpan & berstatus menunggu-verifikasi; hasil pemeriksaan diterapkan begitu selesai (applyOutcome memeriksa ulang status).
-  scheduleRegistrationCheck(d, id, "submit", v.provinceName.trim(), `${v.fullName.trim()} (${number}) menunggu verifikasi.`);
+  // Pemeriksaan otomatis (dekode gambar, foto ganda, OCR KTP — dapat > 30 dtk) TIDAK menahan respons: job tahan crash sudah tersimpan
+  // bersama pendaftaran; worker (registration-jobs.ts) memprosesnya dan applyOutcome menerapkan hasil bila status & putaran masih sama.
+  signalCheckJobs(d);
   return { registrationNumber: number, submittedAt: now.toISOString() };
-}
-
-/** Pemeriksaan pendaftaran yang sedang berjalan di latar belakang (dilacak agar shutdown & tes dapat menunggu sampai selesai). */
-const inflightChecks = new Set<Promise<void>>();
-function scheduleRegistrationCheck(d: Deps, id: string, trigger: "submit" | "resubmit", province: string, body: string) {
-  const p: Promise<void> = new Promise<void>((res) => setImmediate(res)) // respons HTTP dikirim lebih dulu
-    .then(() => runCheckSafely(d, id, trigger, province, body))
-    .catch((e) => console.error("[registration-check]", (e as Error).message))
-    .finally(() => { inflightChecks.delete(p); });
-  inflightChecks.add(p);
-}
-/** Menunggu semua pemeriksaan latar belakang selesai (termasuk yang dijadwalkan selama menunggu). false bila batas waktu habis. */
-export async function settleRegistrationChecks(timeoutMs = Infinity): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (inflightChecks.size) {
-    const left = deadline - Date.now(); if (left <= 0) return false;
-    let timer: NodeJS.Timeout | undefined;
-    const timedOut = await Promise.race([Promise.allSettled([...inflightChecks]).then(() => false), new Promise<boolean>((r) => { timer = setTimeout(() => r(true), Math.min(left, 2 ** 31 - 1)); })]);
-    clearTimeout(timer); if (timedOut) return false;
-  }
-  return true;
-}
-export const pendingRegistrationChecks = () => inflightChecks.size;
-
-/** Pemeriksaan otomatis setelah simpan. Bila pemeriksaan itu sendiri gagal (bug/DB), admin tetap diberi tahu: pendaftaran tidak hilang dari antrean. */
-async function runCheckSafely(d: Deps, id: string, trigger: "submit" | "resubmit", province: string, body: string) {
-  try { await startRegistrationCheck(d, id, trigger); }
-  catch (e) {
-    console.error("[registration-check]", (e as Error).message);
-    notifyReviewers(d, id, province, trigger === "submit" ? "registration.submitted" : "registration.resubmitted", trigger === "submit" ? "Pendaftaran pemuda baru" : "Perbaikan pendaftaran masuk", `${body} Pemeriksaan otomatis gagal; periksa manual.`);
-  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -157,6 +128,7 @@ export function getRegistration(d: Deps, user: User | null, id: string) {
     submittedAt: r.submitted_at, updatedAt: r.updated_at, decidedAt: r.decided_at, accountUserId: r.account_user_id, accountActivation: accountActivation(d, r),
     profile, documents: docsOf(d, r.id).map((x) => ({ id: x.id, docType: x.doc_type, mime: x.mime, sizeBytes: x.size_bytes, fileName: x.file_name, uploadedAt: x.uploaded_at })),
     allowedDecisions: ALLOWED_DECISIONS[r.status] ?? [], history, check: latestCheck(d, r.id),
+    checkJob: jobSummary(d, r.id, r.revision_count),
   };
 }
 
@@ -259,6 +231,7 @@ function publicView(d: Deps, r: RegRow) {
   const email = r.status === "disetujui" && r.account_user_id ? q.one<{ email: string }>(d.db, "SELECT email FROM users WHERE id = ?", r.account_user_id)?.email : undefined;
   return { registrationNumber: r.registration_number, applicantName: r.full_name, submittedAt: r.submitted_at, status, ...(r.public_note ? { publicNote: r.public_note } : {}),
     ...(r.status === "perlu-perbaikan" ? { revisionFields: fieldsOf(r) } : {}), revisionCount: r.revision_count,
+    ...(r.status === "menunggu-verifikasi" && checkInProgress(d, r.id, r.revision_count) ? { checkInProgress: true } : {}),
     ...(r.status === "disetujui" && acc ? { accountActivation: acc, ...(email ? { loginEmail: email } : {}) } : {}) };
 }
 
@@ -294,7 +267,15 @@ export function lookupRegistrationStatus(d: Deps, b: Record<string, unknown>) {
  * POST /ipit/registrations/resubmit (publik, multipart, dibatasi laju) — registrationNumber + birthDate (saat ini) + isian/dokumen yang diminta.
  * Hanya isian yang diminta admin yang diterima; data gabungan divalidasi ulang dengan aturan formulir yang sama. Dokumen lama tetap disimpan (replaced_at).
  */
-export async function resubmitRegistration(d: Deps, fields: Record<string, string>, files: RegFile[]) {
+export async function resubmitRegistration(d: Deps, fields: Record<string, string>, files: RegFile[], requestKey: string | null = null) {
+  if (requestKey !== null && !/^[A-Za-z0-9_-]{16,128}$/.test(requestKey)) throw bad("Idempotency-Key tidak valid (16–128 karakter huruf/angka/-/_).");
+  if (requestKey) {
+    // Kirim ulang perbaikan yang SAMA (mis. setelah koneksi putus/timeout): kunci acak klien + nomor pendaftaran → respons yang sama,
+    // tanpa menyimpan ulang & tanpa job baru. (Tanggal lahir bisa sudah berubah oleh perbaikan itu sendiri, jadi kunci yang membuktikan.)
+    const number = typeof fields.registrationNumber === "string" ? fields.registrationNumber.trim().toUpperCase() : "";
+    const prev = q.one<RegRow & { job_revision: number }>(d.db, "SELECT r.*, j.revision AS job_revision FROM registration_check_jobs j JOIN youth_registrations r ON r.id = j.registration_id WHERE r.registration_number = ? AND j.request_key = ?", number, requestKey);
+    if (prev) return { ...resubmitView(d, prev, prev.job_revision), replayed: true };
+  }
   const { r, profile } = findForApplicant(d, fields);
   if (r.status !== "perlu-perbaikan") throw conflict("NOT_REVISABLE", "Pendaftaran ini tidak sedang menunggu perbaikan.");
   const wanted = fieldsOf(r); const wantedDocs = wanted.filter((f) => (REVISABLE_DOC_FIELDS as string[]).includes(f));
@@ -336,15 +317,21 @@ export async function resubmitRegistration(d: Deps, fields: Record<string, strin
       q.run(d.db, "INSERT INTO youth_registration_decisions(id,registration_id,action,from_status,to_status,note,fields_json,actor_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
         uuid(), r.id, "resubmit", "perlu-perbaikan", "menunggu-verifikasi", null, JSON.stringify(wanted), null, at);
       audit(d.db, null, "registration.resubmit", "registration", r.id, { fields: wanted, revision: rev }, now);
+      enqueueCheckJob(d, r.id, rev, "resubmit", requestKey); // atomik dengan perbaikan; satu job per putaran
     });
   } catch (e) {
     for (const s of stored) await d.store.delete(s.key);
     throw e;
   }
-  await runCheckSafely(d, r.id, "resubmit", next.provinceName.trim(), `${next.fullName.trim()} (${r.registration_number}) mengirim perbaikan.`);
-  // Status setelah pemeriksaan lapis 1 (bisa langsung diminta perbaikan lagi / ditolak bila aturan pasti dilanggar).
-  const after = q.one<{ status: string }>(d.db, "SELECT status FROM youth_registrations WHERE id = ?", r.id)!.status;
-  return { registrationNumber: r.registration_number, status: after, revisionCount: rev };
+  // Pemeriksaan otomatis berjalan di worker (tahan crash). Respons TIDAK memuat hasil pemeriksaan: checkInProgress=true selama job belum selesai;
+  // pendaftar memantau hasilnya lewat POST /ipit/registrations/status.
+  signalCheckJobs(d);
+  return resubmitView(d, q.one<RegRow>(d.db, "SELECT * FROM youth_registrations WHERE id = ?", r.id)!, rev);
+}
+/** Respons perbaikan: status SAAT INI + apakah pemeriksaan otomatis putaran itu masih berjalan. */
+function resubmitView(d: Deps, r: RegRow, revision: number) {
+  const job = jobFor(d, r.id, revision);
+  return { registrationNumber: r.registration_number, status: r.status, revisionCount: revision, checkInProgress: !!job && (job.status === "pending" || job.status === "processing") };
 }
 
 /**

@@ -367,3 +367,57 @@ test("A. pendaftaran pemuda pendamping (publik, dokumen terenkripsi) → akun di
   await page.goto("/ipit/application-status");
   await expect(page.locator("main")).toContainText(regNo, { timeout: 20_000 });
 });
+
+test("A2. perbaikan pendaftaran (async): kiriman diterima segera → status 'pemeriksaan sedang berjalan' dari server → hasil final tampil tanpa refresh & sama dengan backend; refresh tetap memulihkan status", async ({ page, request }) => {
+  test.setTimeout(300_000);
+  // Pendaftaran SINTETIS lewat API publik yang sama dengan formulir: tanggal lahir ≠ tanggal pada NIK → pemeriksaan otomatis meminta perbaikan tanggal lahir.
+  const nik = `327301030201${(RUN.slice(-4) === "0000" ? "0001" : RUN.slice(-4))}`; const wrongBirth = "2001-03-04"; const rightBirth = "2001-02-03";
+  const { readFileSync } = await import("node:fs");
+  const fields: Record<string, string> = { fullName: `Pemuda Perbaikan ${RUN}`, nik, birthPlace: "Kota Demo", birthDate: wrongBirth, gender: "L", whatsapp: "081234500019", email: `perbaikan.${RUN}@contoh.invalid`,
+    provinceId: "", provinceName: "Provinsi Demo", regencyId: "", regencyName: "Kabupaten Demo", districtId: "", districtName: "Kecamatan Demo", villageId: "", villageName: "Desa Demo", address: "Jl. Sintetis 9", postalCode: "",
+    education: "SMA/SMK/sederajat", institution: "Universitas Contoh", occupation: "Pelajar/Mahasiswa", motivation: "Membantu petani di desa (data sintetis).", consentTruth: "true", consentData: "true", consentProgram: "true" };
+  const file = async (seed: number, w?: number, h?: number) => ({ name: "foto.jpg", mimeType: "image/jpeg", buffer: readFileSync(await syntheticJpeg(seed, w, h)) });
+  const reg = await request.post(`${API}/ipit/registrations`, { multipart: { ...fields, profilePhoto: await file(SEED + 41), idPhoto: await file(SEED + 42, 960, 600) } });
+  expect(reg.status(), await reg.text()).toBe(201);
+  const regNo = (await reg.json()).registrationNumber as string;
+  const sa = await apiToken(request, "admin-2@demo.ipit.local");
+  const list = await (await request.get(`${API}/ipit/registrations?q=${encodeURIComponent(regNo)}`, { headers: { authorization: `Bearer ${sa}` } })).json();
+  const regId = list.items[0].id as string;
+  const detail = async () => (await request.get(`${API}/ipit/registrations/${regId}`, { headers: { authorization: `Bearer ${sa}` } })).json();
+  expect((await detail()).checkJob.status).toMatch(/pending|processing/);
+  await expect.poll(async () => (await detail()).status, { timeout: 150_000, intervals: [2000] }).toBe("perlu-perbaikan");
+  const before = await detail(); expect(before.checkJob.status).toBe("completed"); expect(before.revisionFields).toContain("birthDate");
+
+  // Pendaftar (tanpa akun) memperbaiki lewat halaman status
+  await page.goto("/ipit/application-status");
+  await page.locator("#cek-number").fill(regNo); await page.locator("#cek-birth").fill(wrongBirth);
+  await page.getByRole("button", { name: "Cek Status" }).click();
+  await expect(page.getByRole("heading", { name: "Perbaiki pendaftaran" })).toBeVisible({ timeout: 20_000 });
+  await page.locator("#rev-birthDate").fill(rightBirth);
+  for (const [i, doc] of (before.revisionFields as string[]).filter((f) => f === "idPhoto" || f === "profilePhoto").entries())
+    await page.locator(`#rev-${doc}`).setInputFiles(await syntheticJpeg(SEED + 50 + i, doc === "idPhoto" ? 960 : 320, doc === "idPhoto" ? 600 : 320));
+  const t0 = Date.now();
+  await page.getByRole("button", { name: "Kirim Perbaikan" }).click();
+  await expect(page.getByTestId("revision-sent")).toBeVisible({ timeout: 20_000 });
+  expect(Date.now() - t0, "respons perbaikan tidak menunggu OCR").toBeLessThan(15_000);
+  await expect(page.getByRole("button", { name: "Kirim Perbaikan" })).toHaveCount(0); // formulir tidak terkunci di "Mengirim…"
+  // Selama job berjalan: UI menyatakan pemeriksaan belum final (dibaca dari server, bukan asumsi klien)
+  const mid = await detail();
+  if (mid.checkJob.status === "pending" || mid.checkJob.status === "processing") await expect(page.getByTestId("check-in-progress")).toBeVisible();
+  expect(mid.revisionCount).toBe(1); expect(mid.checkJob.revision).toBe(1); expect(mid.checkJob.trigger).toBe("resubmit");
+
+  // Refresh di tengah pemeriksaan: status dipulihkan dari server dengan nomor + tanggal lahir baru
+  await page.reload();
+  await page.locator("#cek-number").fill(regNo); await page.locator("#cek-birth").fill(rightBirth);
+  await page.getByRole("button", { name: "Cek Status" }).click();
+  await expect(page.getByTestId("status-desc")).toBeVisible({ timeout: 20_000 });
+  // Hasil final muncul lewat pemantauan berbatas (tanpa refresh manual) dan SAMA dengan backend
+  await expect.poll(async () => (await detail()).checkJob.status, { timeout: 180_000, intervals: [2000] }).toBe("completed");
+  await expect(page.getByTestId("check-in-progress")).toHaveCount(0, { timeout: 120_000 });
+  const fin = await detail();
+  expect(fin.check.trigger).toBe("resubmit"); expect(fin.checkJob.attempts).toBe(1);
+  const pub = await (await request.post(`${API}/ipit/registrations/status`, { data: { registrationNumber: regNo, birthDate: rightBirth } })).json();
+  expect(pub.status).toBe(fin.status); expect(pub.checkInProgress).toBeUndefined();
+  const STATUS_TEXT: Record<string, RegExp> = { "menunggu-verifikasi": /menunggu verifikasi/i, "perlu-perbaikan": /perlu perbaikan/i, ditolak: /ditolak/i, disetujui: /disetujui/i };
+  await expect(page.locator("main")).toContainText(STATUS_TEXT[fin.status as string]!);
+});

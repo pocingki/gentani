@@ -23,6 +23,8 @@ RUN npm ci --no-audit --no-fund
 COPY next.config.ts tsconfig.json postcss.config.mjs eslint.config.mjs ./
 COPY src ./src
 COPY public ./public
+# prebuild: menyalin worker MapLibre ke public/vendor (scripts/copy-map-worker.mjs)
+COPY scripts/copy-map-worker.mjs ./scripts/copy-map-worker.mjs
 RUN npm run build
 
 FROM ${NODE_IMAGE} AS runtime

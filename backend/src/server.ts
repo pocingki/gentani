@@ -3,6 +3,7 @@ import { createDeps } from "./bootstrap";
 import { lifecycle, startHttp } from "./app";
 import { aiAvailability } from "./ai/queue";
 import { log } from "./log";
+import { pendingRegistrationChecks, settleRegistrationChecks } from "./registrations";
 
 const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : d);
 let cfg: ReturnType<typeof loadConfig>;
@@ -33,7 +34,10 @@ const stop = (why: string) => {
   const force = setTimeout(() => { log("error", "shutdown", { msg: "paksa berhenti (koneksi belum selesai)" }); process.exit(1); }, drainMs + timeoutMs); force.unref();
   setTimeout(() => {
     stopWorker(); server.closeIdleConnections?.();
-    server.close(() => {
+    server.close(async () => {
+      // Pemeriksaan pendaftaran di latar belakang diselesaikan dulu (masih dalam batas paksa) sebelum DB ditutup.
+      const pending = pendingRegistrationChecks();
+      if (pending) { const done = await settleRegistrationChecks(timeoutMs); log(done ? "info" : "warn", "shutdown", { msg: done ? "pemeriksaan pendaftaran selesai" : "pemeriksaan pendaftaran belum selesai (admin dapat menjalankan Periksa ulang)", pending }); }
       try { d.db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch { /* DB sibuk/tertutup: WAL tetap aman dibaca saat start berikutnya */ }
       try { d.db.close(); } catch { /* sudah tertutup */ }
       log("info", "shutdown", { msg: "selesai" }); process.exit(0);

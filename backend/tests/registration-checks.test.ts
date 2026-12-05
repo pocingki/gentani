@@ -6,7 +6,7 @@ import sharp from "sharp";
 import { q } from "../src/db";
 import { sniff } from "../src/images";
 import { jpeg, ktpJpeg, makeWorld } from "./helpers";
-import { startApi } from "./http-helper";
+import { startApi, postRegistration } from "./http-helper";
 import { decideOutcome, deterministicFindings, imageFindings, parseNik, type CheckFinding } from "../../src/features/ipit/registration-checks";
 import { ktpQualityIssues, measureGray, profileQualityIssues } from "../../src/features/ipit/image-quality";
 
@@ -72,7 +72,7 @@ test("REG-CHECK: foto KTP jelas → lolos (tetap menunggu admin); foto dikompres
   try {
     const big = await sharp(await ktpImage()).resize({ width: 3000 }).withMetadata({ exif: { IFD0: { Make: "KameraUji" } } }).jpeg({ quality: 80 }).toBuffer();
     assert.ok(big.length < 2 * 1024 * 1024, `contoh ${big.length} B harus < 2 MB`);
-    const s = await api.call("POST", "/ipit/registrations", { form: await regForm(NIK, "pemuda.ok@contoh.invalid", {}, { idPhoto: big }) });
+    const s = await postRegistration(api, { form: await regForm(NIK, "pemuda.ok@contoh.invalid", {}, { idPhoto: big }) });
     assert.equal(s.status, 201, JSON.stringify(s.json)); const id = idOf(w, s.json.registrationNumber);
     assert.equal(stOf(w, id).status, "menunggu-verifikasi", "lolos TIDAK berarti disetujui");
     assert.equal(notified(w, "registration.submitted"), 1);
@@ -93,7 +93,7 @@ test("REG-CHECK: foto KTP jelas → lolos (tetap menunggu admin); foto dikompres
 test("REG-CHECK: foto KTP buram → minta unggah ulang otomatis (tanpa menyebut AI) → foto jelas → lolos; KTP gelap juga diminta ulang", async () => {
   const w = await makeWorld(); const api = await startApi(w);
   try {
-    const s = await api.call("POST", "/ipit/registrations", { form: await regForm(NIK, "pemuda.rev@contoh.invalid", {}, { idPhoto: await ktpImage({ blur: 6 }) }) }); const id = idOf(w, s.json.registrationNumber);
+    const s = await postRegistration(api, { form: await regForm(NIK, "pemuda.rev@contoh.invalid", {}, { idPhoto: await ktpImage({ blur: 6 }) }) }); const id = idOf(w, s.json.registrationNumber);
     const st = stOf(w, id);
     assert.equal(st.status, "perlu-perbaikan"); assert.deepEqual(JSON.parse(st.revision_fields_json!), ["idPhoto"]);
     assert.match(st.public_note!, /Hasil verifikasi/); assert.match(st.public_note!, /buram/); assert.ok(!NO_AI.test(st.public_note!));
@@ -109,7 +109,7 @@ test("REG-CHECK: foto KTP buram → minta unggah ulang otomatis (tanpa menyebut 
     assert.equal(notified(w, "registration.resubmitted"), 1);
     assert.equal(q.all(w.d.db, "SELECT 1 FROM registration_checks WHERE registration_id = ?", id).length, 2);
 
-    const g = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010302010032", "gelap@contoh.invalid", {}, { idPhoto: await ktpImage({ dark: 0.15 }) }) });
+    const g = await postRegistration(api, { form: await regForm("3273010302010032", "gelap@contoh.invalid", {}, { idPhoto: await ktpImage({ dark: 0.15 }) }) });
     const ig = idOf(w, g.json.registrationNumber);
     assert.equal(stOf(w, ig).status, "perlu-perbaikan"); assert.match(stOf(w, ig).public_note!, /gelap/);
   } finally { await api.close(); }
@@ -118,11 +118,11 @@ test("REG-CHECK: foto KTP buram → minta unggah ulang otomatis (tanpa menyebut 
 test("REG-CHECK: NIK mustahil → tolak seketika; tanggal lahir ≠ NIK → minta perbaikan; 3 putaran gagal → tolak", async () => {
   const w = await makeWorld(); const api = await startApi(w);
   try {
-    const bad = await api.call("POST", "/ipit/registrations", { form: await regForm("9973010302010031", "palsu@contoh.invalid") });
+    const bad = await postRegistration(api, { form: await regForm("9973010302010031", "palsu@contoh.invalid") });
     assert.equal(bad.status, 201); const idb = idOf(w, bad.json.registrationNumber);
     assert.equal(stOf(w, idb).status, "ditolak"); assert.match(stOf(w, idb).public_note!, /provinsi/); assert.ok(!NO_AI.test(stOf(w, idb).public_note!));
     const wrong = "2001-03-04";
-    const s = await api.call("POST", "/ipit/registrations", { form: await regForm("3273010302010041", "typo@contoh.invalid", { birthDate: wrong }) });
+    const s = await postRegistration(api, { form: await regForm("3273010302010041", "typo@contoh.invalid", { birthDate: wrong }) });
     const id = idOf(w, s.json.registrationNumber);
     assert.equal(stOf(w, id).status, "perlu-perbaikan"); assert.deepEqual(JSON.parse(stOf(w, id).revision_fields_json!), ["birthDate"]);
     let birth = wrong;
@@ -140,13 +140,13 @@ test("REG-UPLOAD: batas ukuran 2 MB, KTP harus foto (PDF ditolak), PNG disimpan 
   const w = await makeWorld(); const api = await startApi(w);
   try {
     const pdf = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
-    const p = await api.call("POST", "/ipit/registrations", { form: await regForm(NIK, "pdf@contoh.invalid", {}, { idPhoto: pdf, idType: "application/pdf" }) });
+    const p = await postRegistration(api, { form: await regForm(NIK, "pdf@contoh.invalid", {}, { idPhoto: pdf, idType: "application/pdf" }) });
     assert.equal(p.status, 422); assert.ok(p.json.fieldErrors.idPhoto);
     const huge = Buffer.concat([await ktpImage(), Buffer.alloc(2 * 1024 * 1024)]);
-    const h = await api.call("POST", "/ipit/registrations", { form: await regForm(NIK, "besar@contoh.invalid", {}, { profilePhoto: huge }) });
+    const h = await postRegistration(api, { form: await regForm(NIK, "besar@contoh.invalid", {}, { profilePhoto: huge }) });
     assert.equal(h.status, 422); assert.match(h.json.fieldErrors.profilePhoto, /2 MB/);
     assert.equal(q.all(w.d.db, "SELECT 1 FROM youth_registrations").length, 0);
-    const png = await api.call("POST", "/ipit/registrations", { form: await regForm(NIK, "png@contoh.invalid", {}, { idPhoto: await ktpImage({ png: true }), idType: "image/png" }) });
+    const png = await postRegistration(api, { form: await regForm(NIK, "png@contoh.invalid", {}, { idPhoto: await ktpImage({ png: true }), idType: "image/png" }) });
     assert.equal(png.status, 201, JSON.stringify(png.json));
     const doc = q.one<{ storage_key: string; mime: string; file_name: string }>(w.d.db, "SELECT storage_key, mime, file_name FROM youth_registration_documents WHERE doc_type = 'idPhoto'")!;
     assert.equal(doc.mime, "image/jpeg"); assert.equal(doc.file_name, "ktp.jpg"); assert.equal(sniff((await w.d.store.get(doc.storage_key))!)!.mime, "image/jpeg");
@@ -156,7 +156,7 @@ test("REG-UPLOAD: batas ukuran 2 MB, KTP harus foto (PDF ditolak), PNG disimpan 
 test("REG-CHECK: periksa ulang oleh admin (cakupan provinsi, hanya status menunggu)", async () => {
   const w = await makeWorld(); const api = await startApi(w);
   try {
-    const s = await api.call("POST", "/ipit/registrations", { form: await regForm(NIK, "ulang@contoh.invalid") }); const id = idOf(w, s.json.registrationNumber);
+    const s = await postRegistration(api, { form: await regForm(NIK, "ulang@contoh.invalid") }); const id = idOf(w, s.json.registrationNumber);
     assert.equal((await api.call("POST", `/ipit/registrations/${id}/recheck`, { token: await api.as("rv@t.id") })).status, 403);
     const r1 = await api.call("POST", `/ipit/registrations/${id}/recheck`, { token: await api.as("pa@t.id") });
     assert.equal(r1.status, 200, JSON.stringify(r1.json)); assert.equal(r1.json.outcome, "pass"); assert.equal(r1.json.trigger, "recheck");
@@ -184,7 +184,7 @@ test("pembaca teks KTP (murni): kata khas, NIK dengan huruf mirip angka, baris b
 
 test("REG-OCR: bukan foto KTP / KTP orang lain → minta unggah ulang; NIK beda 1 digit → admin; KTP miring 90° tetap terbaca; foto KTP dipakai ulang → ditandai ke admin", async () => {
   const w = await makeWorld(); const api = await startApi(w); const sa = await api.as("sa@t.id");
-  const submit = async (nik: string, email: string, idPhoto: Buffer) => idOf(w, (await api.call("POST", "/ipit/registrations", { form: await regForm(nik, email, {}, { idPhoto }) })).json.registrationNumber);
+  const submit = async (nik: string, email: string, idPhoto: Buffer) => idOf(w, (await postRegistration(api, { form: await regForm(nik, email, {}, { idPhoto }) })).json.registrationNumber);
   const check = async (id: string) => (await api.call("GET", `/ipit/registrations/${id}`, { token: sa })).json.check;
   try {
     // Foto tajam tetapi bukan KTP
@@ -219,4 +219,24 @@ test("REG-OCR: bukan foto KTP / KTP orang lain → minta unggah ulang; NIK beda 
     assert.ok(!stOf(w, e).public_note?.includes(regD), "nomor pendaftaran lain tidak ditampilkan ke pendaftar");
     assert.ok(!(await check(b)).findings.some((f: { code: string }) => f.code === "KTP_DUPLICATE_IMAGE"), "KTP berbeda tidak dianggap sama");
   } finally { await api.close(); }
+});
+
+test("REG-ASYNC: respons pendaftaran TIDAK menunggu pemeriksaan otomatis (OCR dapat > 30 dtk); hasil diterapkan setelah selesai; semua pemeriksaan dapat ditunggu", async () => {
+  const { pendingRegistrationChecks, settleRegistrationChecks } = await import("../src/registrations");
+  const w = await makeWorld(); const api = await startApi(w);
+  try {
+    // NIK mustahil → hasil pasti "tolak"; tetapi respons dikirim SEBELUM pemeriksaan berjalan.
+    const r = await api.call("POST", "/ipit/registrations", { form: await regForm("9973010302010031", "async@contoh.invalid") });
+    assert.equal(r.status, 201); assert.match(r.json.registrationNumber, /^REG-2026-[A-Z2-9]{8}$/);
+    const id = idOf(w, r.json.registrationNumber);
+    assert.equal(stOf(w, id).status, "menunggu-verifikasi", "tersimpan dan menunggu; pemeriksaan belum diterapkan saat respons diterima");
+    assert.equal(pendingRegistrationChecks(), 1);
+    assert.equal(await settleRegistrationChecks(), true);
+    assert.equal(pendingRegistrationChecks(), 0);
+    assert.equal(stOf(w, id).status, "ditolak", "hasil pemeriksaan diterapkan setelah selesai");
+    assert.equal(q.one<{ n: number }>(w.d.db, "SELECT COUNT(*) AS n FROM registration_checks WHERE registration_id = ? AND applied = 1", id)!.n, 1);
+    // galat validasi tetap ditolak sinkron (422) tanpa menjadwalkan pemeriksaan
+    const noDoc = await regForm("3273010302010031", "nodoc@contoh.invalid"); noDoc.delete("idPhoto");
+    assert.equal((await api.call("POST", "/ipit/registrations", { form: noDoc })).status, 422); assert.equal(pendingRegistrationChecks(), 0);
+  } finally { await settleRegistrationChecks(); await api.close(); }
 });

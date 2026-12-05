@@ -57,9 +57,33 @@ export async function submitRegistration(d: Deps, fields: Record<string, string>
     if (/UNIQUE constraint failed: youth_registrations\.nik_hash/.test((e as Error).message)) throw conflict("DUPLICATE_REGISTRATION", "NIK ini sudah pernah didaftarkan. Hubungi admin program bila Anda perlu memperbarui pendaftaran.");
     throw e;
   }
-  await runCheckSafely(d, id, "submit", v.provinceName.trim(), `${v.fullName.trim()} (${number}) menunggu verifikasi.`);
+  // Pemeriksaan otomatis (dekode gambar, foto ganda, OCR KTP — dapat > 30 dtk untuk foto yang sulit dibaca) TIDAK menahan respons:
+  // pendaftaran sudah tersimpan & berstatus menunggu-verifikasi; hasil pemeriksaan diterapkan begitu selesai (applyOutcome memeriksa ulang status).
+  scheduleRegistrationCheck(d, id, "submit", v.provinceName.trim(), `${v.fullName.trim()} (${number}) menunggu verifikasi.`);
   return { registrationNumber: number, submittedAt: now.toISOString() };
 }
+
+/** Pemeriksaan pendaftaran yang sedang berjalan di latar belakang (dilacak agar shutdown & tes dapat menunggu sampai selesai). */
+const inflightChecks = new Set<Promise<void>>();
+function scheduleRegistrationCheck(d: Deps, id: string, trigger: "submit" | "resubmit", province: string, body: string) {
+  const p: Promise<void> = new Promise<void>((res) => setImmediate(res)) // respons HTTP dikirim lebih dulu
+    .then(() => runCheckSafely(d, id, trigger, province, body))
+    .catch((e) => console.error("[registration-check]", (e as Error).message))
+    .finally(() => { inflightChecks.delete(p); });
+  inflightChecks.add(p);
+}
+/** Menunggu semua pemeriksaan latar belakang selesai (termasuk yang dijadwalkan selama menunggu). false bila batas waktu habis. */
+export async function settleRegistrationChecks(timeoutMs = Infinity): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (inflightChecks.size) {
+    const left = deadline - Date.now(); if (left <= 0) return false;
+    let timer: NodeJS.Timeout | undefined;
+    const timedOut = await Promise.race([Promise.allSettled([...inflightChecks]).then(() => false), new Promise<boolean>((r) => { timer = setTimeout(() => r(true), Math.min(left, 2 ** 31 - 1)); })]);
+    clearTimeout(timer); if (timedOut) return false;
+  }
+  return true;
+}
+export const pendingRegistrationChecks = () => inflightChecks.size;
 
 /** Pemeriksaan otomatis setelah simpan. Bila pemeriksaan itu sendiri gagal (bug/DB), admin tetap diberi tahu: pendaftaran tidak hilang dari antrean. */
 async function runCheckSafely(d: Deps, id: string, trigger: "submit" | "resubmit", province: string, body: string) {

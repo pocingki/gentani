@@ -15,7 +15,8 @@ async function login(page: Page, who: string) {
 async function as(browser: Browser, who: string) { const ctx = await browser.newContext(); const page = await ctx.newPage(); await login(page, who); return { ctx, page }; }
 
 test("pilot: 9 tahap tampil dengan status terhitung; MFA penanda tangan BLOCKED; reward produksi DISABLED; pilot belum selesai", async ({ page }) => {
-  await login(page, "admin");
+  // Super Admin kedua (fixture uji) untuk tampilan baca: menyebar login antar akun (batas laju 10/menit per akun tetap berlaku).
+  await login(page, "admin-2");
   await page.goto("/ipit/dashboard/pilot");
   await expect(page.getByRole("heading", { name: "Pilot Terkendali (Controlled Pilot)" })).toBeVisible();
   await expect(page.locator("[data-testid^=stage-]")).toHaveCount(9);

@@ -23,7 +23,8 @@ async function denied(page: Page, path: string) {
 const api = (page: Page, path: string) => page.request.get(`${API}${path}`);
 
 test("Super Admin: login → Dashboard Nasional; menu nasional lengkap termasuk pilot; API nasional 200", async ({ page }) => {
-  await login(page, "admin");
+  // Super Admin kedua (fixture uji): menyebar login antar akun — batas laju login 10/menit per akun tetap berlaku.
+  await login(page, "admin-2");
   await expect(page).toHaveURL(/\/ipit\/dashboard\/nasional$/, { timeout: 20_000 });
   await expect(page.getByRole("heading", { name: "Dashboard Nasional" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Rincian per provinsi" })).toBeVisible();

@@ -122,8 +122,14 @@ export function RegisterWizard({ revision = false }: { revision?: boolean }) {
       }
     }
     setSubmitting(true);
-    const res = await submitRegistration(values, files);
-    setSubmitting(false);
+    let res: Awaited<ReturnType<typeof submitRegistration>>;
+    try {
+      res = await submitRegistration(values, files);
+    } catch {
+      res = { ok: false, message: "Terjadi kesalahan saat mengirim. Coba lagi." };
+    } finally {
+      setSubmitting(false); // tombol & formulir tidak pernah terkunci permanen
+    }
     if (res.ok) {
       setDone({ registrationNumber: res.registrationNumber });
     } else {

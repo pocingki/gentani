@@ -22,3 +22,11 @@ export async function startApi(w: World) {
 export function upload(bytes: Buffer, name: string, mime: string, id: string) {
   const f = new FormData(); f.set("file", new Blob([new Uint8Array(bytes)], { type: mime }), name); f.set("metadata", JSON.stringify({ id, fileName: name, mimeType: mime, sizeBytes: bytes.length })); return f;
 }
+
+/** POST /ipit/registrations lalu tunggu pemeriksaan otomatis latar belakang selesai (respons tidak lagi menunggu pemeriksaan; lihat registrations.ts). */
+export async function postRegistration(api: { call: (m: string, p: string, o: { form: FormData }) => Promise<Resp> }, o: { form: FormData }): Promise<Resp> {
+  const r = await api.call("POST", "/ipit/registrations", o);
+  const { settleRegistrationChecks } = await import("../src/registrations");
+  await settleRegistrationChecks();
+  return r;
+}

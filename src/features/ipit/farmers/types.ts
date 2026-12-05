@@ -163,6 +163,8 @@ export type CompanionCapacity = {
 
 export type CapacityRequestInput = { requestedMax: number; reason: string };
 export type ReassignInput = { toCompanionId: string; reason: string };
+/** Nilai yang diterima POST /ipit/farmers/{id}/verification. terverifikasi → "Disetujui", ditolak → "Ditolak", belum-diverifikasi → kembali "Diajukan". */
+export type FarmerVerificationDecision = "terverifikasi" | "ditolak" | "belum-diverifikasi";
 
 /* ───── Audit ───── */
 export type AuditAction = "dibuat" | "diubah" | "penugasan" | "verifikasi" | "tampil-nik";

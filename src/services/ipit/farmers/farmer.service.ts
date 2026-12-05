@@ -1,7 +1,7 @@
 import type { ServiceResult } from "@/features/ipit/dashboard/types";
 import type {
   AssignmentRecord, AuditEntry, CapacityRequestInput, CompanionCapacity, DuplicateCheckInput, DuplicateCheckResult,
-  Farmer, FarmerCreateInput, FarmerSearchParams, FarmerSearchResult, FarmerUpdateInput, MutationErrorCode, MutationResult, ReassignInput,
+  Farmer, FarmerCreateInput, FarmerSearchParams, FarmerSearchResult, FarmerUpdateInput, FarmerVerificationDecision, MutationErrorCode, MutationResult, ReassignInput,
 } from "@/features/ipit/farmers/types";
 import { applyFarmerSearch } from "@/features/ipit/farmers/query";
 import { ApiError, apiFetch, IPIT_API_URL, serverMessage } from "../api-client";
@@ -172,6 +172,14 @@ export function createFarmerService(apiUrl: string) {
       } catch (e) { return writeFail(e); }
     },
 
+
+    /** Keputusan verifikasi pendaftaran petani (Super Admin, Admin Provinsi, Reviewer — farmer:verify di server). Alasan wajib, tercatat di audit. */
+    async setVerification(id: string, input: { status: FarmerVerificationDecision; reason: string }): Promise<MutationResult<Farmer>> {
+      try {
+        const d = await apiFetch<unknown>(apiUrl, `/ipit/farmers/${encodeURIComponent(id)}/verification`, { method: "POST", json: input });
+        return isFarmer(d) ? { kind: "ok", data: d } : { kind: "error", message: BAD_SHAPE.message };
+      } catch (e) { return writeFail(e); }
+    },
 
     /** NIK lengkap: hanya pengguna berwenang dan wajib alasan. Pembukaan tercatat di audit. */
     async revealNik(id: string, reason: string): Promise<MutationResult<{ nik: string }>> {

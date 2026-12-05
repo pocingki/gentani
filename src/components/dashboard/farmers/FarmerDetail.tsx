@@ -12,7 +12,6 @@ import { farmerService } from "@/services/ipit/farmers";
 import { cn } from "@/lib/cn";
 import { useToast } from "@/components/ui/Toast";
 import { PageHeader } from "../shell/PageHeader";
-import { useSession } from "../shell/SessionContext";
 import { CompletenessMeter, FarmerIdText, RegistrationBadge, SectorChips } from "./badges";
 import { FarmerLandPanel } from "../land/FarmerLandPanel";
 import { FarmerActivityPanel } from "../activity/FarmerActivityPanel";
@@ -21,6 +20,7 @@ import { NikField } from "./NikField";
 import { LoadingNote, ServiceError } from "./ServiceStates";
 import { useAsyncResult } from "./useAsync";
 import { consentEvidence } from "@/config/farmers";
+import { AssignCompanionForm, FarmerVerificationPanel } from "./FarmerAdminActions";
 
 const TABS = [
   ["ringkasan", "Ringkasan"], ["identitas", "Identitas dan alamat"], ["sektor", "Sektor usaha"], ["lahan", "Data lahan"],
@@ -62,7 +62,7 @@ export function FarmerDetail({ id }: { id: string }) {
         <RegistrationBadge status={f.registrationStatus} />
         <span className="text-muted">Verifikasi data: {VERIFICATION_LABEL[f.verificationStatus]}</span>
       </div>
-      {!f.nationalFarmerId && <p className="-mt-3 text-xs text-muted">ID Petani nasional diterbitkan setelah pendaftaran disetujui; tidak dibuat atau diturunkan dari NIK oleh frontend.</p>}
+      <FarmerVerificationPanel f={f} onChanged={reload} />
 
       <div role="tablist" aria-label="Bagian data petani" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
         {TABS.map(([tid, label], i) => (
@@ -80,7 +80,7 @@ export function FarmerDetail({ id }: { id: string }) {
         {tab === "sektor" && <SectorsTab f={f} />}
         {tab === "lahan" && <FarmerLandPanel farmerId={f.id} />}
         {tab === "aktivitas" && <FarmerActivityPanel farmerId={f.id} />}
-        {tab === "pendamping" && <AssignmentsTab f={f} />}
+        {tab === "pendamping" && <AssignmentsTab f={f} onChanged={reload} />}
         {tab === "dokumen" && <ConsentTab f={f} onChanged={reload} />}
         {tab === "audit" && <AuditTab id={f.id} />}
       </div>
@@ -166,8 +166,7 @@ function SectorsTab({ f }: { f: Farmer }) {
   );
 }
 
-function AssignmentsTab({ f }: { f: Farmer }) {
-  const { user } = useSession();
+function AssignmentsTab({ f, onChanged }: { f: Farmer; onChanged: () => void }) {
   const { result, reload } = useAsyncResult(() => farmerService.listAssignments(f.id), [f.id]);
   if (result === null) return <LoadingNote>Memuat riwayat pendamping…</LoadingNote>;
   if (result.kind !== "ok") return <ServiceError result={result} onRetry={reload} subject="Riwayat pendamping" />;
@@ -192,10 +191,8 @@ function AssignmentsTab({ f }: { f: Farmer }) {
           ))}
         </ol>
       )}
-      <p role="note" className="rounded-lg bg-paper p-3 text-xs text-muted">
-        Penugasan ulang dilakukan administrator melalui server dengan pemeriksaan kapasitas dan riwayat.
-        {user.role === "admin" ? " Antarmuka pemilihan pendamping tujuan belum tersedia karena belum ada kontrak daftar pendamping." : ""}
-      </p>
+      <AssignCompanionForm f={f} onChanged={() => { reload(); onChanged(); }} />
+      <p role="note" className="rounded-lg bg-paper p-3 text-xs text-muted">Penugasan pendamping ditetapkan oleh Super Admin atau Admin Provinsi, dengan pemeriksaan wilayah dan kapasitas di server.</p>
     </div>
   );
 }

@@ -95,6 +95,34 @@ test("D+E. cari petani di daftar (nama & NIK) → detail; NIK tersamar; riwayat 
   await expect(page.getByRole("tabpanel")).toContainText(/dibuat|Dibuat|didaftarkan|Didaftarkan/);
 });
 
+test("E2. verifikasi pendaftaran petani: pendamping melihat siapa yang harus memverifikasi; Admin Provinsi menyetujui lewat UI → Disetujui; form penugasan pendamping tersedia", async ({ page }) => {
+  await login(page, "pendamping-1");
+  await page.goto(`/ipit/dashboard/petani/${encodeURIComponent(state.farmerId!)}`);
+  const panel = page.getByRole("region", { name: "Verifikasi pendaftaran" });
+  await expect(panel).toContainText("Menunggu verifikasi oleh Admin Provinsi, Super Admin, atau Reviewer", { timeout: 15_000 });
+  await expect(panel.getByRole("button", { name: "Setujui pendaftaran" })).toHaveCount(0);
+  await page.getByRole("tab", { name: "Riwayat pendamping" }).click();
+  await expect(page.getByRole("region", { name: /pendamping$/ })).toHaveCount(0);
+
+  await page.context().clearCookies();
+  await login(page, "admin-provinsi");
+  await page.goto(`/ipit/dashboard/petani/${encodeURIComponent(state.farmerId!)}`);
+  await panel.getByRole("button", { name: "Setujui pendaftaran" }).click({ timeout: 15_000 });
+  await panel.getByRole("button", { name: "Simpan keputusan" }).click();
+  await expect(panel.getByRole("alert")).toContainText("minimal 5 karakter");
+  await panel.getByLabel(/Alasan \/ catatan/).fill("Data dan bukti persetujuan sesuai (uji E2E)");
+  await panel.getByRole("button", { name: "Simpan keputusan" }).click();
+  await expect(panel).toContainText("sudah disetujui", { timeout: 15_000 });
+  await expect(panel.getByRole("button", { name: "Batalkan persetujuan" })).toBeVisible();
+  await page.getByRole("tab", { name: "Riwayat audit" }).click();
+  await expect(page.getByRole("tabpanel")).toContainText("Data dan bukti persetujuan sesuai");
+  await page.getByRole("tab", { name: "Riwayat pendamping" }).click();
+  const assign = page.getByRole("region", { name: "Ganti pendamping" });
+  await expect(assign).toBeVisible({ timeout: 15_000 });
+  await expect(assign.getByRole("combobox")).toBeVisible({ timeout: 15_000 });
+  expect(await assign.locator("option").count()).toBeGreaterThan(1);
+});
+
 test("F+G. daftarkan lahan untuk petani → detail lahan dari server (status Belum Diukur, tanpa ID Lahan)", async ({ page }) => {
   await login(page, "pendamping-1");
   await page.goto("/ipit/dashboard/lahan/tambah");

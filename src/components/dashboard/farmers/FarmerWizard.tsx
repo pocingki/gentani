@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, LoaderCircle, Send } from "lucide-react";
 import { firstInvalidStep, validateEvidenceFile, validateFarmerStep, emptyFarmerForm, FARMER_STEP_COUNT } from "@/features/ipit/farmers/validation";
 import { buildCreateInput } from "@/features/ipit/farmers/payload";
+import { verificationExplainer } from "@/features/ipit/farmers/verification";
 import { splitFarmerServerErrors } from "@/features/ipit/farmers/server-errors";
 import { createKeyHolder } from "@/features/ipit/farmers/idempotency";
 import type { DuplicateCheckResult, Farmer, FarmerFormValues } from "@/features/ipit/farmers/types";
@@ -193,7 +194,8 @@ function Confirmation({ done, hasFile }: { done: Done; hasFile: boolean }) {
       <p className="text-[0.95rem]">
         {`Data ${farmer.fullName} telah diterima server dengan status "Diajukan".`}
       </p>
-      <p className="text-sm text-muted">ID Petani nasional belum diterbitkan. ID hanya diterbitkan setelah pendaftaran disetujui melalui proses yang berlaku.</p>
+      {farmer.nationalFarmerId && <p className="text-sm">ID Petani: <span className="font-mono font-semibold">{farmer.nationalFarmerId}</span></p>}
+      <p className="text-sm text-muted">Langkah berikutnya: {verificationExplainer("diajukan")} Status dapat dipantau di halaman detail petani.</p>
       {done.evidenceWarning && <p role="alert" className="text-sm font-medium text-[#a1301f]">{done.evidenceWarning}</p>}
       <div className="flex flex-wrap gap-3">
         <Link href={`/ipit/dashboard/petani/${encodeURIComponent(farmer.id)}`} className="rounded-full bg-leaf px-5 py-3 text-sm font-semibold text-white hover:bg-forest">Lihat detail petani</Link>

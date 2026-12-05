@@ -45,7 +45,7 @@ export type AiChannelSetting = {
   last7Days: { succeeded: number; failed: number; unavailable: number; queued: number };
   lastError: { last_error: string | null; finished_at: string | null } | null;
 };
-export type AiSettings = { channels: AiChannelSetting[]; agents: { id: string; name: string; channel: AiChannel; does: string }[]; notice: string; requeued?: number };
+export type AiSettings = { channels: AiChannelSetting[]; agents: { id: string; name: string; channel: AiChannel; does: string }[]; requeued?: number };
 export type AiTestResult = { ok: boolean; message: string; model?: string; latencyMs?: number };
 export type FarmerAiReview = { id: string; status: string; output: Record<string, unknown> | null; model: string | null; promptVersion: string | null; error: string | null; requestedAt: string; finishedAt: string | null };
 export type FarmerAiReviews = { data: FarmerAiReview | null; progress: FarmerAiReview | null; available: { available: boolean; reason: string | null } };

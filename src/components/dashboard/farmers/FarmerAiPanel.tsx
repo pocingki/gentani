@@ -8,10 +8,6 @@ import { Gate, useReview, when } from "../review/shared";
 
 type Kind = "data" | "progress";
 const TITLE: Record<Kind, string> = { data: "Agen Data Petani", progress: "Ringkasan perkembangan (Agen Aktivitas Lapangan)" };
-const INTRO: Record<Kind, string> = {
-  data: "AI memeriksa kelengkapan dan konsistensi data serta indikasi data ganda. AI hanya melihat struktur data (kolom mana yang terisi), bukan nama, NIK, telepon, atau alamat petani.",
-  progress: "AI merangkum perkembangan petani dari laporan kegiatan yang sudah dikirim.",
-};
 const COMPLETENESS: Record<string, string> = { lengkap: "Lengkap", sebagian: "Sebagian", kurang: "Kurang" };
 const DUP: Record<string, string> = { rendah: "Rendah", sedang: "Sedang", tinggi: "Tinggi", "tidak-dapat-dinilai": "Tidak dapat dinilai" };
 const TREND: Record<string, string> = { membaik: "Membaik", stabil: "Stabil", menurun: "Menurun", "belum-cukup-data": "Belum cukup data" };
@@ -64,8 +60,7 @@ export function FarmerAiPanel({ farmerId, kind }: { farmerId: string; kind: Kind
 
   return (
     <section aria-label={TITLE[kind]} className="rounded-xl border border-mist bg-white p-4">
-      <h2 className="mb-1 flex items-center gap-2 font-display text-base font-bold text-forest"><Bot aria-hidden className="size-4" />{TITLE[kind]}</h2>
-      <p className="mb-3 text-xs text-muted">{INTRO[kind]}</p>
+      <h2 className="mb-3 flex items-center gap-2 font-display text-base font-bold text-forest"><Bot aria-hidden className="size-4" />{TITLE[kind]}</h2>
       <Gate result={result} subject="Hasil AI" onRetry={reload}>
         {(d) => {
           const r = d[kind];
@@ -76,7 +71,7 @@ export function FarmerAiPanel({ farmerId, kind }: { farmerId: string; kind: Kind
                 : r.status === "succeeded" ? <Output kind={kind} r={r} />
                 : pending ? <p role="status" className="text-sm text-muted">AI sedang meninjau…</p>
                 : <p className="text-sm text-muted">{r.status === "unavailable" ? "Tidak diproses" : "Gagal"}: {r.error ?? "—"}</p>}
-              {r && <p className="text-xs text-muted">{r.finishedAt ? `Selesai ${when(r.finishedAt)}` : `Diminta ${when(r.requestedAt)}`}{r.model ? ` · model ${r.model}` : ""} · catatan AI, keputusan tetap di tangan manusia</p>}
+              {r && <p className="text-xs text-muted">{r.finishedAt ? `Selesai ${when(r.finishedAt)}` : `Diminta ${when(r.requestedAt)}`}{r.model ? ` · model ${r.model}` : ""}</p>}
               {msg && <p role="alert" className="text-sm font-medium text-[#a1301f]">{msg}</p>}
               <button type="button" disabled={busy || pending || !d.available.available} onClick={() => void request()} className="min-h-11 rounded-full border border-leaf px-5 text-sm font-semibold text-leaf hover:bg-leaf hover:text-white disabled:opacity-60">
                 {busy ? "Meminta…" : kind === "data" ? (r ? "Tinjau ulang" : "Tinjau dengan AI") : (r ? "Perbarui ringkasan" : "Buat ringkasan")}

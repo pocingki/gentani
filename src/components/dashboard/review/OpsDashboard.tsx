@@ -31,7 +31,7 @@ export function OpsDashboard() {
             {d.byCompanion.length > 0 && <Card title="Per pendamping (10 teratas)"><ul>{d.byCompanion.map((c) => <li key={c.companionId} className="flex justify-between"><span>{c.name}</span><span>{c.reports} laporan · {c.approved} disahkan</span></li>)}</ul></Card>}
             {d.ai && (
               <Card title="Layanan AI">
-                <p>{d.ai.configured ? "AI terkonfigurasi." : "AI tidak terkonfigurasi — laporan ditinjau manual."} Tugas: {Object.entries(d.ai.jobsByStatus).map(([k, v]) => `${k} ${v}`).join(" · ")}. Fallback manual: {d.ai.manualFallback}.</p>
+                <p>{d.ai.configured ? "AI terkonfigurasi." : "AI belum diatur."} Tugas: {Object.entries(d.ai.jobsByStatus).map(([k, v]) => `${k} ${v}`).join(" · ")}. Fallback manual: {d.ai.manualFallback}.</p>
                 <p className="text-muted">Hasil {d.ai.results} · token {d.ai.tokensIn}/{d.ai.tokensOut} · biaya {d.ai.costUsd == null ? "tidak diketahui" : `US$ ${d.ai.costUsd.toFixed(4)}`}{d.ai.costNote ? ` — ${d.ai.costNote}` : ""}</p>
               </Card>
             )}

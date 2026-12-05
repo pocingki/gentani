@@ -22,7 +22,7 @@ function PhotoAi({ r, file }: { r: AiResult; file?: string }) {
       <p className="text-sm font-semibold">Agen Verifikasi Bukti · foto: {file ?? r.attachmentId}</p>
       <dl className="mt-2 grid gap-3 text-sm md:grid-cols-2">
         <div><dt className="font-semibold">Objek terlihat</dt><dd>{list(o.visibleObjects).join(", ") || "—"}</dd></div>
-        <div><dt className="font-semibold">Interpretasi AI (bukan fakta)</dt><dd>{txt(o.aiInterpretation) || "—"}</dd></div>
+        <div><dt className="font-semibold">Interpretasi AI</dt><dd>{txt(o.aiInterpretation) || "—"}</dd></div>
         <div><dt className="font-semibold">Klaim pendamping</dt><dd>{txt(o.companionClaim) || "—"}</dd></div>
         <div><dt className="font-semibold">Tidak diketahui</dt><dd>{list(o.unknown).join("; ") || "—"}</dd></div>
         <div><dt className="font-semibold">Kecocokan dengan tipe aktivitas</dt><dd>{txt(o.activityTypeFit)}</dd></div>
@@ -42,11 +42,10 @@ function AiPanel({ d }: { d: Detail }) {
   const retry = async (id: string) => { await reviewService.retryAiJob(id); location.reload(); };
   const failed = d.ai.jobs.filter((j) => j.current && (j.status === "failed" || j.status === "unavailable"));
   return (
-    <Card title="Tinjauan AI (masukan pendukung)" id="ai">
-      <Notice>{d.ai.notice}</Notice>
-      {!d.ai.configured && <p role="status" className="rounded-lg bg-[#fbe5d3] px-4 py-3 text-sm text-[#7a3a0b]">AI tidak tersedia{d.ai.unavailableReason ? `: ${d.ai.unavailableReason}` : ""}. Laporan ini perlu ditinjau manual sepenuhnya; tidak ada persetujuan otomatis.</p>}
+    <Card title="Tinjauan AI" id="ai">
+      {!d.ai.configured && <p role="status" className="rounded-lg bg-[#fbe5d3] px-4 py-3 text-sm text-[#7a3a0b]">AI tidak tersedia{d.ai.unavailableReason ? `: ${d.ai.unavailableReason}` : ""}.</p>}
       {failed.map((j) => (
-        <p key={j.id} role="status" className="flex flex-wrap items-center gap-3 text-sm text-[#7a3a0b]">Tugas AI {JOB_LABEL[j.kind] ?? j.kind} {j.status === "failed" ? "gagal" : "tidak tersedia"} ({j.attempts}× percobaan){j.error ? `: ${j.error}` : ""} — tinjau manual.
+        <p key={j.id} role="status" className="flex flex-wrap items-center gap-3 text-sm text-[#7a3a0b]">Tugas AI {JOB_LABEL[j.kind] ?? j.kind} {j.status === "failed" ? "gagal" : "tidak tersedia"} ({j.attempts}× percobaan){j.error ? `: ${j.error}` : ""}.
           <button type="button" onClick={() => retry(j.id)} className="min-h-11 rounded-full border border-leaf px-4 font-semibold text-leaf hover:bg-leaf hover:text-white">Coba lagi</button></p>
       ))}
       {rep && <div className="rounded-lg border border-mist p-3 text-sm"><p className="font-semibold">Agen Aktivitas Lapangan{rep.output.category ? ` · kategori: ${txt(rep.output.category)}` : ""}</p><p>{txt(rep.output.summary)}</p>
@@ -105,7 +104,7 @@ export function ReviewDetailView({ id }: { id: string }) {
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                       <Stat label="Skor bukti" value={`${a.evidenceScore}/100`} hint="Kelengkapan & konsistensi dokumentasi" />
                       <Stat label="Skor risiko" value={<><span>{a.riskScore}</span> <RiskBadge level={a.riskLevel} /></>} hint="Akumulasi bendera; bukan vonis" />
-                      <Stat label="Keyakinan AI" value={a.aiConfidence == null ? "—" : `${Math.round(a.aiConfidence * 100)}%`} hint={a.aiConfidence == null ? "AI tidak menilai" : "Keyakinan model, bukan kebenaran"} />
+                      <Stat label="Keyakinan AI" value={a.aiConfidence == null ? "—" : `${Math.round(a.aiConfidence * 100)}%`} hint={a.aiConfidence == null ? "AI tidak menilai" : "Keyakinan model"} />
                       <Stat label="Kelayakan reward" value={d.eligibility ? <Badge tone={ELIG[d.eligibility.status][1]}>{ELIG[d.eligibility.status][0]}</Badge> : "—"} hint="Dari aturan deterministik" />
                     </div>
                     <p className="text-xs text-muted">Keempat nilai ini terpisah. Tidak satu pun menentukan reward sendirian; keputusan akhir ada pada reviewer. Lokasi GPS bukan bukti mutlak.</p>

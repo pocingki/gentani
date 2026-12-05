@@ -7,13 +7,10 @@ import { Badge } from "@/components/ui/Badge";
 import { inputClass } from "@/components/ui/form";
 import { useToast } from "@/components/ui/Toast";
 import { PageHeader } from "../shell/PageHeader";
-import { Card, Gate, Notice, useReview, when } from "./shared";
+import { Card, Gate, useReview, when } from "./shared";
 
 const err = (x: { kind: string; message?: string }) => (x.kind === "forbidden" ? "Hanya Super Admin yang dapat mengubah pengaturan AI." : x.kind === "unauthenticated" ? "Sesi berakhir. Silakan masuk kembali." : x.message ?? "Gagal menyimpan.");
-const HELP: Record<AiChannel, string> = {
-  text: "Dipakai untuk membaca laporan, memeriksa kelengkapan data petani, mencocokkan bukti, dan rekomendasi reward.",
-  image: "Dipakai khusus untuk menganalisis foto bukti kegiatan. Model harus mendukung gambar (vision).",
-};
+const HELP: Partial<Record<AiChannel, string>> = { image: "Model harus mendukung gambar (vision)." };
 
 function ChannelCard({ c, onSaved }: { c: AiChannelSetting; onSaved: () => void }) {
   const toast = useToast();
@@ -50,7 +47,7 @@ function ChannelCard({ c, onSaved }: { c: AiChannelSetting; onSaved: () => void 
         {c.active ? <Badge tone="success">Aktif</Badge> : <Badge tone="pending">Belum diatur</Badge>}
         {c.source === "env" && <span className="text-xs text-muted">(memakai pengaturan server; simpan di sini untuk menggantinya)</span>}
       </div>
-      <p className="mb-4 text-sm text-muted">{HELP[c.channel]}</p>
+      {HELP[c.channel] && <p className="mb-4 text-sm text-muted">{HELP[c.channel]}</p>}
       <div className="space-y-4">
         <label className="block text-sm"><span className="mb-1 block font-semibold">Alamat API</span>
           <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.penyedia.com/v1" className={inputClass} autoComplete="off" spellCheck={false} /></label>
@@ -79,7 +76,7 @@ export function AiSettingsView() {
   const { result, reload } = useReview(() => reviewService.aiSettings(), []);
   return (
     <div className="space-y-6">
-      <PageHeader title="Pengaturan AI" description="AI membantu meninjau laporan secara otomatis. Isi alamat API, nama model, dan API key untuk AI Teks dan AI Gambar, lalu Simpan." />
+      <PageHeader title="Pengaturan AI" description="Isi alamat API, nama model, dan API key untuk AI Teks dan AI Gambar, lalu Simpan." />
       <Gate result={result} subject="Pengaturan AI" onRetry={reload}>
         {(s) => (
           <div className="space-y-6">
@@ -90,13 +87,12 @@ export function AiSettingsView() {
               <ul className="divide-y divide-mist text-sm">
                 {s.agents.map((a) => (
                   <li key={a.id} className="flex flex-wrap items-start justify-between gap-2 py-2">
-                    <div className="min-w-0 flex-1"><p className="font-semibold">{a.name}</p><p className="text-muted">{a.does}</p></div>
+                    <p className="min-w-0 flex-1 font-semibold">{a.name}</p>
                     <Badge tone="neutral">{a.channel === "image" ? "AI Gambar" : "AI Teks"}</Badge>
                   </li>
                 ))}
               </ul>
             </Card>
-            <Notice>{s.notice}</Notice>
           </div>
         )}
       </Gate>

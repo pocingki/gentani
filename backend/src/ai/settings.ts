@@ -16,10 +16,10 @@ export const channelOf = (kind: string): Channel => (kind === "photo" ? "image" 
 export const CHANNEL_LABEL: Record<Channel, string> = { text: "AI Teks", image: "AI Gambar" };
 /** Empat agen (istilah pemilik) dan kanal yang dipakai — untuk ditampilkan di halaman pengaturan. */
 export const AGENTS = [
-  { id: "farmer-data", name: "Agen Data Petani", channel: "text" as Channel, does: "Memeriksa kelengkapan & konsistensi data petani, indikasi data ganda, rekomendasi koreksi (tanpa melihat identitas petani)." },
+  { id: "farmer-data", name: "Agen Data Petani", channel: "text" as Channel, does: "Memeriksa kelengkapan & konsistensi data petani, indikasi data ganda, rekomendasi koreksi." },
   { id: "field-activity", name: "Agen Aktivitas Lapangan", channel: "text" as Channel, does: "Membaca laporan, mengategorikan aktivitas, menandai laporan janggal, meringkas perkembangan petani." },
-  { id: "evidence", name: "Agen Verifikasi Bukti", channel: "image" as Channel, does: "Menganalisis foto (kanal gambar) lalu mencocokkan foto, GPS, waktu, dan uraian (kanal teks). Memberi skor, alasan, dan tanda untuk diperiksa manusia." },
-  { id: "reward", name: "Agen Kelayakan Reward", channel: "text" as Channel, does: "Menyusun rekomendasi layak / perlu dokumentasi / perlu pemeriksaan beserta alasannya. Keputusan tetap manusia." },
+  { id: "evidence", name: "Agen Verifikasi Bukti", channel: "image" as Channel, does: "Menganalisis foto (kanal gambar) lalu mencocokkan foto, GPS, waktu, dan uraian (kanal teks). Memberi skor, alasan, dan tanda." },
+  { id: "reward", name: "Agen Kelayakan Reward", channel: "text" as Channel, does: "Menyusun rekomendasi layak / perlu dokumentasi / perlu pemeriksaan beserta alasannya." },
 ];
 
 type Row = { channel: Channel; base_url: string; model: string; api_key_enc: string | null; key_hint: string | null; updated_by: string | null; updated_at: string };
@@ -66,7 +66,6 @@ export function aiSettingsView(d: Deps, user: User | null) {
         keyHint: r?.key_hint ?? null, keyStored: !!r?.api_key_enc, updatedBy: userName(d, r?.updated_by ?? null), updatedAt: r?.updated_at ?? null, last7Days: stat(kinds), lastError: lastErr(kinds) };
     }),
     agents: AGENTS,
-    notice: "AI hanya memberi catatan bagi manusia. AI tidak menerima nama, NIK, telepon, alamat, atau koordinat tepat petani; data GPS di foto dihapus sebelum dikirim. Keputusan akhir tetap di tangan reviewer/admin.",
   };
 }
 

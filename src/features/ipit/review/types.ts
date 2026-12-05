@@ -38,6 +38,17 @@ export type RewardSetting = {
   otherActiveRules: number;
   history: { version: number; amountIdr: number; active: boolean; reference: string | null; reason: string; setBy: string; setAt: string; endedAt: string | null }[];
 };
+export type AiChannel = "text" | "image";
+export type AiChannelSetting = {
+  channel: AiChannel; label: string; active: boolean; source: "aplikasi" | "env" | null; baseUrl: string; model: string;
+  keyHint: string | null; keyStored: boolean; updatedBy: string | null; updatedAt: string | null;
+  last7Days: { succeeded: number; failed: number; unavailable: number; queued: number };
+  lastError: { last_error: string | null; finished_at: string | null } | null;
+};
+export type AiSettings = { channels: AiChannelSetting[]; agents: { id: string; name: string; channel: AiChannel; does: string }[]; notice: string; requeued?: number };
+export type AiTestResult = { ok: boolean; message: string; model?: string; latencyMs?: number };
+export type FarmerAiReview = { id: string; status: string; output: Record<string, unknown> | null; model: string | null; promptVersion: string | null; error: string | null; requestedAt: string; finishedAt: string | null };
+export type FarmerAiReviews = { data: FarmerAiReview | null; progress: FarmerAiReview | null; available: { available: boolean; reason: string | null } };
 export type AppealKind = "report-decision" | "reward-decision" | "reward-amount";
 export type AppealStatus = "open" | "in-review" | "upheld" | "overturned" | "withdrawn";
 export type Appeal = {

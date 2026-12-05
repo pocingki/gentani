@@ -11,23 +11,22 @@ import type { AiKind } from "./schemas";
 import { assessReport, latestAssessment } from "../evidence";
 import { evaluateEligibility, saveEligibility } from "../reward";
 import { redactText } from "./redact";
-import { hasConsent } from "../consent";
+import { CHANNEL_LABEL, channelOf, modelFor } from "./settings";
 
-const NO_AI_CONSENT = "Persetujuan petani untuk pemrosesan AI belum tercatat atau sudah dicabut; tidak ada data yang dikirim ke penyedia AI (tinjauan manual).";
-const farmerOf = (d: Deps, reportId: string) => q.one<{ farmer_id: string }>(d.db, "SELECT farmer_id FROM activity_reports WHERE id = ?", reportId)!.farmer_id;
+// Keputusan pemilik 2026-12-06: AI selalu aktif dan TIDAK melihat data petani. Muatan ke penyedia AI hanya isi laporan yang sudah
+// diredaksi + foto tanpa metadata (lihat agents.ts reportPayload / redact.ts); karena itu tidak ada lagi syarat persetujuan AI per petani.
 
 export type JobRow = { id: string; report_id: string; report_version: number; kind: AiKind; attachment_id: string | null; status: "queued" | "running" | "succeeded" | "failed" | "unavailable"; attempts: number; last_error: string | null; created_at: string; started_at: string | null; finished_at: string | null };
 const TERMINAL = ["succeeded", "failed", "unavailable"];
 const MAX_JOB_ATTEMPTS = 2; // percobaan ulang tingkat-job (skema tidak valid); retry transport ada di provider
 
 export function aiAvailability(d: Deps, kind: AiKind): { available: boolean; reason: string | null } {
-  if (!d.provider || d.cfg.ai.provider === "none") return { available: false, reason: "Penyedia AI belum dikonfigurasi (AI_PROVIDER)." };
-  if (!d.cfg.ai.models[kind]) return { available: false, reason: `Model untuk "${kind}" belum diatur (AI_MODEL_${kind.toUpperCase()}).` };
-  if (d.cfg.ai.provider === "openai" && !d.cfg.ai.apiKey) return { available: false, reason: "OPENAI_API_KEY belum diatur." };
+  if (!d.provider) return { available: false, reason: "Penyedia AI belum tersedia di server." };
+  if (!modelFor(d, kind)) return { available: false, reason: `${CHANNEL_LABEL[channelOf(kind)]} belum diatur (Super Admin → Pengaturan AI).` };
   return { available: true, reason: null };
 }
 function insertJob(d: Deps, reportId: string, version: number, kind: AiKind, attachmentId: string | null): string | null {
-  const base = aiAvailability(d, kind); const av = base.available && !hasConsent(d, farmerOf(d, reportId), "ai_processing") ? { available: false, reason: NO_AI_CONSENT } : base;
+  const av = aiAvailability(d, kind);
   const id = uuid(); const now = d.now().toISOString();
   const r = q.run(d.db, "INSERT OR IGNORE INTO ai_jobs(id,report_id,report_version,kind,attachment_id,status,attempts,last_error,created_at,finished_at) VALUES (?,?,?,?,?,?,0,?,?,?)", id, reportId, version, kind, attachmentId, av.available ? "queued" : "unavailable", av.reason, now, av.available ? null : now);
   return Number(r.changes) ? id : null;
@@ -75,14 +74,14 @@ export async function runJob(d: Deps, jobId: string): Promise<JobRow> {
   q.run(d.db, "UPDATE ai_jobs SET status='running', attempts = attempts + 1, started_at = ? WHERE id = ? AND status = 'queued'", startedAt, jobId);
   const fail = (status: "failed" | "unavailable", msg: string) => { q.run(d.db, "UPDATE ai_jobs SET status = ?, last_error = ?, finished_at = ? WHERE id = ?", status, msg.slice(0, 500), d.now().toISOString(), jobId); audit(d.db, null, `ai.job.${status}`, "ai_job", jobId, { kind: j.kind, reportId: j.report_id, error: msg.slice(0, 200) }, d.now()); };
   try {
-    if (!hasConsent(d, farmerOf(d, j.report_id), "ai_processing")) throw new AiError("not_configured", NO_AI_CONSENT); // dicabut setelah antre
     const { req, skip } = await buildRequest(d, j.kind, { reportId: j.report_id, attachmentId: j.attachment_id, extra: j.kind === "consistency" || j.kind === "reward" ? extraFor(d, j) : undefined }, async (k) => { const b = await d.store.get(k); if (!b) throw new Error("Berkas tidak ditemukan di penyimpanan."); return b; });
     if (skip) fail("unavailable", skip);
     else {
       const res = await callAgent(d, j.kind, req);
+      const m = modelFor(d, j.kind);
       tx(d.db, () => {
         q.run(d.db, "INSERT INTO ai_results(id,job_id,report_id,attachment_id,kind,provider,model,prompt_version,output_json,confidence,tokens_in,tokens_out,cost_usd,latency_ms,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-          uuid(), jobId, j.report_id, j.attachment_id, j.kind, d.provider!.name, res.resp.model, res.promptVersion, JSON.stringify(res.output), typeof res.output.confidence === "number" ? res.output.confidence : null, res.resp.inputTokens, res.resp.outputTokens, res.costUsd, res.resp.latencyMs, d.now().toISOString());
+          uuid(), jobId, j.report_id, j.attachment_id, j.kind, m?.ch.source !== "aplikasi" ? d.provider!.name : (() => { try { return new URL(m.ch.baseUrl).host; } catch { return d.provider!.name; } })(), res.resp.model, res.promptVersion, JSON.stringify(res.output), typeof res.output.confidence === "number" ? res.output.confidence : null, res.resp.inputTokens, res.resp.outputTokens, res.costUsd, res.resp.latencyMs, d.now().toISOString());
         q.run(d.db, "UPDATE ai_jobs SET status='succeeded', last_error=NULL, finished_at=? WHERE id=?", d.now().toISOString(), jobId);
         audit(d.db, null, "ai.job.succeeded", "ai_job", jobId, { kind: j.kind, reportId: j.report_id, model: res.resp.model, promptVersion: res.promptVersion, tokensIn: res.resp.inputTokens, tokensOut: res.resp.outputTokens, costUsd: res.costUsd }, d.now());
       });
@@ -112,7 +111,7 @@ export async function processPending(d: Deps, limit = 20): Promise<number> {
 export function startWorker(d: Deps, intervalMs = 3000): () => void {
   let busy = false;
   // Emergency stop: worker tidak memproses antrean (tidak menulis DB / memanggil provider) selama mode darurat aktif.
-  const t = setInterval(async () => { if (busy || isEmergencyStopped(d.cfg)) return; busy = true; try { await processPending(d); } catch (e) { console.error("[ai-worker]", (e as Error).message); } finally { busy = false; } }, intervalMs);
+  const t = setInterval(async () => { if (busy || isEmergencyStopped(d.cfg)) return; busy = true; try { await processPending(d); await (await import("./farmer-agent")).processFarmerReviews(d); } catch (e) { console.error("[ai-worker]", (e as Error).message); } finally { busy = false; } }, intervalMs);
   t.unref?.();
   return () => clearInterval(t);
 }

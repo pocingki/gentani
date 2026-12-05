@@ -7,13 +7,17 @@ const arr = (items: JsonSchema, maxItems = 12): JsonSchema => ({ type: "array", 
 const num01: JsonSchema = { type: "number", minimum: 0, maximum: 1 };
 const obj = (p: Record<string, JsonSchema>): JsonSchema => ({ type: "object", properties: p, required: Object.keys(p), additionalProperties: false });
 
-export const PROMPT_VERSIONS = { report: "report-understanding/1.0.0", photo: "photo-evidence/1.0.0", consistency: "evidence-consistency/1.0.0", reward: "reward-advisor/1.0.0" } as const;
+export const PROMPT_VERSIONS = { report: "field-activity/2.0.0", photo: "photo-evidence/1.0.0", consistency: "evidence-consistency/1.0.0", reward: "reward-advisor/1.0.0", farmer: "farmer-data/1.0.0", progress: "farmer-progress/1.0.0" } as const;
+/** Kategori aktivitas (Agen Aktivitas Lapangan). */
+export const ACTIVITY_CATEGORIES = ["penanaman", "pemupukan", "perawatan", "panen", "pemasaran", "pelatihan-penyuluhan", "lainnya"] as const;
 
 export const SCHEMAS = {
-  report: obj({ summary: str(600), activityTypeInferred: str(80), commodities: arr(str(80)), inputsMentioned: arr(str(120)), quantitiesMentioned: arr(str(120)), companionClaims: arr(str(300)), missingInformation: arr(str(200)), confidence: num01 }),
+  report: obj({ summary: str(600), category: en(...ACTIVITY_CATEGORIES), activityTypeInferred: str(80), commodities: arr(str(80)), inputsMentioned: arr(str(120)), quantitiesMentioned: arr(str(120)), companionClaims: arr(str(300)), missingInformation: arr(str(200)), anomalies: arr(str(300)), confidence: num01 }),
   photo: obj({ visibleObjects: arr(str(120), 20), aiInterpretation: str(600), companionClaim: str(400), unknown: arr(str(200)), activityTypeFit: en("sesuai", "sebagian", "tidak-sesuai", "tidak-dapat-dinilai"), quality: en("baik", "cukup", "buruk"), qualityNotes: arr(str(200)), concerns: arr(str(200)), confidence: num01 }),
   consistency: obj({ consistency: en("konsisten", "sebagian", "tidak-konsisten", "tidak-dapat-dinilai"), issues: arr(obj({ field: str(60), note: str(300) })), confidence: num01 }),
   reward: obj({ recommendation: en("layak-ditinjau", "perlu-dokumentasi-tambahan", "perlu-pemeriksaan-lanjutan", "tidak-dapat-dinilai"), rationale: arr(str(300)), missingEvidence: arr(str(200)), confidence: num01 }),
+  farmer: obj({ summary: str(500), completeness: en("lengkap", "sebagian", "kurang"), missingFields: arr(obj({ field: str(60), note: str(300) })), inconsistencies: arr(obj({ field: str(60), note: str(300) })), duplicateRisk: en("rendah", "sedang", "tinggi", "tidak-dapat-dinilai"), recommendations: arr(str(300)), confidence: num01 }),
+  progress: obj({ summary: str(800), trend: en("membaik", "stabil", "menurun", "belum-cukup-data"), highlights: arr(str(300)), attention: arr(str(300)), confidence: num01 }),
 } as const satisfies Record<string, JsonSchema>;
 export type AiKind = keyof typeof SCHEMAS;
 

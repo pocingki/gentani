@@ -72,7 +72,7 @@ test("ROLE-MENU konsisten: setiap item menu punya halaman, lolos penjaga rute un
     assert.equal(canAccessRoute(i.href, r), true, `${r} ${i.href}`);
     assert.equal(findNavItem(i.href, r)?.item.label, i.label);
   }
-  assert.equal(allNavItems.length, 21, "halaman unik di semua menu peran (+ Pengaturan Reward, Banding — 2026-12-05)");
+  assert.equal(allNavItems.length, 22, "halaman unik di semua menu peran (+ Pengaturan Reward, Banding — 2026-12-05; + Pengaturan AI — 2026-12-06)");
   assert.match(readFileSync("src/components/dashboard/shell/Sidebar.tsx", "utf8"), /navFor\(user\.ipitRole\)/);
   for (const gone of ["AGRI Market", "Academy", "Kebutuhan dan Bantuan", "Insentif dan Penarikan"]) assert.ok(!allNavItems.some((i) => i.label === gone), gone);
 });

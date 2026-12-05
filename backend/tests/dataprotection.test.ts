@@ -135,16 +135,14 @@ test("DP-CONSENT: pendataan tanpa persetujuan ditolak; catatan append-only; penc
   assert.ok(["FORBIDDEN", "NOT_FOUND"].includes(code(() => recordConsent(w.d, w.c2, s.f.id, { ...CONSENTS()[0] }))!), "hanya pendamping aktif (pendamping lain bahkan tidak melihat petani)");
   const items = listConsents(w.d, w.sa, s.f.id).history as { status: string }[]; assert.ok(items.some((c) => c.status === "withdrawn") && items.some((c) => c.status === "granted"), "riwayat lengkap tetap ada");
 });
-test("DP-CONSENT-AI: tanpa persetujuan pemrosesan AI tidak ada satu pun permintaan ke penyedia; pencabutan setelah antre juga menghentikan", async () => {
+test("DP-AI-NO-IDENTITY: AI selalu aktif tanpa syarat persetujuan AI per petani (keputusan pemilik 2026-12-06), dan identitas petani TIDAK pernah dikirim", async () => {
   const p = new ScriptedProvider(defaultHandler); const w = await makeWorld({ provider: p });
-  const f = createFarmer(w.d, w.c1, { fullName: "Tanpa AI", nik: "3201888800000001", provinceName: "Jawa Barat", regencyName: "Bandung", consents: CONSENTS(false) });
+  const f = createFarmer(w.d, w.c1, { fullName: "Sutrisno Wiryo", nik: "3201888800000001", phone: "081299990001", provinceName: "Jawa Barat", regencyName: "Bandung", consents: CONSENTS(false) });
   const r = A.createReport(w.d, w.c1, baseInput(f.id)); const v = (await A.addAttachment(w.d, w.c1, r.id, { data: await jpeg(3), name: "a.jpg", claimedMime: "image/jpeg" }, "att-dp-noai-00001")).version;
   A.submitReport(w.d, w.c1, r.id, { expectedVersion: v }); runPostSubmit(w.d, r.id, w.c1); await processPending(w.d);
-  assert.equal(p.calls.length, 0); assert.ok(q.all<{ status: string }>(w.d.db, "SELECT status FROM ai_jobs WHERE report_id = ?", r.id).every((j) => j.status === "unavailable"));
-  const s = farmerFor(w, w.c1, 6); const r2 = A.createReport(w.d, w.c1, baseInput(s.f.id, { landParcelId: s.land.id }));
-  A.submitReport(w.d, w.c1, r2.id, { expectedVersion: A.getReport(w.d, w.c1, r2.id).version }); runPostSubmit(w.d, r2.id, w.c1);
-  recordConsent(w.d, w.c1, s.f.id, { purpose: "ai_processing", status: "withdrawn", method: "tertulis", noticeVersion: "draft-0.1", reason: "Menolak AI (sintetis)" });
-  await processPending(w.d); assert.equal(p.calls.length, 0, "pekerjaan yang sudah antre tidak dikirim setelah pencabutan");
+  assert.ok(p.calls.length >= 3, "laporan + foto + konsistensi diproses walau tanpa persetujuan ai_processing");
+  const sent = JSON.stringify(p.calls.map((c: AiRequest) => [c.system, c.user]));
+  for (const pii of ["Sutrisno", "Wiryo", "3201888800000001", "081299990001"]) assert.ok(!sent.includes(pii), `tidak terkirim: ${pii}`);
 });
 
 // ---------------------------------------------------------------- Retensi

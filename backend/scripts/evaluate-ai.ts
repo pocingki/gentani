@@ -32,7 +32,7 @@ const datasetPath = resolve(opt("--dataset", join(import.meta.dirname, "../eval/
 const okBody = (c: unknown) => JSON.stringify({ model: "fake-transport", choices: [{ message: { content: JSON.stringify(c) } }], usage: { prompt_tokens: 10, completion_tokens: 5 } });
 const resp = (status: number, body: string, h: Record<string, string> = {}) => ({ status, headers: { get: (n: string) => h[n.toLowerCase()] ?? null }, text: async () => body });
 const valid = (schemaName: string): unknown => ({
-  report_understanding: { summary: "Ringkasan sintetis.", activityTypeInferred: "pendampingan-budidaya", commodities: [], inputsMentioned: [], quantitiesMentioned: [], companionClaims: [], missingInformation: [], confidence: 0.7 },
+  field_activity: { summary: "Ringkasan sintetis.", category: "perawatan", anomalies: [], activityTypeInferred: "pendampingan-budidaya", commodities: [], inputsMentioned: [], quantitiesMentioned: [], companionClaims: [], missingInformation: [], confidence: 0.7 },
   photo_evidence: { visibleObjects: ["tanaman"], aiInterpretation: "Tampak tanaman.", companionClaim: "Pendampingan", unknown: ["lokasi tidak dapat dipastikan"], activityTypeFit: "sebagian", quality: "cukup", qualityNotes: [], concerns: [], confidence: 0.6 },
   evidence_consistency: { consistency: "konsisten", issues: [], confidence: 0.6 },
   reward_advisor: { recommendation: "layak-ditinjau", rationale: ["Ada dokumentasi."], missingEvidence: [], confidence: 0.5 },

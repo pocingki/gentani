@@ -30,7 +30,7 @@ test("Super Admin: login → Dashboard Nasional; menu nasional lengkap termasuk 
   await expect(page.getByRole("heading", { name: "Rincian per provinsi" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Provinsi Demo" })).toBeVisible();
   const h = await menuHrefs(page);
-  for (const p of ["nasional", "pengguna", "pendamping", "jejak-audit", "pilot", "keamanan", "pengaturan-reward", "banding"]) expect(h, p).toContain(`/ipit/dashboard/${p}`);
+  for (const p of ["nasional", "pengguna", "pendamping", "jejak-audit", "pilot", "keamanan", "pengaturan-reward", "pengaturan-ai", "banding"]) expect(h, p).toContain(`/ipit/dashboard/${p}`);
   expect(h).not.toContain("/ipit/dashboard/lapangan");
   expect((await api(page, "/ipit/dashboard/national")).status()).toBe(200);
   // Super Admin dapat membuka satu provinsi dari tabel nasional
@@ -46,7 +46,7 @@ test("Admin Provinsi: login → Dashboard Provinsi; tanpa menu Super Admin; URL 
   await expect(page.getByRole("heading", { name: "Pemuda pendamping" })).toBeVisible();
   const h = await menuHrefs(page);
   for (const p of ["provinsi", "pendamping", "petani", "tinjauan", "pendaftaran"]) expect(h, p).toContain(`/ipit/dashboard/${p}`);
-  for (const p of ["nasional", "pengguna", "jejak-audit", "pilot", "diagnostik-perangkat", "pengaturan-reward"]) expect(h, p).not.toContain(`/ipit/dashboard/${p}`);
+  for (const p of ["nasional", "pengguna", "jejak-audit", "pilot", "diagnostik-perangkat", "pengaturan-reward", "pengaturan-ai"]) expect(h, p).not.toContain(`/ipit/dashboard/${p}`);
   for (const p of ["/ipit/dashboard/nasional", "/ipit/dashboard/pengguna", "/ipit/dashboard/jejak-audit", "/ipit/dashboard/pilot", "/ipit/dashboard/pilot/S-01", "/ipit/dashboard/lapangan", "/ipit/dashboard/pengaturan-reward"]) await denied(page, p);
   for (const p of ["/ipit/dashboard/national", "/ipit/pilot/workflow", "/ipit/admin/users", "/ipit/audit", "/ipit/dashboard/province?province=Provinsi%20Lain"]) expect((await api(page, p)).status(), p).toBe(403);
   expect((await api(page, "/ipit/companions")).status()).toBe(200);

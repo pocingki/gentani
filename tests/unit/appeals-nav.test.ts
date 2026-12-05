@@ -18,12 +18,14 @@ test("banding: siapa boleh apa (selaras governance.ts)", () => {
   assert.equal(appealKindForLedger("pending", "reward"), null); assert.equal(appealKindForLedger("approved", "reversal"), null);
 });
 
-test("menu: Pengaturan Reward hanya Super Admin; Banding untuk semua peran", () => {
+test("menu: Pengaturan Reward & Pengaturan AI hanya Super Admin; Banding untuk semua peran", () => {
   const hrefs = (r: string) => navFor(r).flatMap((g) => g.items.map((i) => i.href));
-  assert.ok(hrefs("super_admin").includes("/ipit/dashboard/pengaturan-reward"));
-  for (const r of ["provincial_admin", "youth_companion", "reviewer"]) {
-    assert.ok(!hrefs(r).includes("/ipit/dashboard/pengaturan-reward"), r);
-    assert.equal(canAccessRoute("/ipit/dashboard/pengaturan-reward", r), false, r);
+  for (const p of ["pengaturan-reward", "pengaturan-ai"]) {
+    assert.ok(hrefs("super_admin").includes(`/ipit/dashboard/${p}`), p); assert.equal(canAccessRoute(`/ipit/dashboard/${p}`, "super_admin"), true, p);
+    for (const r of ["provincial_admin", "youth_companion", "reviewer"]) {
+      assert.ok(!hrefs(r).includes(`/ipit/dashboard/${p}`), `${r} ${p}`);
+      assert.equal(canAccessRoute(`/ipit/dashboard/${p}`, r), false, `${r} ${p}`);
+    }
   }
   for (const r of ["super_admin", "provincial_admin", "youth_companion", "reviewer"]) {
     assert.ok(hrefs(r).includes("/ipit/dashboard/banding"), r); assert.equal(canAccessRoute("/ipit/dashboard/banding", r), true, r);

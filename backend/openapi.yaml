@@ -402,6 +402,57 @@ paths:
         "200": { description: OK }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+  /ipit/ai-settings:
+    get:
+      tags: [AI]
+      summary: "Pengaturan AI per kanal (teks/gambar), status, statistik 7 hari, daftar agen (Super Admin). API key tidak pernah dikembalikan — hanya 4 karakter terakhir."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/ai-settings/{channel}:
+    post:
+      tags: [AI]
+      summary: "Simpan kanal AI (Super Admin). channel = text | image. Body {baseUrl, model, apiKey?} — apiKey kosong = kunci lama tetap. Kunci disimpan terenkripsi; audit tanpa nilai kunci. Pekerjaan AI 'tidak tersedia' diantre ulang."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      parameters: [{ name: channel, in: path, required: true, schema: { type: string, enum: [text, image] } }]
+      responses:
+        "200": { description: OK }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/ai-settings/{channel}/test:
+    post:
+      tags: [AI]
+      summary: "Uji koneksi kanal AI dengan permintaan kecil sintetis (Super Admin). Mengembalikan {ok, message}."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      parameters: [{ name: channel, in: path, required: true, schema: { type: string, enum: [text, image] } }]
+      responses:
+        "200": { description: OK }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /ipit/farmers/{id}/ai-reviews:
+    get:
+      tags: [AI]
+      summary: "Hasil terakhir Agen Data Petani (data) dan ringkasan perkembangan (progress) untuk satu petani (farmer:read, dalam cakupan). AI hanya menerima struktur data, bukan identitas."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+    post:
+      tags: [AI]
+      summary: "Minta tinjauan AI ulang. Body {kind: data | progress}."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
   /ipit/reward-settings:
     get:
       tags: [Reward]

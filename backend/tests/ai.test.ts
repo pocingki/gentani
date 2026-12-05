@@ -72,7 +72,7 @@ test("AI belum dikonfigurasi → status 'unavailable' dengan alasan, provider TI
     const det = reviewDetail(w.d, w.rv, id); assert.equal(det.ai.configured, false); assert.ok(det.ai.unavailableReason); assert.ok(latestAssessment(w.d, id));
   }
   const w = await makeWorld({ cfg: { ai: { ...loadConfig({ NODE_ENV: "test", AI_PROVIDER: "openai", AI_MODEL_REPORT: "m" }).ai } } as never, provider: new ScriptedProvider(defaultHandler) });
-  assert.equal(aiAvailability(w.d, "report").available, false); assert.match(aiAvailability(w.d, "report").reason!, /OPENAI_API_KEY/);
+  assert.equal(aiAvailability(w.d, "report").available, false); assert.match(aiAvailability(w.d, "report").reason!, /Pengaturan AI/);
 });
 test("coba ulang job gagal oleh reviewer → antre lagi dan berhasil setelah provider pulih", async () => {
   let fail = true; const p = new ScriptedProvider((r) => { if (fail) throw new AiError("rate_limit", "429"); return defaultHandler(r); });
@@ -144,8 +144,11 @@ test("OpenAI: 429 dengan Retry-After → menunggu lalu berhasil; 5xx berulang �
   const r = await new OpenAiProvider(cfgAi(), t, async (ms) => { waits.push(ms); }).complete(reqOf()); assert.equal(r.attempts, 2); assert.deepEqual(waits, [2000]);
   let m = 0; const t5: Transport = async () => { m++; return resp(503, "{}"); };
   await assert.rejects(new OpenAiProvider(cfgAi(), t5, async () => {}).complete(reqOf()), (e: AiError) => e.kind === "http" && e.status === 503 && e.attempts === 3); assert.equal(m, 3);
-  let k = 0; const t4: Transport = async () => { k++; return resp(400, "{}"); };
-  await assert.rejects(new OpenAiProvider(cfgAi(), t4, async () => {}).complete(reqOf()), (e: AiError) => e.kind === "http" && e.status === 400); assert.equal(k, 1);
+  let k = 0; const t4: Transport = async () => { k++; return resp(401, "{}"); };
+  await assert.rejects(new OpenAiProvider(cfgAi(), t4, async () => {}).complete(reqOf()), (e: AiError) => e.kind === "http" && e.status === 401); assert.equal(k, 1);
+  // 400 = format respons tidak didukung → dicoba sekali per mode (json_schema, json_object, prompt), tidak diulang dalam mode yang sama
+  let b = 0; const t400: Transport = async () => { b++; return resp(400, "{}"); };
+  await assert.rejects(new OpenAiProvider(cfgAi(), t400, async () => {}).complete(reqOf({ model: "m-400" })), (e: AiError) => e.kind === "http" && e.status === 400); assert.equal(b, 3);
   const t429: Transport = async () => resp(429, "{}"); await assert.rejects(new OpenAiProvider(cfgAi({ AI_MAX_RETRIES: "1" }), t429, async () => {}).complete(reqOf()), (e: AiError) => e.kind === "rate_limit");
 });
 test("OpenAI: timeout (abort) dan kesalahan jaringan → diulang lalu AiError; JSON/penolakan tidak valid", async () => {

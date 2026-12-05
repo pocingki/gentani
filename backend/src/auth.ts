@@ -26,6 +26,7 @@ export const PERMISSIONS = {
   "review:reward": ["super_admin", "provincial_admin", "reviewer"],
   "ai:retry": ["super_admin", "provincial_admin", "reviewer"],
   "rules:manage": ["super_admin"],
+  "ai:manage": ["super_admin"],
   "rules:read": ["super_admin", "provincial_admin", "reviewer"],
   "users:manage": ["super_admin"],
   "registration:review": ["super_admin", "provincial_admin"],

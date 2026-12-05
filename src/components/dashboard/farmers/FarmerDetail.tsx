@@ -20,6 +20,7 @@ import { NikField } from "./NikField";
 import { LoadingNote, ServiceError } from "./ServiceStates";
 import { useAsyncResult } from "./useAsync";
 import { consentEvidence } from "@/config/farmers";
+import { FarmerAiPanel } from "./FarmerAiPanel";
 import { AssignCompanionForm, CONSENT_STATUS_LABEL, ConsentChangeForm, FarmerVerificationPanel } from "./FarmerAdminActions";
 
 const TABS = [
@@ -79,7 +80,7 @@ export function FarmerDetail({ id }: { id: string }) {
         {tab === "identitas" && <IdentityTab f={f} />}
         {tab === "sektor" && <SectorsTab f={f} />}
         {tab === "lahan" && <FarmerLandPanel farmerId={f.id} />}
-        {tab === "aktivitas" && <FarmerActivityPanel farmerId={f.id} />}
+        {tab === "aktivitas" && <div className="space-y-6"><FarmerAiPanel farmerId={f.id} kind="progress" /><FarmerActivityPanel farmerId={f.id} /></div>}
         {tab === "pendamping" && <AssignmentsTab f={f} onChanged={reload} />}
         {tab === "dokumen" && <ConsentTab f={f} onChanged={reload} />}
         {tab === "audit" && <AuditTab id={f.id} />}
@@ -118,6 +119,7 @@ function Overview({ f }: { f: Farmer }) {
           ))}
         </ul>
       </section>
+      <FarmerAiPanel farmerId={f.id} kind="data" />
     </div>
   );
 }

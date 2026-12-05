@@ -19,7 +19,7 @@ function PhotoAi({ r, file }: { r: AiResult; file?: string }) {
   const o = r.output;
   return (
     <div className="rounded-lg border border-mist p-3">
-      <p className="text-sm font-semibold">Foto: {file ?? r.attachmentId}</p>
+      <p className="text-sm font-semibold">Agen Verifikasi Bukti · foto: {file ?? r.attachmentId}</p>
       <dl className="mt-2 grid gap-3 text-sm md:grid-cols-2">
         <div><dt className="font-semibold">Objek terlihat</dt><dd>{list(o.visibleObjects).join(", ") || "—"}</dd></div>
         <div><dt className="font-semibold">Interpretasi AI (bukan fakta)</dt><dd>{txt(o.aiInterpretation) || "—"}</dd></div>
@@ -32,6 +32,7 @@ function PhotoAi({ r, file }: { r: AiResult; file?: string }) {
     </div>
   );
 }
+const JOB_LABEL: Record<string, string> = { report: "Agen Aktivitas Lapangan", photo: "Agen Verifikasi Bukti (foto)", consistency: "Agen Verifikasi Bukti (kecocokan)", reward: "Agen Kelayakan Reward" };
 function AiPanel({ d }: { d: Detail }) {
   const names = new Map(d.evidenceFiles.map((f) => [f.id, f.fileName]));
   const cur = d.report.version;
@@ -41,19 +42,20 @@ function AiPanel({ d }: { d: Detail }) {
   const retry = async (id: string) => { await reviewService.retryAiJob(id); location.reload(); };
   const failed = d.ai.jobs.filter((j) => j.current && (j.status === "failed" || j.status === "unavailable"));
   return (
-    <Card title="Panel AI (masukan pendukung)" id="ai">
+    <Card title="Tinjauan AI (masukan pendukung)" id="ai">
       <Notice>{d.ai.notice}</Notice>
       {!d.ai.configured && <p role="status" className="rounded-lg bg-[#fbe5d3] px-4 py-3 text-sm text-[#7a3a0b]">AI tidak tersedia{d.ai.unavailableReason ? `: ${d.ai.unavailableReason}` : ""}. Laporan ini perlu ditinjau manual sepenuhnya; tidak ada persetujuan otomatis.</p>}
       {failed.map((j) => (
-        <p key={j.id} role="status" className="flex flex-wrap items-center gap-3 text-sm text-[#7a3a0b]">Tugas AI {j.kind} {j.status === "failed" ? "gagal" : "tidak tersedia"} ({j.attempts}× percobaan){j.error ? `: ${j.error}` : ""} — tinjau manual.
+        <p key={j.id} role="status" className="flex flex-wrap items-center gap-3 text-sm text-[#7a3a0b]">Tugas AI {JOB_LABEL[j.kind] ?? j.kind} {j.status === "failed" ? "gagal" : "tidak tersedia"} ({j.attempts}× percobaan){j.error ? `: ${j.error}` : ""} — tinjau manual.
           <button type="button" onClick={() => retry(j.id)} className="min-h-11 rounded-full border border-leaf px-4 font-semibold text-leaf hover:bg-leaf hover:text-white">Coba lagi</button></p>
       ))}
-      {rep && <div className="rounded-lg border border-mist p-3 text-sm"><p className="font-semibold">Pemahaman laporan</p><p>{txt(rep.output.summary)}</p>
+      {rep && <div className="rounded-lg border border-mist p-3 text-sm"><p className="font-semibold">Agen Aktivitas Lapangan{rep.output.category ? ` · kategori: ${txt(rep.output.category)}` : ""}</p><p>{txt(rep.output.summary)}</p>
+        {list(rep.output.anomalies).length > 0 && <p className="mt-1 text-[#7a3a0b]"><span className="font-semibold">Hal janggal (periksa):</span> {list(rep.output.anomalies).join("; ")}</p>}
         {list(rep.output.missingInformation).length > 0 && <p className="mt-1"><span className="font-semibold">Informasi belum ada:</span> {list(rep.output.missingInformation).join("; ")}</p>}</div>}
       {photos.map((p) => <PhotoAi key={p.id} r={p} file={p.attachmentId ? names.get(p.attachmentId) : undefined} />)}
-      {cons && <div className="rounded-lg border border-mist p-3 text-sm"><p className="font-semibold">Konsistensi bukti: {txt(cons.output.consistency)}</p>
+      {cons && <div className="rounded-lg border border-mist p-3 text-sm"><p className="font-semibold">Agen Verifikasi Bukti · kecocokan foto, GPS, waktu & uraian: {txt(cons.output.consistency)}</p>
         {(cons.output.issues as { field: string; note: string }[] | undefined)?.map((i, n) => <p key={n}>• {i.field}: {i.note}</p>)}</div>}
-      {rw && <div className="rounded-lg border border-mist p-3 text-sm"><p className="font-semibold">Saran AI untuk reviewer (tidak menetapkan reward): {txt(rw.output.recommendation)}</p><p>{list(rw.output.rationale).join("; ")}</p></div>}
+      {rw && <div className="rounded-lg border border-mist p-3 text-sm"><p className="font-semibold">Agen Kelayakan Reward (saran, tidak menetapkan reward): {txt(rw.output.recommendation)}</p><p>{list(rw.output.rationale).join("; ")}</p></div>}
       {d.ai.results.length > 0 && <details className="text-xs text-muted"><summary className="cursor-pointer font-semibold">Metadata model & biaya</summary>
         <ul className="mt-2 space-y-1">{d.ai.results.map((r) => <li key={r.id}>{r.kind} · {r.provider}/{r.model} · prompt {r.promptVersion} · keyakinan {r.confidence ?? "—"} · token {r.tokensIn ?? "?"}/{r.tokensOut ?? "?"} · biaya {r.costUsd == null ? "tidak diketahui" : `US$ ${r.costUsd.toFixed(4)}`} · v{r.reportVersion}</li>)}</ul></details>}
     </Card>

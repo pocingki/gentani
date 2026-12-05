@@ -26,6 +26,8 @@ import { fileHash } from "./images";
 import * as C from "./consent";
 import * as G from "./governance";
 import * as RS from "./reward-settings";
+import * as AIS from "./ai/settings";
+import * as FA from "./ai/farmer-agent";
 import * as B from "./benchmark";
 import * as L from "./lands";
 import * as BU from "./units";
@@ -132,7 +134,7 @@ export function buildRouter(d: Deps) {
   r.post("/ipit/admin/users/:id/password-reset", async (c) => ({ json: await U.adminResetPassword(d, c.user, c.params.id!, obj(c.body)) }));
 
   // ---- Petani & master
-  r.post("/ipit/farmers", (c) => idem(c, "farmer.create", () => ({ status: 201, json: F.createFarmer(d, c.user, obj(c.body)) })));
+  r.post("/ipit/farmers", (c) => idem(c, "farmer.create", () => { const v = F.createFarmer(d, c.user, obj(c.body)); FA.safeEnqueueFarmerReview(d, v.id, c.user); return { status: 201, json: v }; }));
   // POST agar kata kunci (bisa NIK) tidak masuk URL/log akses. GET /ipit/farmers lama tetap ada (tanpa pencarian NIK).
   r.post("/ipit/farmers/search", (c) => ({ json: F.searchFarmersV2(d, c.user, obj(c.body)) }));
   r.post("/ipit/farmers/duplicate-check", (c) => {
@@ -142,7 +144,9 @@ export function buildRouter(d: Deps) {
   r.get("/ipit/companions/me/capacity", (c) => ({ json: F.myCapacity(d, c.user) }));
   r.get("/ipit/farmers", (c) => ({ json: F.searchFarmers(d, c.user, { query: c.query.get("query") ?? undefined, province: c.query.get("province") ?? undefined, page: num(c.query.get("page")), pageSize: num(c.query.get("pageSize")) }) }));
   r.get("/ipit/farmers/:id", (c) => ({ json: F.getFarmer(d, c.user, c.params.id!) }));
-  r.patch("/ipit/farmers/:id", (c) => ({ json: F.updateFarmer(d, c.user, c.params.id!, obj(c.body)) }));
+  r.patch("/ipit/farmers/:id", (c) => { const v = F.updateFarmer(d, c.user, c.params.id!, obj(c.body)); FA.safeEnqueueFarmerReview(d, c.params.id!, c.user); return { json: v }; });
+  r.get("/ipit/farmers/:id/ai-reviews", (c) => ({ json: FA.farmerAiReviews(d, c.user, c.params.id!) }));
+  r.post("/ipit/farmers/:id/ai-reviews", (c) => ({ json: FA.requestFarmerAiReview(d, c.user, c.params.id!, obj(c.body).kind) }));
   r.post("/ipit/farmers/:id/verification", (c) => ({ json: F.setVerification(d, c.user, c.params.id!, obj(c.body)) }));
   r.get("/ipit/farmers/:id/history", (c) => ({ json: F.farmerHistory(d, c.user, c.params.id!) }));
   r.post("/ipit/farmers/:id/reveal-nik", (c) => ({ json: F.revealNik(d, c.user, c.params.id!, String(obj(c.body).reason ?? "")) }));
@@ -254,6 +258,9 @@ export function buildRouter(d: Deps) {
   r.post("/ipit/rewards/:id/reverse", (c) => ({ status: 201, json: W.reverseReward(d, c.user, c.params.id!, obj(c.body)) }));
   r.post("/ipit/rewards/:id/adjust", (c) => ({ status: 201, json: W.adjustReward(d, c.user, c.params.id!, obj(c.body)) }));
   // Tata kelola reward (Phase 5) — kebijakan DRAFT sampai persetujuan pemilik program dicatat.
+  r.get("/ipit/ai-settings", (c) => ({ json: AIS.aiSettingsView(d, c.user) }));
+  r.post("/ipit/ai-settings/:channel", (c) => ({ json: AIS.saveAiChannel(d, c.user, c.params.channel!, obj(c.body)) }));
+  r.post("/ipit/ai-settings/:channel/test", async (c) => ({ json: await AIS.testAiChannel(d, c.user, c.params.channel!) }));
   r.get("/ipit/reward-settings", (c) => ({ json: RS.getRewardSetting(d, c.user) }));
   r.post("/ipit/reward-settings", (c) => ({ json: RS.setRewardSetting(d, c.user, obj(c.body)) }));
   r.post("/ipit/reward-settings/disable", (c) => ({ json: RS.disableRewardSetting(d, c.user, obj(c.body)) }));

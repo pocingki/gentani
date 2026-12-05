@@ -44,12 +44,12 @@ test("MIG-016-GUARD: tabel DEC masih berisi data → migrasi dibatalkan seluruhn
 
 test("MIG-016-DOWN: down membuat ulang skema DEC kosong (dengan trigger); up lagi menghapusnya", () => {
   const db = openDb(":memory:"); migrate(db);
-  assert.deepEqual(migrateDown(db, 1), ["017_registration_check_jobs.sql"]); // migrasi sesudah 016 dibatalkan lebih dulu
+  assert.deepEqual(migrateDown(db, 2), ["018_ai_settings.sql", "017_registration_check_jobs.sql"]); // migrasi sesudah 016 dibatalkan lebih dulu
   assert.deepEqual(migrateDown(db, 1), ["016_remove_owner_decisions.sql"]);
   for (const t of DEC_TABLES) assert.equal(has(db, t), true, t);
   assert.equal(has(db, "trg_decision_approvals_valid"), true); assert.equal(has(db, "trg_owner_decision_transition"), true);
   assert.match(q.one<{ sql: string }>(db, "SELECT sql FROM sqlite_master WHERE name = 'stored_files'")!.sql, /governance_evidence/);
-  assert.deepEqual(migrate(db), ["016_remove_owner_decisions.sql", "017_registration_check_jobs.sql"]);
+  assert.deepEqual(migrate(db), ["016_remove_owner_decisions.sql", "017_registration_check_jobs.sql", "018_ai_settings.sql"]);
   for (const t of DEC_TABLES) assert.equal(has(db, t), false, t);
   db.close();
 });

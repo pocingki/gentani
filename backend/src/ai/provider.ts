@@ -5,6 +5,8 @@ export type AiImage = { mime: string; base64: string };
 export type AiRequest = {
   task: AiTask; model: string; system: string; user: string; images?: AiImage[];
   schemaName: string; jsonSchema: Record<string, unknown>; timeoutMs: number;
+  /** Alamat API + kunci per kanal (Pengaturan AI). Tanpa ini dipakai OPENAI_BASE_URL/OPENAI_API_KEY dari env. */
+  endpoint?: { baseUrl: string; apiKey: string };
 };
 export type AiResponse = { json: unknown; rawText: string; model: string; inputTokens: number | null; outputTokens: number | null; latencyMs: number; attempts: number };
 export type AiErrorKind = "timeout" | "rate_limit" | "http" | "network" | "invalid_json" | "refusal" | "not_configured";
@@ -24,25 +26,56 @@ export function strictSchema<T>(s: T): T {
   if (s && typeof s === "object") return Object.fromEntries(Object.entries(s as Record<string, unknown>).filter(([k]) => k !== "maxLength").map(([k, v]) => [k, strictSchema(v)])) as T;
   return s;
 }
-/** Provider OpenAI (Chat Completions, structured outputs). Timeout, retry (429/5xx/jaringan/timeout) dengan backoff, hormati Retry-After. */
+/** Mode format respons, dicoba berurutan: gateway/model yang tidak mendukung json_schema strict menolak dengan HTTP 400. */
+export type JsonMode = "json_schema" | "json_object" | "prompt";
+const MODES: JsonMode[] = ["json_schema", "json_object", "prompt"];
+/** Mode yang terbukti berhasil per (alamat API, model) — dalam memori proses. */
+const modeCache = new Map<string, JsonMode>();
+export const resetJsonModeCache = () => modeCache.clear();
+/** Ambil JSON dari teks model (mode "prompt"): buang pagar ```json bila ada, lalu objek {...} pertama..terakhir. */
+export function extractJson(raw: string): unknown {
+  const t = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  try { return JSON.parse(t); } catch { /* lanjut */ }
+  const a = t.indexOf("{"), b = t.lastIndexOf("}");
+  if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1));
+  throw new Error("bukan JSON");
+}
+/**
+ * Provider kompatibel-OpenAI (Chat Completions): OpenAI, gateway/aggregator (mis. helipod, OpenRouter) dan penyedia lain yang memakai format sama.
+ * Structured outputs bila didukung; bila ditolak (HTTP 400) turun ke json_object lalu ke instruksi di prompt — keluaran SELALU divalidasi lokal.
+ * Timeout, retry (429/5xx/jaringan/timeout) dengan backoff, hormati Retry-After.
+ */
 export class OpenAiProvider implements AiProvider {
   readonly name = "openai";
   constructor(private cfg: Config["ai"], private transport: Transport = (u, i) => fetch(u, i) as never, private sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))) {}
   async complete(req: AiRequest): Promise<AiResponse> {
-    if (!this.cfg.apiKey) throw new AiError("not_configured", "OPENAI_API_KEY belum diatur.");
+    const baseUrl = (req.endpoint?.baseUrl ?? this.cfg.baseUrl).replace(/\/$/, ""); const apiKey = req.endpoint?.apiKey ?? this.cfg.apiKey;
+    if (!apiKey) throw new AiError("not_configured", "API key AI belum diatur (Pengaturan AI).");
+    const key = `${baseUrl}|${req.model}`; const start = modeCache.get(key);
+    const order = start ? [start, ...MODES.filter((m) => m !== start)] : MODES;
+    let last: unknown = null;
+    for (const mode of order) {
+      try { const r = await this.once(req, baseUrl, apiKey, mode); modeCache.set(key, mode); return r; }
+      catch (e) { last = e; if (!(e instanceof AiError && e.kind === "http" && e.status === 400)) throw e; }
+    }
+    throw last;
+  }
+  private async once(req: AiRequest, baseUrl: string, apiKey: string, mode: JsonMode): Promise<AiResponse> {
     const content: unknown[] = [{ type: "text", text: req.user }];
     for (const im of req.images ?? []) content.push({ type: "image_url", image_url: { url: `data:${im.mime};base64,${im.base64}` } });
+    const system = mode === "json_schema" ? req.system : `${req.system}\n\nKeluarkan SATU objek JSON saja (tanpa teks lain, tanpa markdown) yang memenuhi JSON Schema berikut:\n${JSON.stringify(req.jsonSchema)}`;
     const body = JSON.stringify({
       model: req.model,
-      messages: [{ role: "system", content: req.system }, { role: "user", content }],
-      response_format: { type: "json_schema", json_schema: { name: req.schemaName, strict: true, schema: strictSchema(req.jsonSchema) } },
+      messages: [{ role: "system", content: system }, { role: "user", content }],
+      ...(mode === "json_schema" ? { response_format: { type: "json_schema", json_schema: { name: req.schemaName, strict: true, schema: strictSchema(req.jsonSchema) } } }
+        : mode === "json_object" ? { response_format: { type: "json_object" } } : {}),
     });
     const started = Date.now(); let lastErr: AiError | null = null;
     const max = Math.max(0, this.cfg.maxRetries);
     for (let attempt = 1; attempt <= max + 1; attempt++) {
       const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), req.timeoutMs);
       try {
-        const res = await this.transport(`${this.cfg.baseUrl}/chat/completions`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${this.cfg.apiKey}` }, body, signal: ctl.signal });
+        const res = await this.transport(`${baseUrl}/chat/completions`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` }, body, signal: ctl.signal });
         const text = await res.text();
         if (res.status === 429 || res.status >= 500) {
           const ra = Number(res.headers.get("retry-after"));
@@ -56,7 +89,7 @@ export class OpenAiProvider implements AiProvider {
         const msg = parsed.choices?.[0]?.message;
         if (msg?.refusal) throw new AiError("refusal", "Provider menolak menjawab.", res.status, attempt);
         const raw = msg?.content ?? "";
-        let json: unknown; try { json = JSON.parse(raw); } catch { throw new AiError("invalid_json", "Keluaran model bukan JSON valid.", res.status, attempt); }
+        let json: unknown; try { json = mode === "json_schema" ? JSON.parse(raw) : extractJson(raw); } catch { throw new AiError("invalid_json", "Keluaran model bukan JSON valid.", res.status, attempt); }
         return { json, rawText: raw, model: parsed.model ?? req.model, inputTokens: parsed.usage?.prompt_tokens ?? null, outputTokens: parsed.usage?.completion_tokens ?? null, latencyMs: Date.now() - started, attempts: attempt };
       } catch (e) {
         if (e instanceof AiError) { if (e.kind === "rate_limit" || (e.kind === "http" && (e.status ?? 0) >= 500)) { if (attempt > max) throw e; continue; } throw e; }

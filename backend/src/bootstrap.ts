@@ -10,7 +10,8 @@ export function createDeps(cfg: Config = loadConfig(), overrides: Partial<Deps> 
   migrate(db);
   let provider: AiProvider | null = overrides.provider ?? null;
   if (!overrides.provider) {
-    if (cfg.ai.provider === "openai") provider = new OpenAiProvider(cfg.ai);
+    // AI selalu tersedia (keputusan pemilik 2026-12-06): alamat API/kunci/model per kanal diatur Super Admin di aplikasi; AI_PROVIDER=none hanya berarti tanpa cadangan env.
+    if (cfg.ai.provider === "openai" || cfg.ai.provider === "none") provider = new OpenAiProvider(cfg.ai);
     else if (cfg.ai.provider === "fake") throw new Error("AI_PROVIDER=fake hanya untuk tes dan harus disuntikkan lewat kode.");
   }
   // Berkas bukti SELALU dienkripsi at-rest. Berkas lama tak terenkripsi dibaca hanya bila ALLOW_PLAINTEXT_FILES=true (masa migrasi; jalankan keys:rotate).

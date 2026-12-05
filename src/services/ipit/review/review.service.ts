@@ -1,4 +1,4 @@
-import type { Appeal, AppealKind, AuditItem, LedgerPage, OpsDashboard, Paged, QueueItem, ReviewDetail, ReviewResult, RewardSetting } from "@/features/ipit/review/types";
+import type { AiChannel, AiSettings, AiTestResult, FarmerAiReviews, Appeal, AppealKind, AuditItem, LedgerPage, OpsDashboard, Paged, QueueItem, ReviewDetail, ReviewResult, RewardSetting } from "@/features/ipit/review/types";
 import { ApiError, apiFetch, IPIT_API_URL } from "../api-client";
 
 /**
@@ -35,6 +35,11 @@ export function createReviewService(apiUrl: string) {
     reverseReward: (id: string, reason: string) => post<unknown>(`/ipit/rewards/${encodeURIComponent(id)}/reverse`, { reason }),
     adjustReward: (id: string, amountIdr: number, reason: string) => post<unknown>(`/ipit/rewards/${encodeURIComponent(id)}/adjust`, { amountIdr, reason }),
     rewardSetting: () => call<RewardSetting>("/ipit/reward-settings"),
+    aiSettings: () => call<AiSettings>("/ipit/ai-settings"),
+    saveAiChannel: (channel: AiChannel, input: { baseUrl: string; model: string; apiKey: string }) => post<AiSettings>(`/ipit/ai-settings/${channel}`, input),
+    testAiChannel: (channel: AiChannel) => post<AiTestResult>(`/ipit/ai-settings/${channel}/test`, {}),
+    farmerAiReviews: (farmerId: string) => call<FarmerAiReviews>(`/ipit/farmers/${encodeURIComponent(farmerId)}/ai-reviews`),
+    requestFarmerAiReview: (farmerId: string, kind: "data" | "progress") => post<FarmerAiReviews>(`/ipit/farmers/${encodeURIComponent(farmerId)}/ai-reviews`, { kind }),
     setRewardSetting: (input: { amountIdr: number; reference: string; reason: string }) => post<RewardSetting>("/ipit/reward-settings", input),
     disableRewardSetting: (reason: string) => post<RewardSetting>("/ipit/reward-settings/disable", { reason }),
     appeals: (p: { status?: string; reportId?: string } = {}) => call<{ items: Appeal[] }>(`/ipit/appeals${qs(p)}`),

@@ -88,8 +88,11 @@ export const baseInput = (farmerId: string, over: Record<string, unknown> = {}) 
 /** Handler AI deterministik yang valid terhadap skema. */
 export function defaultHandler(r: { schemaName: string }): unknown {
   switch (r.schemaName) {
-    case "report_understanding": return { summary: "Pendampingan budidaya padi.", activityTypeInferred: "pendampingan-budidaya", commodities: ["padi"], inputsMentioned: [], quantitiesMentioned: [], companionClaims: ["Petani memahami jadwal pengairan."], missingInformation: [], confidence: 0.8 };
+    case "field_activity": return { summary: "Pendampingan budidaya padi.", category: "perawatan", anomalies: [], activityTypeInferred: "pendampingan-budidaya", commodities: ["padi"], inputsMentioned: [], quantitiesMentioned: [], companionClaims: ["Petani memahami jadwal pengairan."], missingInformation: [], confidence: 0.8 };
     case "photo_evidence": return { visibleObjects: ["tanaman hijau", "petak sawah"], aiInterpretation: "Tampak hamparan tanaman padi muda.", companionClaim: "Pendampingan budidaya padi", unknown: ["Tidak dapat dipastikan kapan foto diambil"], activityTypeFit: "sesuai", quality: "baik", qualityNotes: [], concerns: [], confidence: 0.7 };
+    case "farmer_data": return { summary: "Data inti lengkap; alamat kecamatan belum diisi.", completeness: "sebagian", missingFields: [{ field: "kecamatan", note: "Lengkapi kecamatan." }], inconsistencies: [], duplicateRisk: "rendah", recommendations: ["Lengkapi alamat kecamatan dan desa."], confidence: 0.7 };
+    case "farmer_progress": return { summary: "Petani rutin didampingi pada budidaya padi.", trend: "stabil", highlights: ["Jadwal pengairan dipahami."], attention: [], confidence: 0.6 };
+    case "connection_test": return { ok: true, note: "siap" };
     case "evidence_consistency": return { consistency: "konsisten", issues: [], confidence: 0.75 };
     default: return { recommendation: "layak-ditinjau", rationale: ["Dokumentasi tersedia."], missingEvidence: [], confidence: 0.6 };
   }

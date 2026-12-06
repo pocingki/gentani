@@ -41,6 +41,9 @@ services:
     restart: unless-stopped
     stop_signal: SIGTERM
     stop_grace_period: 30s        # > SHUTDOWN_DRAIN_MS + SHUTDOWN_TIMEOUT_MS
+    # AI selalu aktif (keputusan pemilik 2026-12-06): backend perlu akses KELUAR ke penyedia AI (mis. Helipod).
+    # Hanya backend yang terhubung ke ai-egress; tetap tanpa port publik. Frontend/ops tetap hanya di jaringan internal.
+    networks: [internal, ai-egress]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/ipit/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
@@ -130,5 +133,6 @@ secrets:
 
 networks:
   internal:
-    internal: true      # tanpa akses internet keluar; AI_PROVIDER=none
+    internal: true      # tanpa akses internet; antar-kontainer saja
+  ai-egress: {}         # akses KELUAR untuk panggilan AI backend (tanpa port masuk)
   edge: {}

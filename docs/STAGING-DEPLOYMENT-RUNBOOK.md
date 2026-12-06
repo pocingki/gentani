@@ -20,7 +20,7 @@ Frontend dan API memakai **dua host** karena keduanya memakai prefiks `/ipit/*`.
 
 | Berkas | Fungsi |
 |---|---|
-| `deploy/docker-compose.staging.yml` | backend, frontend, nginx, `ops` (CLI sekali pakai), `certbot` (profil `tls`). Hanya nginx yang membuka port. Backend: `read_only`, `cap_drop: ALL`, `no-new-privileges`, jaringan `internal: true`. |
+| `deploy/docker-compose.staging.yml` | backend, frontend, nginx, `ops` (CLI sekali pakai), `certbot` (profil `tls`). Hanya nginx yang membuka port. Backend: `read_only`, `cap_drop: ALL`, `no-new-privileges`, jaringan `internal: true` + `ai-egress` (hanya akses keluar untuk panggilan AI; tanpa port masuk). Frontend & `ops` hanya di jaringan internal. |
 | `deploy/docker/{backend,frontend}.Dockerfile` | Image non-root (`USER node`), `tini` sebagai PID 1, `HEALTHCHECK` (`/ipit/ready`). Tag = git sha (`IPIT_RELEASE`). |
 | `deploy/nginx/templates/ipit.conf.template`, `snippets/` | TLS 1.2/1.3, HTTP→HTTPS, ACME webroot, `ssl_reject_handshake` untuk host asing, batas laju tepi, header keamanan app (HSTS, Permissions-Policy geolokasi/kamera *self*, CSP **Report-Only**). |
 | `deploy/env/*.example` | Templat env Compose, env backend (tanpa rahasia), dan argumen build frontend (`NEXT_PUBLIC_*`). |

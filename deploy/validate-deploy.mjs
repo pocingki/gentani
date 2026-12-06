@@ -39,6 +39,8 @@ export function validateCompose(text) {
   if (!/\/ipit\/ready/.test(svc.backend ?? "")) errors.push("backend healthcheck harus memakai /ipit/ready");
   const grace = /stop_grace_period:\s*(\d+)s/.exec(svc.backend ?? ""); if (!grace || Number(grace[1]) < 20) errors.push("backend stop_grace_period ≥ 20s (drain + timeout)");
   if (!/internal:\s*\n\s+internal:\s*true/.test(text)) errors.push("jaringan internal harus internal: true");
+  // Akses keluar (AI) hanya untuk backend; layanan lain tidak boleh terhubung ke ai-egress.
+  for (const [name, body] of Object.entries(svc)) if (name !== "backend" && /ai-egress/.test(body ?? "")) errors.push(`${name} tidak boleh terhubung ke ai-egress (akses keluar hanya backend)`);
   if (!/condition:\s*service_healthy/.test(svc.nginx ?? "")) errors.push("nginx harus menunggu backend/frontend healthy");
   for (const v of ["IPIT_RELEASE", "IPIT_BACKEND_ENV_FILE", "IPIT_DATA_ROOT", "IPIT_BACKUP_ROOT", "IPIT_ANCHOR_DIR", "IPIT_ANCHOR_MIRROR_DIR", "IPIT_SECRETS_DIR", "IPIT_APP_DOMAIN", "IPIT_API_DOMAIN"])
     if (!new RegExp(`\\$\\{${v}:\\?`).test(text)) errors.push(`${v} harus wajib (\${${v}:?...})`);

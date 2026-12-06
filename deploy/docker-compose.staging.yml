@@ -13,12 +13,17 @@ x-backend-common: &backend-common
     NIK_ENC_KEY_FILE: /run/secrets/ipit_nik_enc_key
     HMAC_KEY_FILE: /run/secrets/ipit_hmac_key
     DATA_ENC_KEYS_FILE: /run/secrets/ipit_data_enc_keys
+    # Object storage (STORAGE_DRIVER=s3, diset di IPIT_BACKEND_ENV_FILE). Kredensial hanya lewat berkas; kosong bila tidak dipakai.
+    S3_ACCESS_KEY_ID_FILE: /run/secrets/ipit_s3_access_key_id
+    S3_SECRET_ACCESS_KEY_FILE: /run/secrets/ipit_s3_secret_access_key
+    S3_MIRROR_ACCESS_KEY_ID_FILE: /run/secrets/ipit_s3_mirror_access_key_id
+    S3_MIRROR_SECRET_ACCESS_KEY_FILE: /run/secrets/ipit_s3_mirror_secret_access_key
     DATABASE_PATH: /srv/ipit/data/ipit.sqlite
     DATA_DIR: /srv/ipit/files
     EMERGENCY_STOP_FILE: /srv/ipit/run/EMERGENCY_STOP
     AUDIT_ANCHOR_FILE: /srv/ipit/anchor/ipit-anchor.jsonl
     AUDIT_ANCHOR_MIRROR_FILE: /srv/ipit/anchor-mirror/ipit-anchor.jsonl
-  secrets: [ipit_nik_enc_key, ipit_hmac_key, ipit_data_enc_keys]
+  secrets: [ipit_nik_enc_key, ipit_hmac_key, ipit_data_enc_keys, ipit_s3_access_key_id, ipit_s3_secret_access_key, ipit_s3_mirror_access_key_id, ipit_s3_mirror_secret_access_key]
   volumes:
     - ${IPIT_DATA_ROOT:?IPIT_DATA_ROOT wajib}/data:/srv/ipit/data
     - ${IPIT_DATA_ROOT}/files:/srv/ipit/files
@@ -42,7 +47,7 @@ services:
     stop_signal: SIGTERM
     stop_grace_period: 30s        # > SHUTDOWN_DRAIN_MS + SHUTDOWN_TIMEOUT_MS
     # AI selalu aktif (keputusan pemilik 2026-12-06): backend perlu akses KELUAR ke penyedia AI (mis. Helipod).
-    # Hanya backend yang terhubung ke ai-egress; tetap tanpa port publik. Frontend/ops tetap hanya di jaringan internal.
+    # Hanya backend yang terhubung ke ai-egress; tetap tanpa port publik. Frontend tetap hanya di jaringan internal.
     networks: [internal, ai-egress]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/ipit/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -63,6 +68,9 @@ services:
     entrypoint: ["/usr/bin/tini", "--", "node", "--import", "tsx", "src/maintenance-cli.ts"]
     command: ["--help"]
     healthcheck: { disable: true }
+    # CLI object storage (storage-check/migrate/verify, files-mirror, backup external) perlu akses KELUAR ke endpoint S3.
+    # Jaringan terpisah dari jaringan AI backend; tanpa port masuk. Kontainer hanya hidup selama perintah berjalan.
+    networks: [internal, storage-egress]
 
   frontend:
     image: ${IPIT_FRONTEND_IMAGE:-ipit-frontend}:${IPIT_RELEASE}
@@ -130,9 +138,19 @@ secrets:
     file: ${IPIT_SECRETS_DIR}/hmac_key
   ipit_data_enc_keys:
     file: ${IPIT_SECRETS_DIR}/data_enc_keys
+  # Kredensial object storage (opsional). Bawaan /dev/null = tidak dipakai (STORAGE_DRIVER=local); isi path berkas 0600 di compose.env.
+  ipit_s3_access_key_id:
+    file: ${IPIT_S3_ACCESS_KEY_ID_FILE:-/dev/null}
+  ipit_s3_secret_access_key:
+    file: ${IPIT_S3_SECRET_ACCESS_KEY_FILE:-/dev/null}
+  ipit_s3_mirror_access_key_id:
+    file: ${IPIT_S3_MIRROR_ACCESS_KEY_ID_FILE:-/dev/null}
+  ipit_s3_mirror_secret_access_key:
+    file: ${IPIT_S3_MIRROR_SECRET_ACCESS_KEY_FILE:-/dev/null}
 
 networks:
   internal:
     internal: true      # tanpa akses internet; antar-kontainer saja
   ai-egress: {}         # akses KELUAR untuk panggilan AI backend (tanpa port masuk)
+  storage-egress: {}    # akses KELUAR untuk CLI ops ke object storage (tanpa port masuk)
   edge: {}

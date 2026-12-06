@@ -1,6 +1,6 @@
 import { loadConfig, type Config } from "./config";
 import { migrate, openDb } from "./db";
-import { EncryptedFileStore, LocalFileStore } from "./storage";
+import { createFileStore } from "./storage-s3";
 import { OpenAiProvider, type AiProvider } from "./ai/provider";
 import type { Deps } from "./types";
 
@@ -14,7 +14,8 @@ export function createDeps(cfg: Config = loadConfig(), overrides: Partial<Deps> 
     if (cfg.ai.provider === "openai" || cfg.ai.provider === "none") provider = new OpenAiProvider(cfg.ai);
     else if (cfg.ai.provider === "fake") throw new Error("AI_PROVIDER=fake hanya untuk tes dan harus disuntikkan lewat kode.");
   }
-  // Berkas bukti SELALU dienkripsi at-rest. Berkas lama tak terenkripsi dibaca hanya bila ALLOW_PLAINTEXT_FILES=true (masa migrasi; jalankan keys:rotate).
-  const store = overrides.store ?? new EncryptedFileStore(new LocalFileStore(cfg.dataDir), cfg.keyring, { allowPlaintextRead: process.env.ALLOW_PLAINTEXT_FILES === "true" && cfg.env !== "production" });
+  // Berkas bukti SELALU dienkripsi at-rest di backend (disk lokal ATAU object storage S3 hanya menerima ciphertext).
+  // Berkas lama tak terenkripsi dibaca hanya bila ALLOW_PLAINTEXT_FILES=true (masa migrasi; jalankan keys:rotate).
+  const store = overrides.store ?? createFileStore(cfg, { allowPlaintextRead: process.env.ALLOW_PLAINTEXT_FILES === "true" && cfg.env !== "production" });
   return { db, cfg, store, now: overrides.now ?? (() => new Date()), provider };
 }

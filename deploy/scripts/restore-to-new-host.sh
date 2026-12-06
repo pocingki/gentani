@@ -1,16 +1,25 @@
 #!/usr/bin/env bash
 # RESTORE KE HOST/INSTANCE BARU (lintas host) + verifikasi + pengukuran RTO/umur data. Pemakaian (root, di HOST TARGET):
 #   deploy/scripts/restore-to-new-host.sh <dir-backup-yang-sudah-disalin> --release <tag-image> [--source-host <nama>]
+#       [--target-s3] [--files-from dir:/srv/ipit/backups/<cermin>|s3mirror|s3] [--files-in-place]
+#   Backup ipit-backup/3 (external) tidak memuat isi berkas: wajib --files-from (cermin) atau --files-in-place (bucket utama masih utuh).
+#   --target-s3: berkas dipulihkan ke bucket S3_* host ini (STORAGE_DRIVER=s3), bukan ke IPIT_DATA_ROOT/files. Objek yang sudah ada TIDAK ditimpa.
 # Prasyarat host target: repo checkout + deploy/env/*.env terisi, image <tag> dibangun (build.sh), KUNCI YANG SAMA dipasang kustodian
 # di IPIT_SECRETS_DIR (bukan disalin bersama backup), IPIT_DATA_ROOT KOSONG, jangkar/cermin dapat dibaca.
 # Hasil: laporan JSON di $IPIT_BACKUP_ROOT/restore-reports/. Exit 0 hanya bila SEMUA pemeriksaan lulus.
 . "$(dirname "$0")/lib.sh"
 need docker; need sha256sum; need jq
 SRC="${1:-}"; shift || true; REL_ARG=""; SRC_HOST=""
-while [[ $# -gt 0 ]]; do case "$1" in --release) REL_ARG="${2:-}"; shift 2;; --source-host) SRC_HOST="${2:-}"; shift 2;; *) die "Argumen tidak dikenal: $1" usage 2;; esac; done
+FILES_ARGS=()
+while [[ $# -gt 0 ]]; do case "$1" in --release) REL_ARG="${2:-}"; shift 2;; --source-host) SRC_HOST="${2:-}"; shift 2;;
+  --target-s3) FILES_ARGS+=(--target s3); shift;; --files-from) FILES_ARGS+=(--files-from "${2:-}"); shift 2;; --files-in-place) FILES_ARGS+=(--files-in-place); shift;;
+  *) die "Argumen tidak dikenal: $1" usage 2;; esac; done
 [[ $EUID -eq 0 ]] || die "Jalankan sebagai root." perm
 [[ -n "$SRC" && -f "$SRC/manifest.json" ]] || die "Pemakaian: restore-to-new-host.sh <dir-backup> --release <tag>  (dir harus berisi manifest.json)" usage 2
 [[ -n "$REL_ARG" ]] || die "--release <tag-image> wajib (bangun dengan deploy/scripts/build.sh di host ini)." usage 2
+if jq -e '.format == "ipit-backup/3"' "$SRC/manifest.json" >/dev/null 2>&1 && ! printf '%s\n' "${FILES_ARGS[@]}" | grep -qE '^--files-(from|in-place)$'; then
+  die "Backup $(basename "$SRC") berformat ipit-backup/3 (tanpa isi berkas): tambahkan --files-from <cermin> atau --files-in-place." usage 2
+fi
 IPIT_RELEASE_OVERRIDE="$REL_ARG" load_env
 T_START=$(date +%s); STARTED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 docker image inspect "${IPIT_BACKEND_IMAGE:-ipit-backend}:$IPIT_RELEASE" >/dev/null 2>&1 || die "Image backend $IPIT_RELEASE tidak ada di host ini." image
@@ -31,7 +40,7 @@ chown -R "$IPIT_UID:$IPIT_UID" "$IPIT_BACKUP_ROOT/$NAME"
 
 # 4. Restore + pemeriksaan (CLI: verifikasi MAC/hash/dekripsi, integritas, kepala audit, potret tabel, legal hold, sidik jari kunci, jangkar)
 set +e
-R_RESTORE="$(ipit_cli restore "/srv/ipit/backups/$NAME" /srv/ipit/data/ipit.sqlite /srv/ipit/files)"; C_RESTORE=$?
+R_RESTORE="$(ipit_cli restore "/srv/ipit/backups/$NAME" /srv/ipit/data/ipit.sqlite /srv/ipit/files "${FILES_ARGS[@]}")"; C_RESTORE=$?
 R_ANCHOR="$(ipit_cli verify-anchor --restore)"; C_ANCHOR=$?
 R_HOLDS="$(ipit_cli legal-hold-list)"; C_HOLDS=$?
 R_PREFLIGHT="$(ipit_cli pilot-preflight --verify-files --json)"; C_PREFLIGHT=$?

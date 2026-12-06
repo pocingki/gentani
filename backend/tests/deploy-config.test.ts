@@ -31,6 +31,8 @@ test("DEPLOY-NEGATIVE: setiap aturan benar-benar menolak konfigurasi berbahaya",
   bad(compose.replace("    internal: true", "    internal: false"), /internal: true/, "jaringan internal terbuka");
   bad(compose.replace("    tmpfs: [/tmp, /app/.next/cache]\n", "    tmpfs: [/tmp, /app/.next/cache]\n    networks: [internal, ai-egress]\n"), /frontend tidak boleh terhubung ke ai-egress/, "frontend diberi akses keluar");
   assert.match(compose, /backend:[\s\S]*?networks: \[internal, ai-egress\]/, "backend punya akses keluar untuk AI");
+  assert.match(compose, /ops:[\s\S]*?networks: \[internal, storage-egress\]/, "CLI ops punya akses keluar ke object storage");
+  bad(compose.replace("    tmpfs: [/tmp, /app/.next/cache]\n", "    tmpfs: [/tmp, /app/.next/cache]\n    networks: [internal, storage-egress]\n"), /frontend tidak boleh terhubung ke storage-egress/, "frontend tanpa egress storage");
   bad(compose.replace("${IPIT_RELEASE:?IPIT_RELEASE wajib (tag rilis)}", "latest"), /IPIT_RELEASE|latest/, "tag :latest");
   bad(compose.replace("AUDIT_ANCHOR_FILE: /srv/ipit/anchor/", "AUDIT_ANCHOR_FILE: /srv/ipit/data/"), /jangkar/, "jangkar di volume data");
 

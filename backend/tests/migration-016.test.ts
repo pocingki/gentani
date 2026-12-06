@@ -14,7 +14,7 @@ const has = (db: ReturnType<typeof openDb>, name: string) => !!q.one(db, "SELECT
 /** Folder migrasi sampai 015 (tanpa 016) untuk mensimulasikan database produksi sebelum pembaruan. */
 function upTo015() {
   const dir = mkdtempSync(join(tmpdir(), "ipit-mig015-"));
-  for (const f of readdirSync(MIGRATIONS_DIR).filter((x) => x.endsWith(".sql") && !x.startsWith("016_"))) copyFileSync(join(MIGRATIONS_DIR, f), join(dir, f));
+  for (const f of readdirSync(MIGRATIONS_DIR).filter((x) => x.endsWith(".sql") && Number(x.slice(0, 3)) < 16)) copyFileSync(join(MIGRATIONS_DIR, f), join(dir, f));
   return dir;
 }
 
@@ -44,12 +44,12 @@ test("MIG-016-GUARD: tabel DEC masih berisi data → migrasi dibatalkan seluruhn
 
 test("MIG-016-DOWN: down membuat ulang skema DEC kosong (dengan trigger); up lagi menghapusnya", () => {
   const db = openDb(":memory:"); migrate(db);
-  assert.deepEqual(migrateDown(db, 4), ["020_contribution_rewards.sql", "019_field_evidence.sql", "018_ai_settings.sql", "017_registration_check_jobs.sql"]); // migrasi sesudah 016 dibatalkan lebih dulu
+  assert.deepEqual(migrateDown(db, 5), ["021_stored_files_contribution_photos.sql", "020_contribution_rewards.sql", "019_field_evidence.sql", "018_ai_settings.sql", "017_registration_check_jobs.sql"]); // migrasi sesudah 016 dibatalkan lebih dulu
   assert.deepEqual(migrateDown(db, 1), ["016_remove_owner_decisions.sql"]);
   for (const t of DEC_TABLES) assert.equal(has(db, t), true, t);
   assert.equal(has(db, "trg_decision_approvals_valid"), true); assert.equal(has(db, "trg_owner_decision_transition"), true);
   assert.match(q.one<{ sql: string }>(db, "SELECT sql FROM sqlite_master WHERE name = 'stored_files'")!.sql, /governance_evidence/);
-  assert.deepEqual(migrate(db), ["016_remove_owner_decisions.sql", "017_registration_check_jobs.sql", "018_ai_settings.sql", "019_field_evidence.sql", "020_contribution_rewards.sql"]);
+  assert.deepEqual(migrate(db), ["016_remove_owner_decisions.sql", "017_registration_check_jobs.sql", "018_ai_settings.sql", "019_field_evidence.sql", "020_contribution_rewards.sql", "021_stored_files_contribution_photos.sql"]);
   for (const t of DEC_TABLES) assert.equal(has(db, t), false, t);
   db.close();
 });

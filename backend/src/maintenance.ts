@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { q, type Db } from "./db";
 import { auditChainStatus } from "./audit";
 import { fileHash } from "./images";
-import { FileIntegrityError, type FileStore } from "./storage";
+import { FileIntegrityError, isEncryptedStore, type FileStore, type ObjectInfo } from "./storage";
 import type { KeyRing } from "./keys";
 import type { Deps } from "./types";
 
@@ -51,9 +51,16 @@ export function overwriteAndRemove(path: string) {
 }
 
 export type BackupManifest = {
-  format: "ipit-backup/2"; createdAt: string; keyId: string;
+  /** /2 = berkas ikut di dalam backup (inline). /3 = backup DB + manifest berkas (external): isi berkas di penyimpanan utama + cermin. */
+  format: "ipit-backup/2" | "ipit-backup/3"; createdAt: string; keyId: string;
   db: { file: string; sha256: string; plainSha256: string };
   files: { key: string; file: string; sha256: string }[];
+  filesMode?: "inline" | "external";
+  /**
+   * Mode external: daftar setiap berkas hidup — sha256 = SHA-256 PLAINTEXT (dari DB), size/storedSha256 = objek tersimpan (ciphertext)
+   * saat backup (dari HEAD; null bila penyimpanan tidak menyediakannya). Dipakai restore untuk menyalin & memverifikasi berkas.
+   */
+  externalFiles?: { key: string; sha256: string; size: number | null; storedSha256: string | null }[];
   counts: { attachments: number; purged: number; auditEntries: number; auditHeadSeq: number | null; auditHeadHash: string | null };
   /** Sejak 2026-12: potret isi DB YANG DICADANGKAN (jumlah baris per tabel, legal hold aktif, migrasi) + sidik jari kunci. Opsional (backup lama tidak punya). */
   snapshot?: DbSnapshot;
@@ -87,7 +94,18 @@ const canon = (m: Omit<BackupManifest, "mac">) => JSON.stringify(m);
  * + manifest ber-MAC (HMAC subkunci HKDF) yang mencatat SHA-256 setiap berkas terenkripsi dan kepala rantai audit.
  * Salinan teks biasa sementara ditimpa nol lalu dihapus (upaya terbaik). Kunci TIDAK ikut ke backup: simpan keyring terpisah.
  */
-export async function backupEncrypted(d: Pick<Deps, "db" | "store" | "now">, ring: KeyRing, destDir: string, opts: { keyFingerprints?: Record<string, string> } = {}): Promise<BackupManifest> {
+const rawOf = (s: FileStore) => (isEncryptedStore(s) ? s.inner : s);
+async function rawHead(s: FileStore, key: string): Promise<ObjectInfo | null> {
+  if (s.head) return s.head(key);
+  const b = await s.get(key); return b ? { size: b.length, sha256: fileHash(b) } : null;
+}
+/**
+ * filesMode "inline" (bawaan, format /2): seperti sebelumnya, setiap berkas didekripsi lalu dienkripsi ulang khusus backup.
+ * filesMode "external" (format /3, untuk object storage): TIDAK mengunduh berkas — hanya HEAD tiap objek (berkas hilang → backup GAGAL)
+ * dan mencatatnya di manifest ber-MAC. Isi berkas dilindungi penyimpanan utama + cermin independen (files-mirror).
+ */
+export async function backupEncrypted(d: Pick<Deps, "db" | "store" | "now">, ring: KeyRing, destDir: string, opts: { keyFingerprints?: Record<string, string>; filesMode?: "inline" | "external" } = {}): Promise<BackupManifest> {
+  const mode = opts.filesMode ?? "inline";
   if (existsSync(destDir)) throw new Error(`Tujuan backup sudah ada: ${destDir}`);
   mkdirSync(join(destDir, "files"), { recursive: true });
   const tmp = join(destDir, ".tmp-plain.sqlite");
@@ -98,17 +116,23 @@ export async function backupEncrypted(d: Pick<Deps, "db" | "store" | "now">, rin
     try { snapshot = dbSnapshot(snapDb); } finally { snapDb.close(); }
     const plain = readFileSync(tmp); const enc = ring.encryptBlob(plain, "backup:db");
     writeFileSync(join(destDir, "db.sqlite.enc"), enc, { mode: 0o600 });
-    const files: BackupManifest["files"] = [];
-    const atts = q.all<{ storage_key: string; purged_at: string | null }>(d.db, "SELECT storage_key, purged_at FROM stored_files ORDER BY storage_key");
+    const files: BackupManifest["files"] = []; const externalFiles: NonNullable<BackupManifest["externalFiles"]> = [];
+    const atts = q.all<{ storage_key: string; sha256: string; purged_at: string | null }>(d.db, "SELECT storage_key, sha256, purged_at FROM stored_files ORDER BY storage_key");
     let i = 0;
-    for (const a of atts.filter((x) => !x.purged_at)) {
+    if (mode === "external") for (const a of atts.filter((x) => !x.purged_at)) {
+      const info = await rawHead(rawOf(d.store), a.storage_key); if (!info) throw new Error(`Berkas hilang saat backup: ${a.storage_key}`);
+      externalFiles.push({ key: a.storage_key, sha256: a.sha256, size: info.size, storedSha256: info.sha256 });
+    }
+    else for (const a of atts.filter((x) => !x.purged_at)) {
       const b = await d.store.get(a.storage_key); if (!b) throw new Error(`Berkas hilang saat backup: ${a.storage_key}`);
       const name = `f${String(++i).padStart(6, "0")}.enc`; const e = ring.encryptBlob(b, `backup:file:${a.storage_key}`);
       writeFileSync(join(destDir, "files", name), e, { mode: 0o600 }); files.push({ key: a.storage_key, file: `files/${name}`, sha256: fileHash(e) });
     }
     const st = auditChainStatus(d.db);
-    const body: Omit<BackupManifest, "mac"> = { format: "ipit-backup/2", createdAt: d.now().toISOString(), keyId: ring.activeKid, db: { file: "db.sqlite.enc", sha256: fileHash(enc), plainSha256: fileHash(plain) }, files,
-      counts: { attachments: atts.length, purged: atts.length - files.length, auditEntries: st.entries, auditHeadSeq: st.headSeq, auditHeadHash: st.headHash },
+    const live = mode === "external" ? externalFiles.length : files.length;
+    const body: Omit<BackupManifest, "mac"> = { format: mode === "external" ? "ipit-backup/3" : "ipit-backup/2", createdAt: d.now().toISOString(), keyId: ring.activeKid, db: { file: "db.sqlite.enc", sha256: fileHash(enc), plainSha256: fileHash(plain) }, files,
+      ...(mode === "external" ? { filesMode: "external" as const, externalFiles } : {}),
+      counts: { attachments: atts.length, purged: atts.length - live, auditEntries: st.entries, auditHeadSeq: st.headSeq, auditHeadHash: st.headHash },
       snapshot, keyFingerprints: { [`data:${ring.activeKid}`]: ring.fingerprint(ring.activeKid), ...(opts.keyFingerprints ?? {}) } };
     const m: BackupManifest = { ...body, mac: ring.mac(ring.activeKid, MANIFEST_MAC, canon(body)) };
     writeFileSync(join(destDir, "manifest.json"), JSON.stringify(m, null, 2), { mode: 0o600 });
@@ -122,7 +146,8 @@ export function verifyBackup(ring: KeyRing, dir: string): BackupVerdict {
   const problems: string[] = []; let m: BackupManifest;
   try { m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as BackupManifest; } catch { return { ok: false, problems: ["manifest.json tidak ada atau rusak"], manifest: null }; }
   const { mac, ...body } = m;
-  if (m.format !== "ipit-backup/2") problems.push(`format tidak dikenal: ${m.format}`);
+  if (m.format !== "ipit-backup/2" && m.format !== "ipit-backup/3") problems.push(`format tidak dikenal: ${m.format}`);
+  if (m.format === "ipit-backup/3" && (!Array.isArray(m.externalFiles) || m.externalFiles.length !== m.counts.attachments - m.counts.purged)) problems.push("daftar berkas external tidak lengkap");
   try { if (!ring.verifyMac(m.keyId, MANIFEST_MAC, canon(body), mac)) problems.push("MAC manifest tidak cocok (manifest diubah atau kunci salah)"); } catch (e) { problems.push(`kunci ${m.keyId} tidak tersedia: ${(e as Error).message}`); }
   const chk = (rel: string, want: string) => { const p = join(dir, rel); if (!existsSync(p)) { problems.push(`berkas hilang: ${rel}`); return null; } const b = readFileSync(p); if (fileHash(b) !== want) { problems.push(`hash berbeda: ${rel}`); return null; } return b; };
   const db = chk(m.db.file, m.db.sha256);
@@ -131,12 +156,40 @@ export function verifyBackup(ring: KeyRing, dir: string): BackupVerdict {
   return { ok: problems.length === 0, problems, manifest: m };
 }
 
-/** RESTORE: verifikasi penuh dahulu, lalu tulis DB ke targetDbPath (harus belum ada) dan berkas ke targetStore (dienkripsi ulang oleh store itu). */
-export async function restoreEncrypted(ring: KeyRing, dir: string, targetDbPath: string, targetStore: FileStore): Promise<{ manifest: BackupManifest; restoredFiles: number }> {
+export type RestoreFileReport = { copied: number; alreadyPresent: number; conflicts: string[]; missing: string[]; unverified: string[] };
+/**
+ * RESTORE: verifikasi penuh dahulu, lalu tulis DB ke targetDbPath (harus belum ada) dan berkas ke targetStore.
+ * - Format /2 (inline): isi berkas dari backup, dienkripsi ulang oleh targetStore.
+ * - Format /3 (external): byte terenkripsi disalin APA ADANYA dari opts.filesFrom (cermin/direktori unduhan; kunci data yang sama),
+ *   lalu dibaca ulang, didekripsi, dan SHA-256 plaintext dicocokkan dengan manifest. opts.filesInPlace = berkas sudah ada di targetStore
+ *   (mis. host baru memakai bucket yang sama) → hanya diperiksa keberadaannya; checkIntegrity sesudahnya memverifikasi isi.
+ * Objek yang SUDAH ADA di target tidak pernah ditimpa (dicatat sebagai conflicts bila isinya tidak valid) — restore tidak dapat merusak
+ * bucket/direktori yang sedang dipakai.
+ */
+export async function restoreEncrypted(ring: KeyRing, dir: string, targetDbPath: string, targetStore: FileStore, opts: { filesFrom?: FileStore; filesInPlace?: boolean } = {}): Promise<{ manifest: BackupManifest; restoredFiles: number; filesMode: "inline" | "external"; files: RestoreFileReport }> {
   const v = verifyBackup(ring, dir); if (!v.ok || !v.manifest) throw new Error(`Backup tidak lolos verifikasi: ${v.problems.join("; ")}`);
+  const m = v.manifest; const external = m.format === "ipit-backup/3";
+  if (external && !opts.filesFrom && !opts.filesInPlace) throw new Error("Backup ini (ipit-backup/3) tidak memuat isi berkas: berikan --files-from <dir:path|s3mirror|s3> atau --files-in-place.");
   if (existsSync(targetDbPath)) throw new Error(`Target DB sudah ada: ${targetDbPath}`);
   mkdirSync(dirname(targetDbPath), { recursive: true });
-  writeFileSync(targetDbPath, ring.decryptBlob(readFileSync(join(dir, v.manifest.db.file)), "backup:db"), { mode: 0o600 });
-  for (const f of v.manifest.files) await targetStore.put(f.key, ring.decryptBlob(readFileSync(join(dir, f.file)), `backup:file:${f.key}`), "application/octet-stream");
-  return { manifest: v.manifest, restoredFiles: v.manifest.files.length };
+  writeFileSync(targetDbPath, ring.decryptBlob(readFileSync(join(dir, m.db.file)), "backup:db"), { mode: 0o600 });
+  const rep: RestoreFileReport = { copied: 0, alreadyPresent: 0, conflicts: [], missing: [], unverified: [] };
+  const target = rawOf(targetStore);
+  const validStored = (key: string, raw: Buffer, plainSha: string) => { try { return fileHash(ring.decryptBlob(raw, `file:${key}`)) === plainSha; } catch { return false; } };
+  if (!external) {
+    for (const f of m.files) {
+      if (await rawHead(target, f.key)) { rep.conflicts.push(f.key); continue; }
+      await targetStore.put(f.key, ring.decryptBlob(readFileSync(join(dir, f.file)), `backup:file:${f.key}`), "application/octet-stream"); rep.copied++;
+    }
+  } else for (const f of m.externalFiles ?? []) {
+    if (opts.filesInPlace) { if (await rawHead(target, f.key)) rep.alreadyPresent++; else rep.missing.push(f.key); continue; } // isi diverifikasi checkIntegrity
+    const existing = await target.get(f.key);
+    if (existing) { if (validStored(f.key, existing, f.sha256)) rep.alreadyPresent++; else rep.conflicts.push(f.key); continue; }
+    if (!opts.filesFrom) { rep.missing.push(f.key); continue; }
+    const src = await opts.filesFrom.get(f.key); if (!src) { rep.missing.push(f.key); continue; }
+    await target.put(f.key, src, "application/octet-stream");
+    const back = await target.get(f.key);
+    if (back && back.equals(src) && validStored(f.key, back, f.sha256)) rep.copied++; else rep.unverified.push(f.key);
+  }
+  return { manifest: m, restoredFiles: rep.copied, filesMode: external ? "external" : "inline", files: rep };
 }

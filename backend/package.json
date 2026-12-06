@@ -35,15 +35,16 @@
     "keys:status": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts keys-status",
     "keys:rotate": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts keys-rotate",
     "keys:fingerprint": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts keys-fingerprint",
+    "storage:check": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts storage-check",
+    "storage:migrate": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts storage-migrate",
+    "storage:verify": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts storage-verify",
+    "storage:mirror": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts files-mirror",
+    "storage:local-prune": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts storage-local-prune",
+    "test:s3-live": "tsx --tsconfig tsconfig.json --test tests/storage-s3-live.test.ts",
     "ai:live": "tsx --tsconfig tsconfig.json scripts/ai-live-validation.ts",
     "ai:helipod": "tsx --tsconfig tsconfig.json scripts/helipod-smoke.ts",
     "pilot:preflight": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts pilot-preflight",
     "pilot:load": "tsx --tsconfig tsconfig.json scripts/pilot-load.ts",
-    
-    
-    
-    
-    
     "security:mfa-reset": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts mfa-reset",
     "data:hold": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts legal-hold-place",
     "data:release-hold": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts legal-hold-release",
@@ -64,6 +65,7 @@
     "sharp": "0.35.6"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1185.0",
     "@tesseract.js-data/ind": "1.0.0",
     "tesseract.js": "7.0.0"
   }

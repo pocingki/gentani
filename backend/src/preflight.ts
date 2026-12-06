@@ -23,6 +23,14 @@ export async function pilotPreflight(d: Pick<Deps, "db" | "store" | "cfg">, opts
   add("CFG-ANCHOR", "technical", c.anchor.file && c.anchor.intervalMin > 0 ? "PASS" : "FAIL", "Jangkar audit eksternal terjadwal", c.anchor.file ? `AUDIT_ANCHOR_FILE diisi; interval ${c.anchor.intervalMin} menit.` : "AUDIT_ANCHOR_FILE/AUDIT_ANCHOR_INTERVAL_MIN belum diisi.");
   add("CFG-EMERGENCY", "technical", c.emergencyStopFile ? "PASS" : "FAIL", "Emergency stop (mode hanya-baca) terkonfigurasi", c.emergencyStopFile ? "EMERGENCY_STOP_FILE diisi; uji on/off pada drill staging." : "EMERGENCY_STOP_FILE belum diisi: tidak ada cara menghentikan penulisan tanpa mematikan layanan.");
 
+  const st = c.storage;
+  if (st.driver === "s3" && st.s3) {
+    add("CFG-STORAGE", "technical", st.backupFilesMode === "external" ? "PASS" : "FAIL", "Penyimpanan berkas: object storage S3",
+      `Bucket ${st.s3.bucket}/${st.s3.prefix} di ${new URL(st.s3.endpoint).host} (region ${st.s3.region}, pathStyle=${st.s3.forcePathStyle}). ` +
+      (st.backupFilesMode === "external" ? "Backup = DB + manifest; berkas dilindungi cermin (files-mirror)." : "BACKUP_FILES_MODE=inline dengan S3 mengunduh ulang seluruh bucket tiap backup: pakai external + files-mirror."));
+    add("MAN-STORAGE-S3", "manual", "MANUAL", "Uji bucket nyata + cermin berkas", "Lampirkan keluaran storage-check, storage-verify --target s3, files-mirror --execute (cermin di penyedia/region lain), dan restore --files-from di host terpisah.");
+  } else add("CFG-STORAGE", "technical", "PASS", "Penyimpanan berkas: disk lokal", `DATA_DIR; backup mode ${st.backupFilesMode}.`);
+
   // ---------------------------------------------------------------- Teknis: nilai operasional
   add("CFG-AI", "technical", c.ai.provider === "none" ? "PASS" : "MANUAL", c.ai.provider === "none" ? "AI nonaktif" : "AI aktif",
     c.ai.provider === "none" ? "AI_PROVIDER=none: semua laporan ditinjau manual." : `AI_PROVIDER=${c.ai.provider}: buktikan validasi live (docs/AI-LIVE-VALIDATION-PROCEDURE.md) sebelum dipakai di pilot.`);

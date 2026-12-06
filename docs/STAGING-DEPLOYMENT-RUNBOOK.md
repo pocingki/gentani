@@ -96,7 +96,7 @@ Perintah ini sama dengan `--host-only`, ditambah `pilot-preflight --verify-files
 
 - Dijalankan timer harian (`ipit-backup.timer`, 01:30 WIB) dan sebelum setiap deploy.
 - Isi backup:
-  - DB (`VACUUM INTO`) dan berkas bukti, **terenkripsi** dengan keyring;
+  - DB (`VACUUM INTO`) dan berkas bukti, **terenkripsi** dengan keyring. Dengan `STORAGE_DRIVER=s3` (object storage), backup berformat `ipit-backup/3`: DB + manifest berkas tanpa isi berkas, dan isi berkas dilindungi cermin inkremental `IPIT_FILE_MIRROR` (lihat `docs/BIZNET-NEO-OBJECT-STORAGE.md` §8);
   - manifest ber-MAC yang memuat SHA-256 berkas, kepala rantai audit, **potret DB** (jumlah baris per tabel, legal hold aktif, migrasi), dan **sidik jari kunci** (data/HMAC/NIK).
 - Setelah backup:
   - `verify-backup`;

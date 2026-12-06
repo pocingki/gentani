@@ -40,7 +40,7 @@ import * as PL from "./pilot";
 import * as NT from "./notifications";
 import * as MFA from "./mfa";
 import { startAnchorScheduler } from "./anchor";
-import { FileIntegrityError } from "./storage";
+import { FileIntegrityError, isEncryptedStore, storageErrorText } from "./storage";
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Status siklus hidup proses: draining=true sejak sinyal berhenti → /ipit/ready 503 agar proxy berhenti mengirim trafik baru. */
@@ -81,9 +81,23 @@ export function buildRouter(d: Deps) {
 
   // ---- Sistem
   r.get("/ipit/health", () => ({ json: { status: "ok", time: d.now().toISOString(), database: q.one<{ ok: number }>(d.db, "SELECT 1 AS ok")?.ok === 1, ai: { provider: d.cfg.ai.provider, report: aiAvailability(d, "report"), photo: aiAvailability(d, "photo") }, storage: "local-filesystem", env: d.cfg.env, emergencyStop: emergencyStopped() } }), { public: true });
+  // Object storage: HeadBucket dengan batas waktu 3 dtk; hasil ditembolok (ok 15 dtk, gagal 5 dtk) agar pemantau tidak membanjiri penyedia.
+  let storageProbe: { at: number; ok: boolean; pending: Promise<boolean> | null } = { at: 0, ok: false, pending: null };
+  const storageReachable = async (): Promise<boolean> => {
+    const now = Date.now(); if (storageProbe.at && now - storageProbe.at < (storageProbe.ok ? 15_000 : 5_000)) return storageProbe.ok;
+    if (storageProbe.pending) return storageProbe.pending;
+    const inner = isEncryptedStore(d.store) ? d.store.inner : d.store;
+    const run = (async () => {
+      let timer: NodeJS.Timeout | undefined;
+      try { await Promise.race([inner.ping ? inner.ping() : Promise.resolve(), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("timeout")), 3000); })]); return true; }
+      catch (e) { log("warn", "storage-unreachable", { detail: storageErrorText(e) }); return false; }
+      finally { clearTimeout(timer); }
+    })();
+    storageProbe.pending = run; const ok = await run; storageProbe = { at: Date.now(), ok, pending: null }; return ok;
+  };
   // Readiness (untuk proxy/orkestrator/pemantau): 503 bila tidak layak menerima trafik. Tanpa path, pesan galat, atau data sensitif.
   // emergencyStop TIDAK membuat not-ready: mode hanya-baca tetap melayani baca & login (sengaja).
-  r.get("/ipit/ready", () => {
+  r.get("/ipit/ready", async () => {
     const checks: Record<string, "ok" | "fail"> = {};
     const tryCheck = (name: string, fn: () => boolean) => { try { checks[name] = fn() ? "ok" : "fail"; } catch { checks[name] = "fail"; } };
     tryCheck("database", () => q.one<{ ok: number }>(d.db, "SELECT 1 AS ok")?.ok === 1);
@@ -91,7 +105,8 @@ export function buildRouter(d: Deps) {
       const done = new Set(q.all<{ name: string }>(d.db, "SELECT name FROM schema_migrations").map((x) => x.name));
       return readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql") && !f.endsWith(".down.sql")).every((f) => done.has(f));
     });
-    tryCheck("storage", () => { accessSync(d.cfg.dataDir, fsc.R_OK | fsc.W_OK); return true; });
+    if (d.cfg.storage.driver === "s3") checks.storage = (await storageReachable()) ? "ok" : "fail"; // HeadBucket bertembolok singkat
+    else tryCheck("storage", () => { accessSync(d.cfg.dataDir, fsc.R_OK | fsc.W_OK); return true; });
     tryCheck("keys", () => d.cfg.keyring.decryptField(d.cfg.keyring.encryptField("ready", "readiness"), "readiness") === "ready");
     checks.accepting = lifecycle.draining ? "fail" : "ok";
     const ready = Object.values(checks).every((v) => v === "ok");

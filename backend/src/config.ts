@@ -55,7 +55,45 @@ export type Config = {
   fieldChecks: boolean;
   /** Batas petani aktif per pendamping (aturan brief 03B, DRAFT). null = tidak dikonfigurasi → tidak ditegakkan, UI menyembunyikan kapasitas. */
   companionMaxActiveFarmers: number | null;
+  /**
+   * Penyimpanan berkas bukti. driver=local → DATA_DIR; driver=s3 → object storage S3-compatible (Biznet Gio NEO, dsb.).
+   * backupFilesMode: inline = isi berkas ikut tiap backup (cocok untuk disk lokal); external = backup hanya DB + manifest berkas,
+   * isi berkas dilindungi cermin independen (files-mirror) — mencegah unduh ulang seluruh bucket setiap malam.
+   */
+  storage: { driver: "local" | "s3"; s3: S3Config | null; backupFilesMode: "inline" | "external" };
 };
+/** Konfigurasi klien S3-compatible. Kredensial hanya di memori proses; tidak pernah dicetak (lihat describe()). */
+export type S3Config = {
+  endpoint: string; region: string; bucket: string; prefix: string; forcePathStyle: boolean;
+  accessKeyId: string; secretAccessKey: string; timeoutMs: number; maxAttempts: number; checksum: "when_required" | "when_supported";
+};
+
+/**
+ * Baca konfigurasi S3 dengan awalan env (S3_ untuk penyimpanan utama, S3_MIRROR_ untuk cermin). SEMUA nilai yang belum terverifikasi
+ * untuk penyedia (region, gaya alamat) WAJIB diisi eksplisit — tidak ada nilai bawaan yang menebak.
+ * Produksi: endpoint wajib https dan kredensial wajib lewat berkas (<awalan>ACCESS_KEY_ID_FILE / <awalan>SECRET_ACCESS_KEY_FILE).
+ */
+export function loadS3Config(e: Record<string, string | undefined>, p = "S3_", readFile: (f: string) => string = (f) => readFileSync(f, "utf8"), prod = e.NODE_ENV === "production"): S3Config {
+  const v = (k: string) => e[p + k]?.trim() ?? "";
+  const need = (k: string) => { const x = v(k); if (!x) throw new Error(`${p}${k} wajib diisi untuk penyimpanan S3`); return x; };
+  const endpoint = need("ENDPOINT").replace(/\/+$/, ""); let u: URL;
+  try { u = new URL(endpoint); } catch { throw new Error(`${p}ENDPOINT bukan URL yang sah`); }
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && !prod)) throw new Error(`${p}ENDPOINT harus https://${prod ? "" : " (http:// hanya di luar produksi, mis. MinIO lokal)"}`);
+  if ((u.pathname && u.pathname !== "/") || u.search || u.username || u.password) throw new Error(`${p}ENDPOINT hanya skema + host[:port], tanpa path/kredensial`);
+  const region = need("REGION"); if (!/^[A-Za-z0-9-]{1,40}$/.test(region)) throw new Error(`${p}REGION tidak sah`);
+  const bucket = need("BUCKET"); if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket) || bucket.includes("..")) throw new Error(`${p}BUCKET tidak sah (huruf kecil, angka, titik, tanda hubung; 3–63 karakter)`);
+  let prefix = v("PREFIX").replace(/^\/+/, "");
+  if (prefix && (!/^[A-Za-z0-9._\-/]+$/.test(prefix) || prefix.split("/").some((s) => s === ".." || s === "."))) throw new Error(`${p}PREFIX tidak sah`);
+  if (prefix && !prefix.endsWith("/")) prefix += "/";
+  const fps = need("FORCE_PATH_STYLE"); if (fps !== "true" && fps !== "false") throw new Error(`${p}FORCE_PATH_STYLE harus true atau false (diisi eksplisit setelah diuji ke penyedia)`);
+  if (prod && (v("ACCESS_KEY_ID") || v("SECRET_ACCESS_KEY"))) throw new Error(`Produksi: kredensial S3 wajib lewat berkas (${p}ACCESS_KEY_ID_FILE / ${p}SECRET_ACCESS_KEY_FILE), bukan nilai env langsung`);
+  const accessKeyId = readSecret(e, `${p}ACCESS_KEY_ID`, readFile); const secretAccessKey = readSecret(e, `${p}SECRET_ACCESS_KEY`, readFile);
+  if (!accessKeyId || !secretAccessKey) throw new Error(`${p}ACCESS_KEY_ID_FILE dan ${p}SECRET_ACCESS_KEY_FILE wajib diisi`);
+  const checksum = (v("CHECKSUM") || "when_required") as S3Config["checksum"];
+  if (checksum !== "when_required" && checksum !== "when_supported") throw new Error(`${p}CHECKSUM harus when_required | when_supported`);
+  return { endpoint, region, bucket, prefix, forcePathStyle: fps === "true", accessKeyId, secretAccessKey,
+    timeoutMs: Math.min(120_000, Math.max(1000, num(v("TIMEOUT_MS"), 15_000))), maxAttempts: Math.min(5, Math.max(1, num(v("MAX_ATTEMPTS"), 3))), checksum };
+}
 
 const num = (v: string | undefined, d: number) => { const n = Number(v); return v !== undefined && v !== "" && Number.isFinite(n) ? n : d; };
 const days = (v: string | undefined, name: string): number | null => {
@@ -161,5 +199,12 @@ export function loadConfig(e: Record<string, string | undefined> = process.env, 
     reward: { requireApprovedPolicy: prod ? true : e.REWARD_REQUIRE_APPROVED_POLICY === "true" },
     fieldChecks: prod ? true : e.REPORT_FIELD_CHECKS !== "false",
     companionMaxActiveFarmers: e.COMPANION_MAX_ACTIVE_FARMERS?.trim() ? Math.max(1, Math.trunc(Number(e.COMPANION_MAX_ACTIVE_FARMERS)) || 1) : null,
+    storage: ((): Config["storage"] => {
+      const driver = (e.STORAGE_DRIVER?.trim() || "local") as Config["storage"]["driver"];
+      if (driver !== "local" && driver !== "s3") throw new Error("STORAGE_DRIVER harus local | s3");
+      const mode = (e.BACKUP_FILES_MODE?.trim() || (driver === "s3" ? "external" : "inline")) as Config["storage"]["backupFilesMode"];
+      if (mode !== "inline" && mode !== "external") throw new Error("BACKUP_FILES_MODE harus inline | external");
+      return { driver, s3: driver === "s3" ? loadS3Config(e, "S3_", readFile, prod) : null, backupFilesMode: mode };
+    })(),
   };
 }

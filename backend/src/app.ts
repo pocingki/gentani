@@ -6,7 +6,7 @@ import { EMERGENCY_ALLOWED_MUTATIONS, isEmergencyStopped } from "./emergency";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Deps } from "./types";
-import { MIGRATIONS_DIR, q } from "./db";
+import { MIGRATIONS_DIR, q, tx } from "./db";
 import { log } from "./log";
 import { sha256, verifySigned } from "./crypto";
 import { HttpError, MAX_JSON, MAX_UPLOAD, RateLimiter, Router, bad, cors, notFound, parseCookies, parseMultipart, readBody, type Ctx, type Result } from "./http";
@@ -268,6 +268,7 @@ export function buildRouter(d: Deps) {
   // ---- Reward kontribusi (pendaftaran petani, pengukuran lahan, unit usaha)
   r.get("/ipit/reward-settings/contributions", (c) => ({ json: CR.contributionAmounts(d, c.user) }));
   r.post("/ipit/reward-settings/contributions", (c) => ({ json: CR.setContributionAmount(d, c.user, obj(c.body)) }));
+  r.get("/ipit/rewards/contributions/outstanding", (c) => ({ json: CR.outstandingContributions(d, c.user) }));
   r.get("/ipit/rewards/contributions", (c) => ({ json: CR.listContributionRewards(d, c.user, { status: c.query.get("status") ?? undefined, kind: c.query.get("kind") ?? undefined, page: num(c.query.get("page")), pageSize: num(c.query.get("pageSize")) }) }));
   r.post("/ipit/rewards/contributions/:id/decision", (c) => ({ json: CR.decideContributionReward(d, c.user, c.params.id!, obj(c.body)) }));
   r.post("/ipit/rewards/contributions/:id/reverse", (c) => ({ json: CR.reverseContributionReward(d, c.user, c.params.id!, obj(c.body)) }));
@@ -461,6 +462,9 @@ export function createHandler(d: Deps) {
 export function startHttp(d: Deps): { server: Server; stopWorker: () => void; checkWorker: CheckWorker } {
   const server = createServer(createHandler(d)); const host = process.env.HOST?.trim(); if (host) server.listen(d.cfg.port, host); else server.listen(d.cfg.port); // HOST=127.0.0.1 untuk instalasi tanpa kontainer
   const stopAi = startWorker(d); const stopAnchor = startAnchorScheduler(d.db, d.cfg, d.now);
+  // Reward kontribusi yang syaratnya sudah terpenuhi sebelum nominal ditetapkan (idempoten; tidak menghentikan server bila gagal).
+  try { const n = tx(d.db, () => CR.backfillContributionRewards(d)); if (n) log("info", "contribution-backfill", { created: n }); }
+  catch (e) { log("error", "contribution-backfill", { name: (e as Error).name, message: (e as Error).message }); }
   const checkWorker = startCheckWorker(d); // job pemeriksaan pendaftaran (tahan crash); dihentikan terpisah saat shutdown (menunggu job aktif)
   return { server, stopWorker: () => { stopAi(); stopAnchor(); }, checkWorker };
 }

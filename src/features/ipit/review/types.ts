@@ -62,7 +62,11 @@ export type ContributionKind = "farmer" | "land" | "unit";
 export type ContributionAmounts = {
   kinds: { kind: ContributionKind; label: string; current: { amountIdr: number; reference: string | null; reason: string; setBy: string; setAt: string } | null }[];
   history: { kind: ContributionKind; label: string; amountIdr: number | null; reference: string | null; reason: string; setBy: string; setAt: string }[];
+  /** Jumlah reward yang tercatat susulan saat nominal disimpan (kontribusi yang sudah memenuhi syarat). */
+  created?: number;
 };
+/** Kontribusi pendamping yang belum menghasilkan reward + syarat yang kurang. */
+export type OutstandingContribution = { kind: ContributionKind; kindLabel: string; sourceId: string; sourceTitle: string; sourceLink: string; missing: string };
 export type ContributionReward = {
   id: string; kind: ContributionKind; kindLabel: string; sourceId: string; sourceTitle: string; sourceLink: string; companionId: string; companionName: string; farmerId: string; farmerName: string;
   entryType: "reward" | "reversal"; amountIdr: number; status: "pending" | "approved" | "rejected"; reason: string; reversesId: string | null; reversed: boolean; version: number; createdAt: string; decidedAt: string | null; decidedBy: string | null;

@@ -54,24 +54,34 @@ test("CONTRIB-REWARD: petani (verifikasi+foto), unit (foto), lahan (verifikasi p
   await photo(w, "farmer", s.f.id, 11);
   setVerification(w.d, w.pa, s.f.id, { status: "terverifikasi", reason: "Data sesuai KTP" });
   assert.equal(rewards(w).length, 0, "belum ada nominal → tidak ada reward");
-  setAmt(w, "farmer", 10000); setAmt(w, "unit", 15000); setAmt(w, "land", 20000);
+  // Saat nominal ditetapkan, kontribusi yang SUDAH memenuhi syarat ikut tercatat (pengisian susulan, idempoten).
+  const r1 = setAmt(w, "farmer", 10000) as { created: number }; assert.equal(r1.created, 1, "petani 1 tercatat susulan");
+  setAmt(w, "unit", 15000); setAmt(w, "land", 20000);
+  assert.deepEqual(rewards(w).map((r) => [r.kind, r.status, r.amount_idr]), [["farmer", "pending", 10000]], "unit/lahan petani 1 belum berfoto kamera");
+  assert.equal(CR.backfillContributionRewards(w.d), 0, "idempoten");
   const s2 = farmerFor(w, w.c1, 2);
   setVerification(w.d, w.pa, s2.f.id, { status: "terverifikasi", reason: "Data sesuai KTP" });
-  assert.equal(rewards(w).length, 0, "terverifikasi tanpa foto kamera → belum");
+  assert.equal(rewards(w).length, 1, "terverifikasi tanpa foto kamera → belum");
+  // pendamping melihat kontribusinya yang belum menghasilkan reward + syarat yang kurang
+  const out = CR.outstandingContributions(w.d, w.c1).items;
+  assert.ok(out.some((o) => o.sourceId === s2.f.id && /foto kamera/.test(o.missing)), "petani 2: kurang foto");
+  assert.ok(out.some((o) => o.sourceId === s.land.id && /belum diukur/.test(o.missing)), "lahan 1: belum diukur");
+  assert.ok(!out.some((o) => o.sourceId === s.f.id), "petani 1 sudah tercatat");
+  assert.deepEqual(CR.outstandingContributions(w.d, w.c2).items.filter((o) => [s.f.id, s2.f.id].includes(o.sourceId)), [], "hanya milik sendiri");
   await photo(w, "farmer", s2.f.id, 12);
   await photo(w, "unit", s2.unit.id, 13);
   L.startSurvey(w.d, w.c1, s2.land.id); L.submitSurvey(w.d, w.c1, s2.land.id, survey);
   assert.equal((await err(async () => L.uploadLandPhoto(w.d, w.c1, s2.land.id, { data: await jpeg(14), name: "l.jpg" }, { id: "lp-1", category: "pendukung" })))?.code, "CAMERA_PHOTO_REQUIRED", "foto lahan dari galeri ditolak");
   await L.uploadLandPhoto(w.d, w.c1, s2.land.id, { data: await jpeg(15), name: "l.jpg" }, { id: "lp-2", category: "pendukung", capture: cam });
-  assert.deepEqual(rewards(w).map((r) => r.kind).sort(), ["farmer", "unit"], "lahan belum diverifikasi");
+  assert.deepEqual(rewards(w).map((r) => r.kind).sort(), ["farmer", "farmer", "unit"], "lahan belum diverifikasi");
   assert.equal((await err(() => L.reviewLand(w.d, w.c1, s2.land.id, { decision: "approve" })))?.status, 403);
   L.reviewLand(w.d, w.rv, s2.land.id, { decision: "approve" });
   const all = rewards(w);
-  assert.deepEqual(all.map((r) => [r.kind, r.status, r.amount_idr, r.companion_id]).sort(), [["farmer", "pending", 10000, w.c1.id], ["land", "pending", 20000, w.c1.id], ["unit", "pending", 15000, w.c1.id]]);
+  assert.deepEqual(all.map((r) => [r.kind, r.status, r.amount_idr, r.companion_id]).sort(), [["farmer", "pending", 10000, w.c1.id], ["farmer", "pending", 10000, w.c1.id], ["land", "pending", 20000, w.c1.id], ["unit", "pending", 15000, w.c1.id]]);
   // idempoten: foto tambahan tidak membuat reward kedua
-  await photo(w, "unit", s2.unit.id, 16); assert.equal(rewards(w).length, 3);
+  await photo(w, "unit", s2.unit.id, 16); assert.equal(rewards(w).length, 4);
   // perubahan nominal tidak mengubah reward yang sudah tercatat
-  setAmt(w, "farmer", 99000); assert.equal(rewards(w).find((r) => r.kind === "farmer")!.amount_idr, 10000);
+  setAmt(w, "farmer", 99000); assert.ok(rewards(w).filter((r) => r.kind === "farmer").every((r) => r.amount_idr === 10000));
 });
 
 test("CONTRIB-DECIDE: manusia mengesahkan/menolak (bukan miliknya sendiri, dalam wilayahnya); final; reversal hanya Admin Provinsi+; daftar sesuai cakupan", async () => {

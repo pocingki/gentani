@@ -504,6 +504,15 @@ paths:
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "422": { $ref: "#/components/responses/Err" }
+  /ipit/rewards/contributions/outstanding:
+    get:
+      tags: [Reward]
+      summary: "Pemuda pendamping: kontribusinya (petani/lahan/unit) yang belum menghasilkan reward beserta syarat yang kurang. Peran lain → daftar kosong."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
   /ipit/rewards/contributions:
     get:
       tags: [Reward]

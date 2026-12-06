@@ -1,4 +1,4 @@
-import type { AiChannel, AiSettings, AiTestResult, ContributionAmounts, ContributionPhoto, ContributionRewardPage, FarmerAiReviews, Appeal, AppealKind, AuditItem, LedgerPage, OpsDashboard, Paged, QueueItem, ReviewDetail, ReviewResult, RewardSetting } from "@/features/ipit/review/types";
+import type { AiChannel, AiSettings, AiTestResult, ContributionAmounts, ContributionPhoto, ContributionRewardPage, OutstandingContribution, FarmerAiReviews, Appeal, AppealKind, AuditItem, LedgerPage, OpsDashboard, Paged, QueueItem, ReviewDetail, ReviewResult, RewardSetting } from "@/features/ipit/review/types";
 import { ApiError, apiFetch, IPIT_API_URL } from "../api-client";
 
 /**
@@ -44,6 +44,7 @@ export function createReviewService(apiUrl: string) {
     disableRewardSetting: (reason: string) => post<RewardSetting>("/ipit/reward-settings/disable", { reason }),
     contributionAmounts: () => call<ContributionAmounts>("/ipit/reward-settings/contributions"),
     setContributionAmount: (input: { kind: string; amountIdr: number | null; reference: string; reason: string }) => post<ContributionAmounts>("/ipit/reward-settings/contributions", input),
+    outstandingContributions: () => call<{ items: OutstandingContribution[] }>("/ipit/rewards/contributions/outstanding"),
     contributionRewards: (p: { status?: string; kind?: string; page?: number }) => call<ContributionRewardPage>(`/ipit/rewards/contributions${qs(p)}`),
     decideContributionReward: (id: string, action: "approve" | "reject", reason: string) => post<unknown>(`/ipit/rewards/contributions/${encodeURIComponent(id)}/decision`, { action, reason }),
     reverseContributionReward: (id: string, reason: string) => post<unknown>(`/ipit/rewards/contributions/${encodeURIComponent(id)}/reverse`, { reason }),

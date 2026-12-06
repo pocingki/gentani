@@ -48,7 +48,7 @@ function AmountCard({ k, onSaved }: { k: ContributionAmounts["kinds"][number]; o
     setBusy(true); setErr(null);
     const r = await reviewService.setContributionAmount({ kind: k.kind, amountIdr: n, reference: reference.trim(), reason: reason.trim() });
     setBusy(false);
-    if (r.kind === "ok") { toast.push(`Nominal ${k.label} ${idr(n)} disimpan.`); setAmount(""); setReference(""); setReason(""); onSaved(); } else setErr(msg(r));
+    if (r.kind === "ok") { toast.push(`Nominal ${k.label} ${idr(n)} disimpan.${r.data.created ? ` ${r.data.created} kontribusi yang sudah memenuhi syarat tercatat "Menunggu".` : ""}`); setAmount(""); setReference(""); setReason(""); onSaved(); } else setErr(msg(r));
   }
   const id = `amt-${k.kind}`;
   return (
@@ -87,6 +87,7 @@ export function ContributionLedger() {
         <label className="block text-sm"><span className="mb-1 block font-semibold">Status</span><select className={inputClass} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
           <option value="">Semua</option><option value="pending">Menunggu</option><option value="approved">Disahkan</option><option value="rejected">Ditolak</option></select></label>
       </div>
+      {!reviewer && <OutstandingList />}
       <Gate result={result} subject="Reward kontribusi" onRetry={reload}>
         {(d) => (
           <div className="space-y-4">
@@ -113,5 +114,25 @@ export function ContributionLedger() {
           </div>)}
       </Gate>
     </section>
+  );
+}
+
+/** Pendamping: kontribusi yang belum menghasilkan reward dan apa yang masih kurang (mis. foto kamera, verifikasi). */
+function OutstandingList() {
+  const { result, reload } = useReview(() => reviewService.outstandingContributions(), []);
+  if (result === null) return null;
+  if (result.kind !== "ok") return <Gate result={result} subject="Kontribusi belum ber-reward" onRetry={reload}>{() => null}</Gate>;
+  const items = result.data.items;
+  if (items.length === 0) return null;
+  return (
+    <div className="space-y-2 rounded-xl border border-[#e3c98e] bg-[#fbf3dc] p-4" data-testid="outstanding-contributions">
+      <h3 className="font-display text-base font-bold text-[#5c4d0e]">Kontribusi Anda yang belum menghasilkan reward ({items.length})</h3>
+      <p className="text-sm text-[#5c4d0e]">Lengkapi syarat di bawah. Reward tercatat otomatis &quot;Menunggu&quot; begitu syaratnya terpenuhi.</p>
+      <ul className="divide-y divide-[#e3c98e] text-sm">{items.map((o) => (
+        <li key={`${o.kind}-${o.sourceId}`} className="flex flex-wrap items-baseline justify-between gap-2 py-2" data-testid="outstanding-item">
+          <span><span className="font-semibold">{o.kindLabel}:</span> <Link href={o.sourceLink} className="text-forest underline">{o.sourceTitle}</Link></span>
+          <span className="text-[#7a4a00]">{o.missing}</span>
+        </li>))}</ul>
+    </div>
   );
 }

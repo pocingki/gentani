@@ -79,7 +79,9 @@ export function setContributionAmount(d: Deps, user: User | null, b: Record<stri
     const id = uuid();
     q.run(d.db, "INSERT INTO contribution_reward_amounts(id,kind,amount_idr,reference,reason,set_by,set_at) VALUES (?,?,?,?,?,?,?)", id, kind, stop ? null : amount, stop ? null : reference, reason, u.id, d.now().toISOString());
     audit(d.db, u, "reward.contribution_amount", "contribution_reward_amount", id, { kind, from: cur?.amount_idr ?? null, to: stop ? null : amount, reference: stop ? null : reference, reason }, d.now());
-    return contributionAmounts(d, u);
+    // Kontribusi yang SUDAH memenuhi syarat sebelum nominal ditetapkan ikut tercatat (Menunggu; tetap disahkan manusia).
+    const created = stop ? 0 : backfillContributionRewards(d, kind, u);
+    return { ...contributionAmounts(d, u), created };
   });
 }
 
@@ -155,6 +157,41 @@ export function maybeCreateContributionReward(d: Deps, kind: ContribKind, source
   audit(d.db, actor, "contribution_reward.create", "contribution_reward", id, { kind, sourceId, amountIdr: amount.amount_idr }, d.now());
   notify(d, [s.companionId], { kind: "reward.contribution", title: "Reward kontribusi menunggu pengesahan", body: `${KIND_LABEL[kind]}: ${s.title}`, link: "/ipit/dashboard/ledger-reward", entityType: "contribution_reward", entityId: id }, actor?.id);
   return id;
+}
+
+/** Kandidat sumber per jenis (hanya yang dibuat/diukur pemuda pendamping & belum punya entri reward). */
+function candidates(d: Deps, kind: ContribKind, companionId?: string): string[] {
+  const own = companionId ? " AND x.c = ?" : ""; const p = companionId ? [companionId] : [];
+  const sql = kind === "farmer" ? "SELECT x.id FROM (SELECT f.id, f.created_by AS c FROM farmers f) x"
+    : kind === "land" ? "SELECT x.id FROM (SELECT l.id, COALESCE((SELECT changed_by FROM land_geometry_revisions g WHERE g.land_id = l.id ORDER BY revision ASC LIMIT 1), l.created_by) AS c FROM lands l) x"
+    : "SELECT x.id FROM (SELECT b.id, b.created_by AS c FROM business_units b) x";
+  return q.all<{ id: string }>(d.db, `${sql} JOIN users u ON u.id = x.c AND u.role = 'youth_companion' WHERE NOT EXISTS (SELECT 1 FROM contribution_rewards r WHERE r.kind = ? AND r.source_id = x.id AND r.entry_type = 'reward')${own} LIMIT 5000`, kind, ...p).map((r) => r.id);
+}
+/**
+ * Catat reward untuk kontribusi yang sudah memenuhi syarat tetapi belum tercatat (mis. syarat terpenuhi sebelum nominal ditetapkan).
+ * Idempoten (satu reward per sumber). Dipanggil saat nominal ditetapkan dan saat server mulai.
+ */
+export function backfillContributionRewards(d: Deps, kind?: ContribKind, actor: { id: string; role: string } | null = null): number {
+  let n = 0;
+  for (const k of kind ? [kind] : CONTRIB_KINDS) {
+    if (!currentAmount(d, k)) continue;
+    for (const id of candidates(d, k)) if (maybeCreateContributionReward(d, k, id, actor)) n++;
+  }
+  return n;
+}
+/** GET /ipit/rewards/contributions/outstanding — pendamping: kontribusinya yang BELUM menghasilkan reward + alasannya. */
+export function outstandingContributions(d: Deps, user: User | null) {
+  const u = require_(user, "reward:read:own");
+  if (u.role !== "youth_companion") return { items: [] };
+  const items = CONTRIB_KINDS.flatMap((k) => {
+    const amount = currentAmount(d, k);
+    return candidates(d, k, u.id).slice(0, 100).flatMap((id) => {
+      const s = sourceInfo(d, k, id); if (!s) return [];
+      const missing = s.missing ?? (!amount ? "Nominal reward jenis ini belum ditetapkan Super Admin." : null);
+      return missing ? [{ kind: k, kindLabel: KIND_LABEL[k], sourceId: id, sourceTitle: s.title, sourceLink: sourceLink(k, id), missing }] : [];
+    });
+  });
+  return { items };
 }
 
 const sourceLink = (kind: ContribKind, id: string) => kind === "farmer" ? `/ipit/dashboard/petani/${id}` : kind === "land" ? `/ipit/dashboard/lahan/${id}` : `/ipit/dashboard/unit-usaha/${id}`;

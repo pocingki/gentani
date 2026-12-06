@@ -16,7 +16,7 @@ export function createLand(d: Deps, user: User | null, farmerId: string, b: Reco
   const lat = numOrNull(b.lat), lng = numOrNull(b.lng);
   if ((lat === null) !== (lng === null) || (lat !== null && (!Number.isFinite(lat) || lat < -90 || lat > 90)) || (lng !== null && (!Number.isFinite(lng!) || lng! < -180 || lng! > 180))) throw bad("Koordinat lahan tidak valid.");
   const id = uuid();
-  q.run(d.db, "INSERT INTO lands(id,farmer_id,name,lat,lng,area_m2,province,regency,created_at) VALUES (?,?,?,?,?,?,?,?,?)", id, farmerId, s(b.name), lat, lng, numOrNull(b.areaM2), f.province, f.regency, d.now().toISOString());
+  q.run(d.db, "INSERT INTO lands(id,farmer_id,name,lat,lng,area_m2,province,regency,created_at,created_by) VALUES (?,?,?,?,?,?,?,?,?,?)", id, farmerId, s(b.name), lat, lng, numOrNull(b.areaM2), f.province, f.regency, d.now().toISOString(), u.id);
   audit(d.db, u, "land.create", "land", id, { farmerId }, d.now());
   return { id, farmerId, name: s(b.name), lat, lng };
 }

@@ -11,7 +11,7 @@ export function Footer() {
         <div className="grid gap-12 lg:grid-cols-12">
           <div className="lg:col-span-6">
             <Logo />
-            <p className="mt-2 text-sm text-white/70">Generasi Tani Indonesia</p>
+            <p className="mt-2 text-sm text-white/70">Generasi Tani Indonesia Raya</p>
             <p className="mt-6 max-w-md text-lg leading-relaxed text-white/85">
               {footer.tagline}
             </p>

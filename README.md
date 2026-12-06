@@ -1,4 +1,4 @@
-# GENTANI — Generasi Tani Indonesia (Phase 01)
+# GENTANI — Generasi Tani Indonesia Raya (Phase 01)
 
 Landing page publik GENTANI. Next.js (App Router) + TypeScript + Tailwind CSS v4 + Lucide.
 

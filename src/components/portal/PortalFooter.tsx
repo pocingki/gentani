@@ -11,7 +11,7 @@ export function PortalFooter() {
   return (
     <footer className="border-t border-mist bg-white">
       <Container className="flex flex-col gap-5 py-8 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-muted">© GENTANI — Generasi Tani Indonesia.</p>
+        <p className="text-sm text-muted">© GENTANI — Generasi Tani Indonesia Raya.</p>
         <nav aria-label="Tautan footer portal">
           <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-medium">
             {items.map((i) => (

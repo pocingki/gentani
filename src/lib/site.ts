@@ -5,10 +5,10 @@
  */
 export const site = {
   name: "GENTANI",
-  fullName: "Generasi Tani Indonesia",
-  title: "GENTANI — Generasi Tani Indonesia",
+  fullName: "Generasi Tani Indonesia Raya",
+  title: "GENTANI — Generasi Tani Indonesia Raya",
   description:
-    "GENTANI (Generasi Tani Indonesia) adalah gerakan pemberdayaan generasi muda untuk mengambil peran dalam pembangunan sektor pertanian, peternakan, perikanan, dan pengolahan hasil Indonesia.",
+    "GENTANI (Generasi Tani Indonesia Raya) adalah gerakan pemberdayaan generasi muda untuk mengambil peran dalam pembangunan sektor pertanian, peternakan, perikanan, dan pengolahan hasil Indonesia.",
   // Domain resmi diisi lewat NEXT_PUBLIC_SITE_URL pada deployment.
   url: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
 };

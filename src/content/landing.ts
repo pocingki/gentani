@@ -16,7 +16,7 @@ import {
 export const hero = {
   headline: "Membangun Masa Depan Pertanian Indonesia Bersama Generasi Muda.",
   description: [
-    "Generasi Tani Indonesia (GENTANI) hadir sebagai gerakan pemberdayaan generasi muda untuk mengambil peran dalam pembangunan sektor pertanian, peternakan, dan perikanan Indonesia.",
+    "Generasi Tani Indonesia Raya (GENTANI) hadir sebagai gerakan pemberdayaan generasi muda untuk mengambil peran dalam pembangunan sektor pertanian, peternakan, dan perikanan Indonesia.",
     "Melalui pendampingan, inovasi, kolaborasi, dan pemanfaatan teknologi, GENTANI mendorong lahirnya generasi muda yang produktif, mandiri, dan berkontribusi bagi kemajuan sektor pertanian Indonesia.",
   ],
   sectors: ["Pertanian", "Peternakan", "Perikanan", "Pengolahan Hasil"],
@@ -180,12 +180,12 @@ export const finalCta = {
   headline: "Saatnya Generasi Muda Mengambil Peran untuk Pertanian Indonesia.",
   description: [
     "Masa depan pertanian Indonesia membutuhkan keberanian untuk bergerak, kemauan untuk belajar, dan kesediaan untuk berkolaborasi.",
-    "Jadilah bagian dari Generasi Tani Indonesia. Bersama pemuda dan petani, kita bangun pertanian Indonesia yang lebih maju dan berkelanjutan.",
+    "Jadilah bagian dari Generasi Tani Indonesia Raya. Bersama pemuda dan petani, kita bangun pertanian Indonesia yang lebih maju dan berkelanjutan.",
   ],
 };
 
 export const footer = {
   tagline:
     "Gerakan pemberdayaan generasi muda untuk mendukung pembangunan sektor pertanian Indonesia.",
-  copyright: "© GENTANI — Generasi Tani Indonesia.",
+  copyright: "© GENTANI — Generasi Tani Indonesia Raya.",
 };

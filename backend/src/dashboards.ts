@@ -49,6 +49,30 @@ export function national(d: Deps, user: User | null) {
     provincesWithoutAdmin: byProvince.filter((x) => x.provincialAdmins === 0).map((x) => x.province) };
 }
 
+/** Batas jumlah poligon per respons peta nasional (melindungi ukuran respons & browser). */
+export const NATIONAL_LAND_MAP_LIMIT = 5000;
+/**
+ * GET /ipit/dashboard/national/lands — Super Admin saja. Poligon lahan TERVERIFIKASI (geometri berlaku, bukan revisi tertunda)
+ * untuk peta nasional. Tanpa identitas petani: hanya ID Lahan, nama lahan, wilayah, luas, titik tengah, dan poligon.
+ */
+export function nationalLandMap(d: Deps, user: User | null) {
+  require_(user, "dashboard:national");
+  const where = "verification_status = 'terverifikasi' AND geometry_json IS NOT NULL AND status <> 'tidak-aktif'";
+  const total = one(d, `SELECT COUNT(*) AS n FROM lands WHERE ${where}`);
+  const rows = q.all<{ id: string; land_code: string | null; name: string; province: string | null; regency: string | null; area_m2: number | null; lat: number | null; lng: number | null; geometry_json: string; verification_at: string | null }>(d.db,
+    `SELECT id, land_code, name, province, regency, area_m2, lat, lng, geometry_json, verification_at FROM lands WHERE ${where} ORDER BY verification_at DESC, id LIMIT ?`, NATIONAL_LAND_MAP_LIMIT);
+  const items = rows.flatMap((r) => {
+    let geometry: { type: "Polygon"; coordinates: number[][][] };
+    try { geometry = JSON.parse(r.geometry_json); } catch { return []; }
+    if (geometry?.type !== "Polygon" || !Array.isArray(geometry.coordinates?.[0])) return [];
+    const ring = geometry.coordinates[0]!;
+    const centroid: [number, number] = r.lng !== null && r.lat !== null ? [r.lng, r.lat]
+      : [ring.reduce((a, p) => a + p[0]!, 0) / ring.length, ring.reduce((a, p) => a + p[1]!, 0) / ring.length];
+    return [{ id: r.id, landId: r.land_code, name: r.name, province: r.province, regency: r.regency, areaM2: r.area_m2, verifiedAt: r.verification_at, centroid, geometry }];
+  });
+  return { generatedAt: d.now().toISOString(), total, truncated: total > items.length, items };
+}
+
 /** GET /ipit/dashboard/province — Admin Provinsi: provinsi akunnya (parameter diabaikan bila berbeda → 403); Super Admin: ?province= wajib. */
 export function province(d: Deps, user: User | null, requested?: string | null) {
   const u = require_(user, "dashboard:province");

@@ -1,4 +1,4 @@
-import type { CompanionRow, DashboardOverview, FieldDashboard, NationalDashboard, NotificationList, NotificationPreview, ProvinceDashboard, ServiceResult } from "@/features/ipit/dashboard/types";
+import type { CompanionRow, DashboardOverview, FieldDashboard, NationalDashboard, NationalLandMap, NotificationList, NotificationPreview, ProvinceDashboard, ServiceResult } from "@/features/ipit/dashboard/types";
 import { ApiError, apiFetch, IPIT_API_URL, serverMessage } from "../api-client";
 
 /**
@@ -50,6 +50,12 @@ export function createDashboardService(apiUrl: string) {
     async getNational(): Promise<ServiceResult<NationalDashboard>> {
       try { const d = await apiFetch<unknown>(apiUrl, "/ipit/dashboard/national"); return isNational(d) ? { kind: "ok", data: d } : BAD; }
       catch (err) { return failure(err, "Dasbor nasional"); }
+    },
+    async getNationalLandMap(): Promise<ServiceResult<NationalLandMap>> {
+      try {
+        const d = await apiFetch<unknown>(apiUrl, "/ipit/dashboard/national/lands");
+        return isObj(d) && Array.isArray(d.items) && typeof d.total === "number" ? { kind: "ok", data: d as unknown as NationalLandMap } : BAD;
+      } catch (err) { return failure(err, "Peta lahan nasional"); }
     },
     async getProvince(province?: string): Promise<ServiceResult<ProvinceDashboard>> {
       const qs = province ? `?province=${encodeURIComponent(province)}` : "";

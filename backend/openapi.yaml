@@ -1668,6 +1668,15 @@ paths:
         "200": { description: OK }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+  /ipit/dashboard/national/lands:
+    get:
+      tags: [Dashboard]
+      summary: "Peta nasional — HANYA Super Admin: poligon lahan terverifikasi (ID Lahan, nama, wilayah, luas, titik tengah, geometri; tanpa identitas petani). Maks 5000 poligon (truncated=true bila lebih)"
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
   /ipit/dashboard/province:
     get:
       tags: [Dashboard]

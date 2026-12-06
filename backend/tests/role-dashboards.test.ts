@@ -35,6 +35,25 @@ test("ROLE-NATIONAL: hanya Super Admin; memuat semua provinsi; peran lain 403 wa
   } finally { await x.api.close(); }
 });
 
+test("ROLE-NATIONAL-MAP: peta nasional hanya Super Admin; hanya lahan terverifikasi berpoligon; tanpa identitas petani", async () => {
+  const x = await world();
+  try {
+    const ring = [[107.6, -6.9], [107.601, -6.9], [107.601, -6.899], [107.6, -6.899], [107.6, -6.9]];
+    const g = JSON.stringify({ type: "Polygon", coordinates: [ring] });
+    // fixture uji: satu lahan terverifikasi, satu poligon belum diverifikasi, satu tanpa poligon
+    x.w.d.db.prepare("UPDATE lands SET geometry_json = ?, verification_status = 'terverifikasi', status = 'terverifikasi', land_code = 'LHN-2026-000001', verification_at = '2026-11-01T00:00:00Z' WHERE id = ?").run(g, x.jb.land.id);
+    x.w.d.db.prepare("UPDATE lands SET geometry_json = ?, verification_status = 'menunggu', status = 'menunggu-verifikasi' WHERE id = ?").run(g, x.jt.land.id);
+    const r = await x.get("sa@t.id", "/ipit/dashboard/national/lands"); assert.equal(r.status, 200);
+    assert.equal(r.json.total, 1); assert.equal(r.json.truncated, false);
+    const it = r.json.items[0];
+    assert.equal(it.id, x.jb.land.id); assert.equal(it.landId, "LHN-2026-000001"); assert.equal(it.geometry.type, "Polygon"); assert.equal(it.centroid.length, 2);
+    const raw = JSON.stringify(r.json);
+    assert.ok(!raw.includes("Petani Uji") && !raw.includes("320100000000"), "tanpa nama/NIK petani");
+    assert.equal(it.farmerId, undefined);
+    for (const e of ["pa@t.id", "c1@t.id", "rv@t.id"]) assert.equal((await x.get(e, "/ipit/dashboard/national/lands")).status, 403, e);
+  } finally { await x.api.close(); }
+});
+
 test("ROLE-PROVINCE: Admin Provinsi hanya provinsinya; provinsi lain → 403; tanpa provinsi → 403; Super Admin wajib memilih", async () => {
   const x = await world();
   try {

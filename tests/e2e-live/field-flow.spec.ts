@@ -37,11 +37,21 @@ async function apiToken(request: import("@playwright/test").APIRequestContext, e
 }
 
 async function login(page: Page, who: string) {
-  await page.goto("/ipit/login");
-  await page.getByLabel("Email atau nomor telepon").fill(who.includes("@") ? who : `${who}@demo.ipit.local`);
-  await page.locator("#password").fill(SEED_PASSWORD);
-  await page.getByRole("button", { name: "Masuk" }).click();
-  await expect(page).not.toHaveURL(/\/ipit\/login/, { timeout: 20_000 });
+  // Batas laju login server (10/menit per akun) tetap berlaku; alur panjang ini menunggu jendela berikutnya bila terkena batas.
+  for (let attempt = 0; ; attempt++) {
+    await page.goto("/ipit/login");
+    await page.getByLabel("Email atau nomor telepon").fill(who.includes("@") ? who : `${who}@demo.ipit.local`);
+    await page.locator("#password").fill(SEED_PASSWORD);
+    await page.getByRole("button", { name: "Masuk" }).click();
+    const limited = page.getByRole("alert").filter({ hasText: "Terlalu banyak percobaan masuk" });
+    const out = await Promise.race([
+      page.waitForURL((u) => !u.pathname.startsWith("/ipit/login"), { timeout: 20_000 }).then(() => "ok" as const),
+      limited.waitFor({ timeout: 20_000 }).then(() => "limited" as const),
+    ]);
+    if (out === "ok") return;
+    if (attempt >= 2) throw new Error(`login ${who}: masih terkena batas laju`);
+    await page.waitForTimeout(31_000);
+  }
 }
 const next = (page: Page) => page.getByRole("button", { name: /^Lanjut/ }).click();
 /** Jepretan kamera aplikasi (kamera palsu Chromium + geolokasi terkendali) di dalam wadah tertentu. */
@@ -250,7 +260,7 @@ test("H+I. daftarkan unit usaha terhubung ke lahan petani → detail; tambah kom
   await page.getByRole("button", { name: /^Simpan/ }).click();
   await expect(page.locator("#unit-done-title")).toContainText("server", { timeout: 20_000 });
   await page.getByRole("link", { name: /Lihat detail dan tambah komoditas/ }).click();
-  await expect(page).toHaveURL(/\/ipit\/dashboard\/unit-usaha\/(?!tambah)[^/]+$/);
+  await expect(page).toHaveURL(/\/ipit\/dashboard\/unit-usaha\/(?!tambah)[^/]+$/, { timeout: 20_000 });
   state.unitId = decodeURIComponent(page.url().split("/").pop()!);
   const main = page.locator("main");
   await expect(main).toContainText(UNIT, { timeout: 15_000 });

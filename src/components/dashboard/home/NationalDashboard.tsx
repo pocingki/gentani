@@ -6,6 +6,7 @@ import { dashboardService } from "@/services/ipit/dashboard";
 import { formatNumber } from "@/features/ipit/dashboard/format";
 import { PageHeader } from "../shell/PageHeader";
 import { EmptyState, Section } from "../overview/Section";
+import { NationalLandMap } from "./NationalLandMap";
 import { Breakdown, Generated, LABELS, LoadFailed, Loading, StatGrid, useServerData } from "./shared";
 
 const B = "/ipit/dashboard";
@@ -35,6 +36,8 @@ export function NationalDashboard() {
         { label: "Perlu koreksi", value: t.reportsNeedingCorrection, icon: TriangleAlert, href: `${B}/tinjauan`, tone: "warn" },
         { label: "Pendaftaran menunggu", value: t.registrationsPending, icon: UserPlus, href: `${B}/pendaftaran`, tone: "warn" },
       ]} />
+
+      <NationalLandMap />
 
       <Section id="nat-prov" title="Rincian per provinsi">
         {byProvince.length === 0 ? <EmptyState title="Belum ada data provinsi">Provinsi muncul setelah ada petani, akun, atau pendaftaran di provinsi tersebut.</EmptyState> : (

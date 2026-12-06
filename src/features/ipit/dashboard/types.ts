@@ -189,3 +189,10 @@ export type FieldDashboard = {
   corrections: { id: string; title: string; farmerName: string; date: string }[];
   unreadNotifications: number;
 };
+
+/** Peta nasional: lahan terverifikasi (tanpa identitas petani). */
+export type NationalLandMapItem = {
+  id: string; landId: string | null; name: string; province: string | null; regency: string | null; areaM2: number | null; verifiedAt: string | null;
+  centroid: [number, number]; geometry: { type: "Polygon"; coordinates: number[][][] };
+};
+export type NationalLandMap = { generatedAt: string; total: number; truncated: boolean; items: NationalLandMapItem[] };

@@ -334,6 +334,7 @@ export function buildRouter(d: Deps) {
   r.get("/ipit/dashboard/operations", (c) => ({ json: R.dashboard(d, c.user) }));
   r.get("/ipit/dashboard/overview", (c) => ({ json: OV.overview(d, c.user) }));
   r.get("/ipit/dashboard/national", (c) => ({ json: DB_.national(d, c.user) }));
+  r.get("/ipit/dashboard/national/lands", (c) => ({ json: DB_.nationalLandMap(d, c.user) }));
   r.get("/ipit/dashboard/province", (c) => ({ json: DB_.province(d, c.user, c.query.get("province")) }));
   r.get("/ipit/dashboard/field", (c) => ({ json: DB_.field(d, c.user) }));
   r.get("/ipit/companions", (c) => ({ json: DB_.companions(d, c.user, c.query.get("province")) }));

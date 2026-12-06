@@ -29,6 +29,12 @@ test("Super Admin: login → Dashboard Nasional; menu nasional lengkap termasuk 
   await expect(page.getByRole("heading", { name: "Dashboard Nasional" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Rincian per provinsi" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Provinsi Demo" })).toBeVisible();
+  // Peta seluruh Indonesia + lahan terverifikasi
+  await expect(page.getByRole("heading", { name: "Peta lahan terverifikasi" })).toBeVisible();
+  await expect(page.getByTestId("national-land-summary")).toContainText("lahan terverifikasi", { timeout: 15_000 });
+  await expect(page.getByRole("region", { name: "Peta Indonesia: lokasi lahan terverifikasi" })).toBeVisible({ timeout: 20_000 });
+  const lm = await api(page, "/ipit/dashboard/national/lands"); expect(lm.status()).toBe(200);
+  for (const it of (await lm.json()).items as { geometry: { type: string } }[]) expect(it.geometry.type).toBe("Polygon");
   const h = await menuHrefs(page);
   for (const p of ["nasional", "pengguna", "pendamping", "jejak-audit", "pilot", "keamanan", "pengaturan-reward", "pengaturan-ai", "banding"]) expect(h, p).toContain(`/ipit/dashboard/${p}`);
   expect(h).not.toContain("/ipit/dashboard/lapangan");

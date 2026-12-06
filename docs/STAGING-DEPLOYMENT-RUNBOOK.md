@@ -102,8 +102,37 @@ Perintah ini sama dengan `--host-only`, ditambah `pilot-preflight --verify-files
   - `verify-backup`;
   - `SHA256SUMS` untuk transfer;
   - `backup.meta.json` (rilis, host, durasi);
-  - `rsync` ke `IPIT_BACKUP_REMOTE` (host lain) bila diisi. Jika kosong, muncul peringatan **tidak tahan kehilangan host**.
-- Pemangkasan: lebih tua dari `IPIT_BACKUP_KEEP_DAYS` (≥ 7). **Selalu** menyisakan 7 backup terbaru.
+  - `sha256sum -c` lokal, lalu salinan **luar host** lewat `deploy/scripts/offsite.sh push` bila `IPIT_BACKUP_REMOTE` diisi:
+    unggah → **verifikasi isi** (rclone: unduh ulang & bandingkan byte; rsync: `--checksum --dry-run` harus kosong) → status di
+    `/var/lib/ipit-deploy/backup-status.json` (dibaca `monitor.sh`: alarm `backup-offsite` bila gagal atau > 26 jam).
+    Gagal → `backup.sh` exit≠0 → unit `ipit-backup` gagal → alarm `ipit-alert@`; backup lokal **tetap ada** dan pemangkasan **ditunda**.
+    Jika kosong, muncul peringatan **tidak tahan kehilangan host**.
+- Pemangkasan lokal: lebih tua dari `IPIT_BACKUP_KEEP_DAYS` (≥ 7), hanya setelah backup baru (dan salinan luar host-nya) terverifikasi. **Selalu** menyisakan 7 backup terbaru.
+- Pemangkasan luar host (`offsite.sh prune`): `IPIT_BACKUP_REMOTE_KEEP_DAYS` (≥ 7), 7 terbaru selalu disisakan, hanya bila push terakhir terverifikasi.
+
+### 5a. Mengaktifkan salinan luar host (object storage S3-kompatibel)
+
+1. Buat bucket **privat** di penyedia berbeda/region berbeda dari VPS (mis. Biznet Gio NEO Object Storage atau penyedia lain). Aktifkan versioning/object lock bila tersedia.
+2. Buat access key khusus backup (hanya bucket itu). Simpan sebagai root 0600 — **jangan** di repo/compose.env:
+   ```bash
+   sudo install -m 600 /dev/null /etc/ipit/secrets/rclone.env
+   sudo $EDITOR /etc/ipit/secrets/rclone.env
+   # RCLONE_CONFIG_OFFSITE_TYPE=s3
+   # RCLONE_CONFIG_OFFSITE_PROVIDER=Other
+   # RCLONE_CONFIG_OFFSITE_ENDPOINT=https://<endpoint-penyedia>
+   # RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID=<…>
+   # RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY=<…>
+   ```
+3. `compose.env`: `IPIT_BACKUP_REMOTE=rclone:offsite:<bucket>/ipit`.
+4. Uji: `sudo deploy/scripts/backup.sh --label uji-offsite` → `sudo deploy/scripts/offsite.sh list` → `sudo cat /var/lib/ipit-deploy/backup-status.json` (status `ok`).
+5. Isi backup sudah terenkripsi aplikasi dan **kunci tidak ikut**; tanpa kunci kustodian salinan luar host tidak dapat dibaca.
+
+### 5b. Pembersihan disk Docker — `deploy/scripts/cleanup.sh [--apply]`
+
+- Bawaan **dry-run** (hanya rencana). `--apply` menghapus: image rilis IPIT lama (bukan aktif, bukan rollback, bukan dipakai kontainer, di luar `IPIT_KEEP_RELEASES` terbaru), image tanpa tag, dan cache build di atas `IPIT_BUILD_CACHE_KEEP_GB`.
+- **Tidak pernah**: volume, kontainer, jaringan, image pihak ketiga bertag, data, backup, jangkar. Tidak memakai `docker system prune`. Menolak berjalan saat deploy/build/rollback.
+- Kapan: saat alarm `disk:/` (≥ 80%) atau setelah beberapa deploy. Selalu jalankan dry-run dulu, periksa daftar "dilindungi" (rilis aktif & rollback), lalu `--apply`.
+- Riwayat: baris `event:"cleanup"` di `/var/lib/ipit-deploy/releases.log`.
 - Kunci **tidak** ikut ke backup.
 
 ## 6. Restore ke host lain (S-09)
@@ -112,8 +141,13 @@ Lihat `docs/CROSS-HOST-BACKUP-RESTORE.md`. Ringkas, di host target yang kosong d
 
 ```bash
 deploy/scripts/build.sh
-deploy/scripts/restore-to-new-host.sh /srv/ipit-backups/<nama> --release <tag>
+# backup dari luar host (host sumber hilang): unduh ke direktori KOSONG di host target + cek SHA256SUMS
+deploy/scripts/offsite.sh list
+deploy/scripts/offsite.sh fetch <nama> /srv/restore-in/<nama>
+deploy/scripts/restore-to-new-host.sh /srv/restore-in/<nama> --release <tag>
 ```
+
+`offsite.sh fetch` menolak tujuan di dalam `IPIT_DATA_ROOT`/`IPIT_BACKUP_ROOT`; `restore-to-new-host.sh` menolak bila data sudah ada. Restore **tidak pernah** menimpa produksi.
 
 ## 7. Rollback (S-13) — `deploy/scripts/rollback.sh --reason "..." [--to <rilis>]`
 
@@ -134,13 +168,22 @@ deploy/scripts/restore-to-new-host.sh /srv/ipit-backups/<nama> --release <tag>
 
 ## 9. Pemantauan dasar (S-11) — `deploy/scripts/monitor.sh [--deep]`
 
-- Setiap pemeriksaan menghasilkan satu baris JSON di journald. Alarm `warn`/`critical` juga dikirim ke `IPIT_ALERT_WEBHOOK_URL` (opsional).
+- Setiap pemeriksaan menghasilkan satu baris JSON di journald. Alarm `warn`/`critical` dikirim lewat `deploy/scripts/alert.sh` ke `IPIT_ALERT_WEBHOOK_URL`:
+  - **dedup/cooldown**: alarm sama yang masih aktif dikirim ulang paling cepat tiap `IPIT_ALERT_COOLDOWN_MIN` (60 menit); perubahan tingkat (warn→critical) segera dikirim;
+  - **PULIH**: saat pemeriksaan kembali `ok`, notifikasi pulih dikirim sekali;
+  - **status pengiriman**: `sudo deploy/scripts/alert.sh status` (`/var/lib/ipit-deploy/alerts/last-delivery.json`); gagal kirim dicatat `event:"alert-delivery"` dan dicoba lagi pada pemeriksaan berikutnya, tanpa menghentikan monitor;
+  - **rahasia**: URL webhook hanya di `compose.env` (root 0600), dikirim ke curl lewat stdin (tidak terlihat di `ps`), tidak pernah ditulis ke log;
+  - **uji manual**: `sudo deploy/scripts/alert.sh test` (exit 0 = diterima endpoint 2xx);
+  - unit `ipit-backup` / `ipit-tls-renew` gagal → `OnFailure=ipit-alert@%n.service` mengirim alarm `unit:<nama>` seketika.
+- Pemasangan unit (sekali, setelah `git pull`): `sudo cp deploy/systemd/ipit-alert@.service deploy/systemd/ipit-backup.service deploy/systemd/ipit-tls-renew.service /etc/systemd/system/ && sudo systemctl daemon-reload`.
 - Pemeriksaan:
   - readiness HTTPS + rilis + emergency stop;
   - halaman login;
   - sisa umur sertifikat (warn < 21 hari, critical < 7);
   - kesehatan kontainer;
-  - disk (warn ≥ 80%, critical ≥ 90%);
+  - disk per filesystem: `/` (termasuk Docker), data, backup, jangkar (warn ≥ `IPIT_DISK_WARN_PCT` 80%, critical ≥ `IPIT_DISK_CRIT_PCT` 90%);
+  - salinan luar host `backup-offsite` (warn bila belum dikonfigurasi; critical bila gagal / > 26 jam);
+  - unit `ipit-backup` / `ipit-tls-renew` dalam status gagal;
   - umur backup terakhir (critical > 26 jam);
   - baris `"level":"error"` dalam 5 menit;
   - `--deep`: `verify-anchor` (rantai audit + jangkar + cermin).

@@ -6,6 +6,7 @@ import { fieldEvidence } from "@/config/activity";
 import { checkGeofence, geofenceMessage } from "@/features/ipit/land/geofence";
 import type { PolygonGeometry } from "@/features/ipit/land/types";
 import type { CaptureInfo } from "@/features/ipit/activity/offline/types";
+import { CAMERA_LOST, cameraLive } from "@/features/ipit/activity/camera";
 
 export type CapturedPhoto = { blob: Blob; capture: CaptureInfo };
 type Fix = { lat: number; lng: number; accuracyM: number | null };
@@ -33,6 +34,14 @@ export function CameraCapture({ onCapture, disabled, land, buttonId }: { onCaptu
     setReady(false);
   }
   useEffect(() => () => stop(), []);
+  function lost() { stop(); setOpen(false); setError(CAMERA_LOST); }
+  // Kembali dari latar belakang: bila kamera sudah dihentikan sistem, tutup pratinjau (bingkai beku) dan minta buka ulang.
+  useEffect(() => {
+    if (!open) return;
+    const onVis = () => { if (document.visibilityState === "visible" && stream.current && !cameraLive(stream.current)) lost(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function start() {
     setError(null); setFix(null);
@@ -47,6 +56,7 @@ export function CameraCapture({ onCapture, disabled, land, buttonId }: { onCaptu
     try {
       const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
       stream.current = s;
+      s.getVideoTracks().forEach((t) => t.addEventListener("ended", () => { if (stream.current === s) lost(); }));
       if (video.current) { video.current.srcObject = s; await video.current.play().catch(() => undefined); }
     } catch (e) {
       stop(); setOpen(false);
@@ -58,6 +68,7 @@ export function CameraCapture({ onCapture, disabled, land, buttonId }: { onCaptu
   const fence = land && fix ? checkGeofence(land, fix, fieldEvidence.geofenceToleranceM) : null;
   async function shoot() {
     const v = video.current; if (!v || !fix || !v.videoWidth) return;
+    if (!cameraLive(stream.current)) return lost(); // jangan pernah menyimpan bingkai beku dengan waktu/GPS baru
     if (fence && !fence.ok) return setError(geofenceMessage(fence, fieldEvidence.geofenceToleranceM, "Posisi Anda saat memotret"));
     setBusy(true); setError(null);
     const k = Math.min(1, MAX_SIDE / Math.max(v.videoWidth, v.videoHeight));

@@ -8,6 +8,8 @@ export type AiRequest = {
   schemaName: string; jsonSchema: Record<string, unknown>; timeoutMs: number;
   /** Alamat API + kunci per kanal (Pengaturan AI). Tanpa ini dipakai OPENAI_BASE_URL/OPENAI_API_KEY dari env. */
   endpoint?: { baseUrl: string; apiKey: string };
+  /** Override per permintaan (mis. uji koneksi: tanpa retry & batas token kecil agar biaya minimal). */
+  maxRetries?: number; maxTokens?: number;
 };
 export type AiResponse = { json: unknown; rawText: string; model: string; inputTokens: number | null; outputTokens: number | null; latencyMs: number; attempts: number; requestId?: string | null };
 export type AiErrorKind = "timeout" | "rate_limit" | "http" | "network" | "invalid_json" | "refusal" | "not_configured";
@@ -78,13 +80,13 @@ export class OpenAiProvider implements AiProvider {
     const body = JSON.stringify({
       model: req.model,
       // Model penalaran memakai token keluaran untuk berpikir; tanpa batas yang cukup jawaban bisa kosong (gateway memberi batas bawaan bila tidak dikirim).
-      max_tokens: this.cfg.maxTokens,
+      max_tokens: req.maxTokens ?? this.cfg.maxTokens,
       messages: [{ role: "system", content: system }, { role: "user", content }],
       ...(mode === "json_schema" ? { response_format: { type: "json_schema", json_schema: { name: req.schemaName, strict: true, schema: strictSchema(req.jsonSchema) } } }
         : mode === "json_object" ? { response_format: { type: "json_object" } } : {}),
     });
     const started = Date.now(); let lastErr: AiError | null = null;
-    const max = Math.max(0, this.cfg.maxRetries);
+    const max = Math.max(0, req.maxRetries ?? this.cfg.maxRetries);
     for (let attempt = 1; attempt <= max + 1; attempt++) {
       const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), req.timeoutMs);
       try {

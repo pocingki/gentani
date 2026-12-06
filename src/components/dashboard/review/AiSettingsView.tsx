@@ -57,7 +57,23 @@ function ChannelCard({ c, onSaved }: { c: AiChannelSetting; onSaved: () => void 
           <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={c.keyStored ? `Tersimpan (…${c.keyHint ?? ""}). Kosongkan bila tidak diganti.` : "Tempel API key"} className={inputClass} autoComplete="new-password" spellCheck={false} /></label>
       </div>
       {msg && <p role="alert" className="mt-2 text-sm font-medium text-[#a1301f]">{msg}</p>}
-      {test && <p role="status" className={`mt-2 rounded-lg p-3 text-sm ${test.ok ? "bg-moss text-forest" : "bg-amber-50 text-[#8a5a00]"}`}>{test.message}</p>}
+      {test && (
+        <div role="status" className={`mt-2 space-y-2 rounded-lg p-3 text-sm ${test.ok ? "bg-moss text-forest" : "bg-amber-50 text-[#8a5a00]"}`} data-testid={`ai-test-${c.channel}`}>
+          <p className="font-semibold">{test.message}</p>
+          {test.stages && (
+            <ul className="space-y-0.5" aria-label="Tahap uji koneksi">
+              {test.stages.map((s) => (
+                <li key={s.key} data-stage={s.key} data-status={s.status}>
+                  <span aria-hidden className="inline-block w-5">{s.status === "ok" ? "✓" : s.status === "fail" ? "✗" : "–"}</span>
+                  {s.label}: {s.status === "ok" ? "ya" : s.status === "fail" ? "gagal di sini" : "belum dapat dipastikan"}
+                </li>
+              ))}
+            </ul>
+          )}
+          {test.requestId && <p className="text-xs">ID permintaan penyedia: <code>{test.requestId}</code></p>}
+          {test.real === false && <p className="text-xs font-semibold">Server memakai penyedia AI tiruan (mode uji). Hasil ini bukan bukti koneksi ke penyedia sungguhan.</p>}
+        </div>
+      )}
       <div className="mt-4 flex flex-wrap gap-3">
         <button type="button" disabled={busy !== null} onClick={() => void save()} className="min-h-11 rounded-full bg-leaf px-6 text-sm font-semibold text-white hover:bg-forest disabled:opacity-60">{busy === "save" ? "Menyimpan…" : "Simpan"}</button>
         <button type="button" disabled={busy !== null || !c.active} onClick={() => void runTest()} className="min-h-11 rounded-full border border-leaf px-6 text-sm font-semibold text-leaf hover:bg-leaf hover:text-white disabled:opacity-60">{busy === "test" ? "Menguji…" : "Uji koneksi"}</button>

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# BACKUP TERENKRIPSI + verifikasi + checksum + salinan luar host (opsional) + pemangkasan. Pemakaian (root; systemd timer ipit-backup):
+# BACKUP TERENKRIPSI + verifikasi + checksum + salinan luar host terverifikasi (offsite.sh) + pemangkasan. Pemakaian (root; systemd timer ipit-backup):
 #   deploy/scripts/backup.sh [--label daily]
 # Isi backup = DB (VACUUM INTO) + berkas bukti + manifest ber-MAC (potret tabel, legal hold aktif, sidik jari kunci). KUNCI TIDAK IKUT.
 . "$(dirname "$0")/lib.sh"
@@ -18,16 +18,21 @@ printf '{"name":"%s","label":"%s","release":"%s","sourceHost":"%s","createdAt":"
   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(( $(date +%s) - t0 ))" "$(tr -d '\n' <<<"$out")" > "$HOST_DIR/backup.meta.json"
 chmod 0600 "$HOST_DIR/SHA256SUMS" "$HOST_DIR/backup.meta.json"
 log info backup "OK $NAME ($(du -sh "$HOST_DIR" | cut -f1), $(( $(date +%s) - t0 )) dtk)"
-# Salinan luar host (RPO lintas host bergantung pada ini). Kosong = TIDAK ada salinan luar host → dicatat sebagai peringatan.
+( cd "$HOST_DIR" && sha256sum -c --quiet SHA256SUMS ) || die "SHA256SUMS $NAME tidak cocok segera setelah dibuat (disk?)" checksum
+# Salinan luar host (RPO lintas host bergantung pada ini): unggah + VERIFIKASI isi + status di $STATE_DIR/backup-status.json (dibaca monitor.sh).
+# Gagal → exit≠0 (unit gagal → alarm ipit-alert@), backup lokal TETAP ada dan pemangkasan TIDAK dijalankan.
 if [[ -n "${IPIT_BACKUP_REMOTE:-}" ]]; then
-  need rsync
-  rsync -a --partial --chmod=D0700,F0600 "$HOST_DIR" "$IPIT_BACKUP_REMOTE/" || die "salinan ke $IPIT_BACKUP_REMOTE GAGAL (backup lokal tetap ada)" offsite
-  log info backup "disalin ke luar host: $IPIT_BACKUP_REMOTE/$NAME"
-else log warn backup "IPIT_BACKUP_REMOTE kosong: backup hanya di host ini (tidak tahan kehilangan host)."; fi
+  "$DEPLOY_DIR/scripts/offsite.sh" push "$HOST_DIR" || die "salinan luar host GAGAL untuk $NAME (backup lokal tetap ada; pemangkasan ditunda)" offsite
+else
+  log warn backup "IPIT_BACKUP_REMOTE kosong: backup hanya di host ini (tidak tahan kehilangan host)."
+  mkdir -p "$STATE_DIR"
+  printf '{"name":"%s","updatedAt":"%s","offsite":{"mode":"none","status":"disabled","verifiedAt":null,"error":"IPIT_BACKUP_REMOTE kosong"}}\n' "$NAME" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$STATE_DIR/backup-status.json"
+fi
 # Pemangkasan: hapus yang lebih tua dari IPIT_BACKUP_KEEP_DAYS, tetapi SELALU sisakan 7 backup terbaru yang lolos verifikasi.
 KEEP="${IPIT_BACKUP_KEEP_DAYS:-30}"; [[ "$KEEP" =~ ^[0-9]+$ && "$KEEP" -ge 7 ]] || die "IPIT_BACKUP_KEEP_DAYS minimal 7" config
 mapfile -t all < <(find "$IPIT_BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d -name '20*Z-*' -exec test -f '{}/manifest.json' ';' -print | sort -r)
 for d in "${all[@]:7}"; do
   if [[ -n "$(find "$d" -maxdepth 0 -mtime +"$KEEP")" ]]; then rm -rf -- "$d"; log info prune "dihapus (> $KEEP hari): $(basename "$d")"; fi
 done
+[[ -n "${IPIT_BACKUP_REMOTE:-}" ]] && { "$DEPLOY_DIR/scripts/offsite.sh" prune || log warn prune "pemangkasan luar host gagal (backup baru sudah aman)"; }
 echo "$HOST_DIR"

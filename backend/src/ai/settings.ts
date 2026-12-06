@@ -8,6 +8,8 @@ import { audit } from "../audit";
 import { bad } from "../http";
 import { require_, type User } from "../auth";
 import { AiError } from "./provider";
+import { log } from "../log";
+const hostOf = (u: string) => { try { return new URL(u).host; } catch { return "?"; } };
 
 export type Channel = "text" | "image";
 export const CHANNELS: Channel[] = ["text", "image"];
@@ -109,6 +111,27 @@ export function requeueUnavailable(d: Deps, ch: Channel): number {
 
 // Gambar uji 32x32 PNG (hijau polos) untuk uji koneksi kanal gambar — sintetis, bukan data pengguna.
 const TEST_PNG = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAO0lEQVRIiWPQWGBDU8QwasGC0SCyGU1FGqMZzWa0qNAYLU0XjFY4GqNV5oLRVoXNaMNrwWjT0WZQt64BLZ4QPREGbjUAAAAASUVORK5CYII=";
+export type TestStage = "reachable" | "auth" | "model" | "request" | "response";
+export type StageStatus = "ok" | "fail" | "unknown";
+const STAGE_LABEL: Record<TestStage, string> = { reachable: "Server penyedia terjangkau", auth: "API key diterima", model: "Model tersedia", request: "Permintaan berhasil", response: "Jawaban valid (JSON)" };
+const STAGES = Object.keys(STAGE_LABEL) as TestStage[];
+/** Memetakan hasil/galat uji koneksi ke tahap diagnosis: tahap sebelum titik gagal = ok, titik gagal = fail, sesudahnya = unknown. */
+export function diagnoseStages(e: unknown): { stages: { key: TestStage; label: string; status: StageStatus }[]; failed: TestStage | null } {
+  let failed: TestStage | null = null; const unknown = new Set<TestStage>();
+  if (e) {
+    const a = e instanceof AiError ? e : null; const st = a?.status ?? 0; const code = a?.code ?? "";
+    if (!a || a.kind === "network") failed = "reachable";
+    else if (a.kind === "timeout") { failed = "request"; unknown.add("auth"); unknown.add("model"); }
+    else if (code === "invalid_api_key" || ((st === 401 || st === 403) && !["key_spend_limit_reached", "insufficient_balance"].includes(code))) failed = "auth";
+    else if (code === "model_not_found" || code === "model_retired") failed = "model";
+    else if (st === 404) { failed = "model"; unknown.add("auth"); } // alamat API ATAU model salah
+    else if (a.kind === "invalid_json" || a.kind === "refusal") failed = "response";
+    else { failed = "request"; if (code === "insufficient_balance" || code === "key_spend_limit_reached" || st >= 500) unknown.add("model"); }
+  }
+  const at = failed ? STAGES.indexOf(failed) : STAGES.length;
+  return { failed, stages: STAGES.map((k, i) => ({ key: k, label: STAGE_LABEL[k], status: i < at ? (unknown.has(k) ? "unknown" : "ok") : i === at ? "fail" : "unknown" })) };
+}
+
 export async function testAiChannel(d: Deps, user: User | null, ch: string) {
   const u = require_(user, "ai:manage");
   if (!CHANNELS.includes(ch as Channel)) throw bad("Kanal tidak dikenal.", { channel: "text | image" });
@@ -117,10 +140,17 @@ export async function testAiChannel(d: Deps, user: User | null, ch: string) {
   if (!d.provider) return { ok: false, message: "Penyedia AI tidak tersedia di server." };
   const schema = { type: "object", properties: { ok: { type: "boolean" }, note: { type: "string" } }, required: ["ok", "note"], additionalProperties: false };
   try {
-    const r = await d.provider.complete({ task: c === "image" ? "photo" : "report", model: eff.model, system: "Anda sedang diuji koneksinya. Jawab JSON saja.", user: c === "image" ? "Sebutkan warna dominan gambar ini di 'note' dan isi ok=true." : "Isi ok=true dan note='siap'.",
+    // Biaya minimal: SATU permintaan (tanpa retry), keluaran dibatasi. Model penalaran tetap diberi ruang berpikir secukupnya.
+    const r = await d.provider.complete({ maxRetries: 0, maxTokens: Math.min(d.cfg.ai.maxTokens, 1024), task: c === "image" ? "photo" : "report", model: eff.model, system: "Anda sedang diuji koneksinya. Jawab JSON saja.", user: c === "image" ? "Sebutkan warna dominan gambar ini di 'note' dan isi ok=true." : "Isi ok=true dan note='siap'.",
       images: c === "image" ? [{ mime: "image/png", base64: TEST_PNG }] : undefined, schemaName: "connection_test", jsonSchema: schema, timeoutMs: Math.min(d.cfg.ai.timeoutMs, 30000), endpoint: eff.apiKey ? { baseUrl: eff.baseUrl, apiKey: eff.apiKey } : undefined });
-    audit(d.db, u, "ai.settings.test", "ai_settings", c, { ok: true, model: r.model, latencyMs: r.latencyMs }, d.now());
-    return { ok: true, message: `Terhubung. Model ${r.model} menjawab dalam ${(r.latencyMs / 1000).toFixed(1)} detik.`, model: r.model, latencyMs: r.latencyMs };
+    const real = d.provider.name !== "fake"; const host = hostOf(eff.baseUrl);
+    const validJson = r.json !== null && typeof r.json === "object" && !Array.isArray(r.json);
+    const diag = diagnoseStages(validJson ? null : new AiError("invalid_json", "Jawaban bukan objek JSON."));
+    log(validJson ? "info" : "warn", "ai-connection-test", { channel: c, host, model: r.model, real, ok: validJson, failedStage: diag.failed, latencyMs: r.latencyMs, usageIn: r.inputTokens, usageOut: r.outputTokens, requestId: r.requestId ?? null });
+    audit(d.db, u, "ai.settings.test", "ai_settings", c, { ok: validJson, real, model: r.model, latencyMs: r.latencyMs, requestId: r.requestId ?? null }, d.now());
+    if (!validJson) return { ok: false, real, message: "Terhubung, tetapi jawaban model bukan objek JSON. Coba model lain.", model: r.model, latencyMs: r.latencyMs, stages: diag.stages, requestId: r.requestId ?? null };
+    return { ok: true, real, message: `Terhubung. Model ${r.model} menjawab dalam ${(r.latencyMs / 1000).toFixed(1)} detik.`, model: r.model, latencyMs: r.latencyMs, stages: diag.stages, requestId: r.requestId ?? null,
+      tokens: { input: r.inputTokens, output: r.outputTokens } };
   } catch (e) {
     const GW: Record<string, string> = {
       insufficient_balance: "Saldo AI di penyedia habis. Isi ulang saldo lalu coba lagi.",
@@ -130,7 +160,10 @@ export async function testAiChannel(d: Deps, user: User | null, ch: string) {
       invalid_api_key: "API key ditolak penyedia. Periksa API key.",
     };
     const m = e instanceof AiError && e.code && GW[e.code] ? GW[e.code]! : e instanceof AiError ? (e.status === 401 || e.status === 403 ? "API key ditolak penyedia (401/403). Periksa API key." : e.status === 404 ? "Alamat API atau nama model tidak ditemukan (404)." : e.kind === "timeout" ? "Penyedia tidak menjawab (timeout)." : e.kind === "network" ? "Tidak dapat menghubungi alamat API." : e.kind === "invalid_json" ? "Terhubung, tetapi model tidak menjawab dalam format JSON. Coba model lain." : `Gagal: ${e.message}`) : `Gagal: ${(e as Error).message}`;
-    audit(d.db, u, "ai.settings.test", "ai_settings", c, { ok: false, error: m }, d.now());
-    return { ok: false, message: m };
+    const diag = diagnoseStages(e); const real = d.provider.name !== "fake"; const ae = e instanceof AiError ? e : null;
+    // Hanya metadata: tanpa API key, tanpa isi prompt/jawaban.
+    log("warn", "ai-connection-test", { channel: c, host: hostOf(eff.baseUrl), model: eff.model, real, ok: false, failedStage: diag.failed, kind: ae?.kind ?? "unknown", status: ae?.status ?? null, gatewayError: ae?.code ?? null, requestId: ae?.requestId ?? null });
+    audit(d.db, u, "ai.settings.test", "ai_settings", c, { ok: false, real, error: m, failedStage: diag.failed, requestId: ae?.requestId ?? null }, d.now());
+    return { ok: false, real, message: m, stages: diag.stages, requestId: ae?.requestId ?? null };
   }
 }

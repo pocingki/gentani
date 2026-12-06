@@ -2,6 +2,8 @@
 Description=IPIT staging — backup terenkripsi + verifikasi + salinan luar host
 Wants=network-online.target docker.service
 After=network-online.target docker.service
+# Gagal → alarm webhook (deploy/scripts/alert.sh).
+OnFailure=ipit-alert@%n.service
 
 [Service]
 Type=oneshot

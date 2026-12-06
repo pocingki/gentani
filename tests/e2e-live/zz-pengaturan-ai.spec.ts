@@ -57,6 +57,10 @@ test("PENGATURAN AI: Super Admin mengisi AI Teks & AI Gambar (API key berbeda) â
   await card("AI Gambar").getByRole("button", { name: "Uji koneksi" }).click();
   await expect(card("AI Gambar").getByText(/Terhubung\. Model model-gambar-uji/)).toBeVisible({ timeout: 20_000 });
   expect(seenAuth).toContain("Bearer sk-uji-gambar-BBBB2222"); // kanal gambar memakai kuncinya sendiri
+  // Diagnosis bertahap tampil (penyedia tiruan lokal berformat OpenAI â†’ jalur provider nyata, bukan ScriptedProvider).
+  const res = card("AI Gambar").getByTestId("ai-test-image");
+  for (const k of ["reachable", "auth", "model", "request", "response"]) await expect(res.locator(`[data-stage="${k}"]`)).toHaveAttribute("data-status", "ok");
+  await expect(res).not.toContainText("penyedia AI tiruan");
 
   await login(page, "admin-provinsi");
   await page.goto("/ipit/dashboard/pengaturan-ai");

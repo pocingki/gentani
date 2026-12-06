@@ -27,7 +27,7 @@
 |---|---|---|---|---|---|
 | D1 | Browser & OS | Aplikasi termuat, tata letak tidak terpotong pada 360×640, font terbaca, tombol ≥ 44 px | Playwright proyek mobile (emulasi Chromium, bukan perangkat) | Ya | — |
 | D2 | Login & sesi | Login, tutup browser, buka lagi → sesi tetap/berakhir sesuai TTL; logout menghapus sesi; sesi kedaluwarsa menampilkan pesan login ulang tanpa kehilangan draf | `auth.spec.ts` (live), tes backend sesi | Ya | — |
-| D3 | Kamera & unggah | Ambil foto langsung dari kamera (bukan galeri) untuk bukti aktivitas & foto lahan; foto > 5 MB dikompres/ditolak dengan pesan jelas; progres unggah tampil | E2E live J/K (berkas sintetis, bukan kamera) | Ya | — |
+| D3 | Kamera & unggah | Ambil foto langsung dari kamera (bukan galeri) untuk bukti aktivitas, foto lahan, petani & unit usaha; foto dikompres (sisi ≤ 1600 px); progres unggah tampil | E2E live C, F2, H+I, J+K (kamera PALSU Chromium) | Ya | — |
 | D4 | GPS & izin lokasi | Izin ditolak → pesan & jalur manual; izin diberikan → akurasi tampil; akurasi > ambang → peringatan akurasi rendah | Unit: validasi akurasi | Ya | — |
 | D5 | Poligon & luas | Keliling lahan nyata ±0,1–1 ha; bandingkan luas aplikasi dengan pengukuran referensi (selisih dicatat, bukan diasumsikan lulus); titik menyilang ditolak | Unit geometri, tes backend survei | Ya | — |
 | D6 | Draf & autosave | Isi wizard setengah jalan, matikan layar/tutup tab/restart ponsel → draf pulih | Unit offline store | Ya | — |
@@ -40,16 +40,25 @@
 | D13 | Backup & restore | Setelah sesi uji: `db:backup` → `db:restore` ke instance terpisah → laporan/foto dari perangkat tersedia & hash cocok | Restore drill (simulasi satu mesin) | Ya (staging) | — |
 | D14 | Emergency stop | `ops:emergency-stop on` saat pendamping mengirim → pesan mode darurat, draf tetap di perangkat; `off` → terkirim | Tes GOV-STOP + unit frontend | Ya | — |
 | D15 | Baterai & data | Konsumsi baterai/data selama 1 jam kerja lapangan dicatat | — | Ya | — |
+| D16 | Izin kamera ditolak | Tolak izin kamera di prompt Chrome → pesan "Izin kamera ditolak…"; izinkan dari ikon gembok → buka kamera lagi berhasil tanpa memuat ulang | Kode: `CameraCapture` (NotAllowedError) — belum ada tes otomatis | Ya | — |
+| D17 | Izin lokasi ditolak / GPS mati | Tolak izin lokasi → pesan jelas, tombol Jepret nonaktif (foto wajib ber-GPS); matikan GPS di setelan → pesan "Lokasi GPS belum didapat…"; nyalakan lagi → titik diterima | Unit `land-survey` (izin ditolak); E2E J+K (geolokasi emulasi) | Ya | — |
+| D18 | Akurasi GPS | Catat akurasi (±m) yang tampil di layar vs kondisi: terbuka, bawah pohon, dekat bangunan; laporan di luar lahan > 5 m ditolak di perangkat & server | Unit geofence; E2E J+K | Ya | — |
+| D19 | Kamera saat aplikasi ke latar belakang | Buka kamera → pindah ke aplikasi lain 10–30 dtk → kembali: pratinjau **tidak boleh** beku dengan tombol Jepret aktif. Harus tampil "Kamera terputus…" + buka ulang, **atau** pratinjau tetap hidup. Catat perilaku per perangkat | E2E `camera-lifecycle.spec.ts` (penghentian track DISIMULASIKAN) | Ya | — |
+| D20 | Survei poligon: layar mati / latar belakang / muat ulang | Saat merekam keliling: layar mati 1 menit, pindah aplikasi, lalu muat ulang halaman → titik yang sudah terekam pulih dari draf; tombol "Hapus" per titik & "Hapus semua" berfungsi; luas dihitung server | Unit `land-offline`, `land-track`; E2E F2 (emulasi) | Ya | — |
+| D21 | Simpan lahan & muat ulang | Setelah kirim ukuran: muat ulang → status "Menunggu verifikasi", poligon tampil di peta; tidak ada lahan ganda | E2E F2, G2 | Ya | — |
+| D22 | Wizard petani/lahan/unit dimuat ulang di tengah | Isi setengah jalan lalu muat ulang → **saat ini isian HILANG** (wizard ini belum punya draf; temuan UX-01 audit). Catat dampaknya di lapangan | — (temuan terbuka) | Ya | — |
 
 > Prosedur eksekusi, instrumentasi (Dashboard → Uji Lapangan → Diagnostik Perangkat), dan lembar hasil: `docs/ANDROID-FIELD-VALIDATION.md`, `docs/field/android-results-template.csv`.
 
-## Status saat ini (2026-12-04)
+## Status saat ini (diperbarui 2026-12-06)
+
+> 2026-12-06: ditemukan & diperbaiki lewat emulasi (D19) — bila track kamera berhenti, tombol Jepret tetap aktif dan **bingkai beku terunggah** dengan waktu/GPS baru (terbukti: tes `camera-lifecycle.spec.ts` gagal pada kode lama, 1 unggahan tercatat). Kini jepret ditolak dan kamera diminta dibuka ulang. Perilaku di Android fisik **belum diuji**.
 
 | Kategori | Butir |
 |---|---|
-| Otomatis (bukan perangkat) | D1–D6, D8–D14 sebagian |
+| Otomatis (bukan perangkat) | D1–D6, D8–D14, D17–D21 sebagian (emulasi Chromium) |
 | Manual di perangkat | **Belum dilakukan sama sekali** |
-| Belum diuji sama sekali | D7, D15 |
+| Belum diuji sama sekali | D7, D15, D16 |
 | Hasil lapangan nyata | **Tidak ada** |
 
 ## Pelaporan hasil

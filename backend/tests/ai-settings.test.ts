@@ -123,3 +123,32 @@ test("AGEN DATA PETANI: muatan hanya struktur (tanpa nama/NIK/telepon/alamat); o
   const pr = farmerAiReviews(w.d, w.c1, s.f.id).progress!; assert.equal(pr.status, "succeeded"); assert.equal(pr.output!.trend, "stabil");
   assert.equal(code(() => requestFarmerAiReview(w.d, w.c1, f.id, "lain")), "VALIDATION");
 });
+
+// UJI KONEKSI (transport TIRUAN — memverifikasi logika diagnosis, BUKAN bukti koneksi produksi).
+test("AI-TEST-DIAG: uji koneksi = 1 permintaan tanpa retry + batas token; tahap diagnosis per galat; tanpa API key di hasil/audit", async () => {
+  const cases: { name: string; status?: number; body?: string; throws?: boolean; failed: string | null; ok: boolean }[] = [
+    { name: "berhasil", status: 200, body: JSON.stringify({ model: "m-1", choices: [{ message: { content: '{"ok":true,"note":"siap"}' } }], usage: { prompt_tokens: 9, completion_tokens: 4 } }), failed: null, ok: true },
+    { name: "jaringan", throws: true, failed: "reachable", ok: false },
+    { name: "kunci salah", status: 401, body: JSON.stringify({ error: { code: "invalid_api_key", message: "bad key" } }), failed: "auth", ok: false },
+    { name: "saldo habis", status: 402, body: JSON.stringify({ error: { code: "insufficient_balance", message: "x" } }), failed: "request", ok: false },
+    { name: "model tidak ada", status: 404, body: JSON.stringify({ error: { code: "model_not_found", message: "x" } }), failed: "model", ok: false },
+    { name: "gangguan server", status: 503, body: "{}", failed: "request", ok: false },
+    { name: "bukan JSON", status: 200, body: JSON.stringify({ model: "m-1", choices: [{ message: { content: "halo" } }] }), failed: "response", ok: false },
+  ];
+  for (const c of cases) {
+    resetJsonModeCache(); let calls = 0; const sent: { max_tokens?: number }[] = [];
+    const t: Transport = async (_u, init) => { calls++; sent.push(JSON.parse(init.body)); if (c.throws) throw new Error("getaddrinfo EAI_AGAIN"); return { status: c.status!, headers: { get: (n: string) => (n === "x-request-id" ? "req-uji-1" : null) }, text: async () => c.body! }; };
+    const cfg = loadConfig({ ...process.env, ...NO_ENV_AI, NODE_ENV: "test" }).ai;
+    const w = await makeWorld({ env: NO_ENV_AI, provider: new OpenAiProvider({ ...cfg, maxRetries: 3 }, t, async () => undefined) });
+    saveAiChannel(w.d, w.sa, "text", TEXT);
+    const r = await testAiChannel(w.d, w.sa, "text") as { ok: boolean; real: boolean; stages: { key: string; status: string }[] };
+    assert.equal(r.ok, c.ok, c.name); assert.equal(r.real, true, "provider OpenAI-compatible = jalur nyata");
+    const failed = r.stages.find((s) => s.status === "fail")?.key ?? null; assert.equal(failed, c.failed, `${c.name}: ${JSON.stringify(r.stages)}`);
+    if (c.ok) assert.ok(r.stages.every((s) => s.status === "ok"));
+    // tanpa retry: 503/jaringan tetap 1 panggilan (mode JSON hanya berganti pada HTTP 400)
+    assert.equal(calls, 1, `${c.name}: ${calls} panggilan`); assert.ok(sent[0]!.max_tokens! <= 1024, "batas token uji");
+    assert.ok(!(JSON.stringify(r) + JSON.stringify(q.all(w.d.db, "SELECT * FROM audit_logs"))).includes("RAHASIA"), "API key tidak bocor");
+  }
+  const fake = await makeWorld({ env: NO_ENV_AI, provider: new ScriptedProvider(defaultHandler) }); saveAiChannel(fake.d, fake.sa, "text", TEXT);
+  assert.equal((await testAiChannel(fake.d, fake.sa, "text") as { real: boolean }).real, false, "provider tiruan ditandai bukan koneksi nyata");
+});

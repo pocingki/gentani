@@ -1,6 +1,8 @@
 [Unit]
 Description=IPIT staging — pembaruan sertifikat TLS (Let's Encrypt webroot)
 After=docker.service
+# Gagal → alarm webhook (deploy/scripts/alert.sh).
+OnFailure=ipit-alert@%n.service
 
 [Service]
 Type=oneshot

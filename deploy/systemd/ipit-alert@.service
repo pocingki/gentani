@@ -1,0 +1,7 @@
+[Unit]
+Description=IPIT — kirim alarm karena unit %i gagal (dipanggil lewat OnFailure=)
+
+[Service]
+Type=oneshot
+# Kunci "unit:%i" sama dengan pemeriksaan monitor.sh → notifikasi PULIH terkirim saat unit kembali normal.
+ExecStart=/opt/ipit/deploy/scripts/alert.sh send unit:%i critical "unit %i GAGAL — periksa: journalctl -u %i -n 50"

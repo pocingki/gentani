@@ -115,3 +115,40 @@ test("DEPLOY-BASH: lib.sh menolak placeholder & berkas env hilang; log JSON vali
     assert.equal(r4.status, 0, r4.stderr); assert.equal(JSON.parse(r4.stdout.trim()).release, "rel1");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// ALARM (alert.sh) dengan webhook TIRUAN lokal — membuktikan logika dedup/cooldown/PULIH/gagal-kirim; BUKAN bukti kanal produksi aktif.
+test("DEPLOY-ALERT: alert.sh → webhook: terkirim, dedup + cooldown, eskalasi, PULIH, gagal kirim tidak menghentikan & dicoba ulang, URL rahasia tidak bocor", { skip: !bash && "bash tidak tersedia" }, async () => {
+  const { createServer } = await import("node:http"); const { spawn } = await import("node:child_process");
+  const got: Record<string, unknown>[] = []; let fail = false;
+  const srv = createServer((req, res) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => { if (fail) { res.statusCode = 500; res.end(); return; } got.push({ url: req.url, ...JSON.parse(b) }); res.end("ok"); }); });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r)); const port = (srv.address() as { port: number }).port;
+  const dir = mkdtempSync(join(tmpdir(), "ipit-alert-"));
+  try {
+    const env = join(dir, "compose.env");
+    const base = read("env/compose.env.example").replace(/app-staging\.CONTOH\.invalid/g, "app.uji-lokal.test").replace(/api-staging\.CONTOH\.invalid/g, "api.uji-lokal.test").replace(/^IPIT_ALERT_WEBHOOK_URL=.*$/m, "");
+    const setEnv = (extra: string) => writeFileSync(env, `${base}\n${extra}\n`);
+    setEnv(`IPIT_ALERT_WEBHOOK_URL=http://localhost:${port}/hook?token=RAHASIA-WEBHOOK-123\nIPIT_ALERT_COOLDOWN_MIN=60`);
+    const script = join(DEPLOY, "scripts", "alert.sh").replace(/\\/g, "/");
+    const run = (...args: string[]) => new Promise<{ status: number | null; out: string }>((resolve) => {
+      const p = spawn("bash", [script, ...args], { env: { ...process.env, IPIT_COMPOSE_ENV: env.replace(/\\/g, "/"), IPIT_STATE_DIR: dir.replace(/\\/g, "/") } });
+      let out = ""; p.stdout.on("data", (c) => (out += c)); p.stderr.on("data", (c) => (out += c)); p.on("close", (status) => resolve({ status, out }));
+    });
+    const all: string[] = []; const r = async (...a: string[]) => { const x = await run(...a); all.push(x.out); assert.equal(x.status, a[0] === "test" ? x.status : 0, x.out); return x; };
+    await r("send", "disk:/", "warn", "86% terpakai"); assert.equal(got.length, 1);
+    const p0 = got[0]!; assert.equal(p0.check, "disk:/"); assert.equal(p0.severity, "warn"); assert.equal(p0.kind, "alert"); assert.match(String(p0.text), /\[IPIT WARN\].*disk:\/: 86% terpakai/); assert.equal(p0.text, p0.content);
+    await r("send", "disk:/", "warn", "86% terpakai"); assert.equal(got.length, 1, "alarm sama dalam cooldown tidak dikirim ulang");
+    await r("send", "disk:/", "critical", "91% terpakai"); assert.equal(got.length, 2, "eskalasi selalu dikirim"); assert.equal(got[1]!.severity, "critical");
+    await r("send", "disk:/", "ok", "70%"); assert.equal(got.length, 3); assert.equal(got[2]!.kind, "resolved"); assert.match(String(got[2]!.text), /\[IPIT PULIH\]/);
+    await r("send", "disk:/", "ok", "70%"); assert.equal(got.length, 3, "ok tanpa alarm aktif → tidak ada kiriman");
+    fail = true; const f = await r("send", "backup-age", "critical", "30 jam"); assert.match(f.out, /GAGAL kirim/); assert.equal(got.length, 3);
+    assert.equal(JSON.parse(readFileSync(join(dir, "alerts", "last-delivery.json"), "utf8")).delivered, false);
+    fail = false; await r("send", "backup-age", "critical", "30 jam"); assert.equal(got.length, 4, "gagal kirim → dicoba ulang pada pemeriksaan berikutnya (tidak tertahan cooldown)");
+    const t = await r("test"); assert.equal(t.status, 0, t.out); assert.equal(got[4]!.kind, "test");
+    const st = await r("status"); assert.match(st.out, /"delivered":true/); assert.match(st.out, /aktif: backup-age critical/);
+    setEnv(`IPIT_ALERT_WEBHOOK_URL=http://localhost:${port}/botX/sendMessage\nIPIT_ALERT_FORMAT=telegram\nIPIT_ALERT_TELEGRAM_CHAT_ID=-100123`);
+    await r("send", "app", "critical", "HTTP 502"); assert.equal(got[5]!.chat_id, "-100123"); assert.match(String(got[5]!.text), /\[IPIT CRITICAL\].*app: HTTP 502/);
+    setEnv(""); const none = await r("test"); assert.equal(none.status, 2, none.out); assert.match(none.out, /belum diisi/);
+    assert.ok(all.every((o) => !o.includes("RAHASIA-WEBHOOK")), "URL/token webhook tidak pernah dicetak");
+    assert.ok(!readFileSync(join(dir, "alerts", "last-delivery.json"), "utf8").includes("RAHASIA"));
+  } finally { srv.close(); rmSync(dir, { recursive: true, force: true }); }
+});

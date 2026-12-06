@@ -1,5 +1,6 @@
 // Abstraksi provider AI. Model TIDAK di-hardcode: dibaca dari konfigurasi per task.
 import type { Config, AiTask } from "../config";
+import { log } from "../log";
 
 export type AiImage = { mime: string; base64: string };
 export type AiRequest = {
@@ -8,10 +9,11 @@ export type AiRequest = {
   /** Alamat API + kunci per kanal (Pengaturan AI). Tanpa ini dipakai OPENAI_BASE_URL/OPENAI_API_KEY dari env. */
   endpoint?: { baseUrl: string; apiKey: string };
 };
-export type AiResponse = { json: unknown; rawText: string; model: string; inputTokens: number | null; outputTokens: number | null; latencyMs: number; attempts: number };
+export type AiResponse = { json: unknown; rawText: string; model: string; inputTokens: number | null; outputTokens: number | null; latencyMs: number; attempts: number; requestId?: string | null };
 export type AiErrorKind = "timeout" | "rate_limit" | "http" | "network" | "invalid_json" | "refusal" | "not_configured";
 export class AiError extends Error {
-  constructor(public kind: AiErrorKind, message: string, public status?: number, public attempts = 1) { super(message); }
+  /** code = kode galat penyedia/gateway (mis. Helipod: insufficient_balance, key_spend_limit_reached, model_retired); requestId = header x-request-id. */
+  constructor(public kind: AiErrorKind, message: string, public status?: number, public attempts = 1, public code: string | null = null, public requestId: string | null = null) { super(message); }
 }
 export interface AiProvider { readonly name: string; complete(req: AiRequest): Promise<AiResponse>; }
 
@@ -26,6 +28,15 @@ export function strictSchema<T>(s: T): T {
   if (s && typeof s === "object") return Object.fromEntries(Object.entries(s as Record<string, unknown>).filter(([k]) => k !== "maxLength").map(([k, v]) => [k, strictSchema(v)])) as T;
   return s;
 }
+/** Galat format OpenAI `{error:{message,type,code}}` atau Anthropic `{type:"error",error:{type,message}}` → kode + pesan (tanpa isi prompt). */
+export function gatewayError(text: string): { code: string | null; message: string | null } {
+  try {
+    const e = (JSON.parse(text) as { error?: { code?: unknown; type?: unknown; message?: unknown } }).error;
+    const code = typeof e?.code === "string" ? e.code : typeof e?.type === "string" ? e.type : null;
+    return { code, message: typeof e?.message === "string" ? e.message.slice(0, 300) : null };
+  } catch { return { code: null, message: null }; }
+}
+
 /** Mode format respons, dicoba berurutan: gateway/model yang tidak mendukung json_schema strict menolak dengan HTTP 400. */
 export type JsonMode = "json_schema" | "json_object" | "prompt";
 const MODES: JsonMode[] = ["json_schema", "json_object", "prompt"];
@@ -66,6 +77,8 @@ export class OpenAiProvider implements AiProvider {
     const system = mode === "json_schema" ? req.system : `${req.system}\n\nKeluarkan SATU objek JSON saja (tanpa teks lain, tanpa markdown) yang memenuhi JSON Schema berikut:\n${JSON.stringify(req.jsonSchema)}`;
     const body = JSON.stringify({
       model: req.model,
+      // Model penalaran memakai token keluaran untuk berpikir; tanpa batas yang cukup jawaban bisa kosong (gateway memberi batas bawaan bila tidak dikirim).
+      max_tokens: this.cfg.maxTokens,
       messages: [{ role: "system", content: system }, { role: "user", content }],
       ...(mode === "json_schema" ? { response_format: { type: "json_schema", json_schema: { name: req.schemaName, strict: true, schema: strictSchema(req.jsonSchema) } } }
         : mode === "json_object" ? { response_format: { type: "json_object" } } : {}),
@@ -77,20 +90,23 @@ export class OpenAiProvider implements AiProvider {
       try {
         const res = await this.transport(`${baseUrl}/chat/completions`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` }, body, signal: ctl.signal });
         const text = await res.text();
+        const requestId = res.headers.get("x-request-id");
+        // Hanya metadata (tanpa isi prompt/jawaban): memudahkan penelusuran ke penyedia/gateway.
+        log(res.status >= 400 ? "warn" : "info", "ai-request", { requestId, model: req.model, task: req.task, status: res.status, mode, attempt, ms: Date.now() - started });
         if (res.status === 429 || res.status >= 500) {
-          const ra = Number(res.headers.get("retry-after"));
-          lastErr = new AiError(res.status === 429 ? "rate_limit" : "http", `Provider mengembalikan HTTP ${res.status}`, res.status, attempt);
+          const ra = Number(res.headers.get("retry-after")); const g = gatewayError(text);
+          lastErr = new AiError(res.status === 429 ? "rate_limit" : "http", `Provider mengembalikan HTTP ${res.status}${g.code ? ` (${g.code})` : ""}`, res.status, attempt, g.code, requestId);
           if (attempt <= max) { await this.sleep(Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 30000) : Math.min(500 * 2 ** (attempt - 1), 8000)); continue; }
           throw lastErr;
         }
-        if (res.status >= 400) throw new AiError("http", `Provider menolak permintaan (HTTP ${res.status})`, res.status, attempt);
+        if (res.status >= 400) { const g = gatewayError(text); throw new AiError("http", `Provider menolak permintaan (HTTP ${res.status}${g.code ? ` ${g.code}` : ""})${g.message ? `: ${g.message}` : ""}`, res.status, attempt, g.code, requestId); }
         let parsed: { choices?: { message?: { content?: string; refusal?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number }; model?: string };
         try { parsed = JSON.parse(text); } catch { throw new AiError("invalid_json", "Respons provider bukan JSON.", res.status, attempt); }
         const msg = parsed.choices?.[0]?.message;
         if (msg?.refusal) throw new AiError("refusal", "Provider menolak menjawab.", res.status, attempt);
         const raw = msg?.content ?? "";
         let json: unknown; try { json = mode === "json_schema" ? JSON.parse(raw) : extractJson(raw); } catch { throw new AiError("invalid_json", "Keluaran model bukan JSON valid.", res.status, attempt); }
-        return { json, rawText: raw, model: parsed.model ?? req.model, inputTokens: parsed.usage?.prompt_tokens ?? null, outputTokens: parsed.usage?.completion_tokens ?? null, latencyMs: Date.now() - started, attempts: attempt };
+        return { json, rawText: raw, model: parsed.model ?? req.model, inputTokens: parsed.usage?.prompt_tokens ?? null, outputTokens: parsed.usage?.completion_tokens ?? null, latencyMs: Date.now() - started, attempts: attempt, requestId };
       } catch (e) {
         if (e instanceof AiError) { if (e.kind === "rate_limit" || (e.kind === "http" && (e.status ?? 0) >= 500)) { if (attempt > max) throw e; continue; } throw e; }
         const aborted = (e as { name?: string }).name === "AbortError";

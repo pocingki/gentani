@@ -36,6 +36,7 @@
     "keys:rotate": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts keys-rotate",
     "keys:fingerprint": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts keys-fingerprint",
     "ai:live": "tsx --tsconfig tsconfig.json scripts/ai-live-validation.ts",
+    "ai:helipod": "tsx --tsconfig tsconfig.json scripts/helipod-smoke.ts",
     "pilot:preflight": "tsx --tsconfig tsconfig.json src/maintenance-cli.ts pilot-preflight",
     "pilot:load": "tsx --tsconfig tsconfig.json scripts/pilot-load.ts",
     

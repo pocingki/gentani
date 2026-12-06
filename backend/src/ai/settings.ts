@@ -122,7 +122,14 @@ export async function testAiChannel(d: Deps, user: User | null, ch: string) {
     audit(d.db, u, "ai.settings.test", "ai_settings", c, { ok: true, model: r.model, latencyMs: r.latencyMs }, d.now());
     return { ok: true, message: `Terhubung. Model ${r.model} menjawab dalam ${(r.latencyMs / 1000).toFixed(1)} detik.`, model: r.model, latencyMs: r.latencyMs };
   } catch (e) {
-    const m = e instanceof AiError ? (e.status === 401 || e.status === 403 ? "API key ditolak penyedia (401/403). Periksa API key." : e.status === 404 ? "Alamat API atau nama model tidak ditemukan (404)." : e.kind === "timeout" ? "Penyedia tidak menjawab (timeout)." : e.kind === "network" ? "Tidak dapat menghubungi alamat API." : e.kind === "invalid_json" ? "Terhubung, tetapi model tidak menjawab dalam format JSON. Coba model lain." : `Gagal: ${e.message}`) : `Gagal: ${(e as Error).message}`;
+    const GW: Record<string, string> = {
+      insufficient_balance: "Saldo AI di penyedia habis. Isi ulang saldo lalu coba lagi.",
+      key_spend_limit_reached: "API key sudah mencapai batas pengeluaran bulanannya. Naikkan batas atau pakai key lain.",
+      model_not_found: "Nama model tidak dikenal atau tidak diizinkan untuk API key ini.",
+      model_retired: `Model sudah dihentikan penyedia${e instanceof AiError && e.message.includes(": ") ? ` — ${e.message.split(": ").slice(1).join(": ")}` : ""}. Ganti nama model.`,
+      invalid_api_key: "API key ditolak penyedia. Periksa API key.",
+    };
+    const m = e instanceof AiError && e.code && GW[e.code] ? GW[e.code]! : e instanceof AiError ? (e.status === 401 || e.status === 403 ? "API key ditolak penyedia (401/403). Periksa API key." : e.status === 404 ? "Alamat API atau nama model tidak ditemukan (404)." : e.kind === "timeout" ? "Penyedia tidak menjawab (timeout)." : e.kind === "network" ? "Tidak dapat menghubungi alamat API." : e.kind === "invalid_json" ? "Terhubung, tetapi model tidak menjawab dalam format JSON. Coba model lain." : `Gagal: ${e.message}`) : `Gagal: ${(e as Error).message}`;
     audit(d.db, u, "ai.settings.test", "ai_settings", c, { ok: false, error: m }, d.now());
     return { ok: false, message: m };
   }

@@ -80,6 +80,27 @@ test("AI-PROVIDER: gateway yang menolak json_schema (400) → json_object → JS
   await assert.rejects(new OpenAiProvider(cfg, t, async () => {}).complete({ ...req, endpoint: undefined }), /API key AI belum diatur/);
 });
 
+test("AI-PROVIDER gateway (Helipod): max_tokens dikirim (model penalaran); x-request-id dicatat; kode galat gateway → pesan jelas, 402/403 tidak diulang", async () => {
+  resetJsonModeCache(); const bodies: Record<string, unknown>[] = []; let status = 200; let errBody = "";
+  const t: Transport = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return status === 200
+      ? { status: 200, headers: { get: (n: string) => (n === "x-request-id" ? "req-uji-1" : null) }, text: async () => JSON.stringify({ model: "deepseek-v4.1-flash", choices: [{ message: { content: "{\"ok\":true}", reasoning_content: "berpikir..." } }] }) } as never
+      : { status, headers: { get: (n: string) => (n === "x-request-id" ? "req-uji-2" : null) }, text: async () => errBody } as never;
+  };
+  const cfg = loadConfig({ NODE_ENV: "test", AI_PROVIDER: "none", AI_MAX_TOKENS: "6000" }).ai; assert.equal(cfg.maxTokens, 6000);
+  assert.equal(loadConfig({ NODE_ENV: "test", AI_PROVIDER: "none" }).ai.maxTokens, 8000, "bawaan cukup untuk penalaran");
+  const prov = new OpenAiProvider(cfg, t, async () => {});
+  const req = { task: "report" as const, model: "deepseek-v4.1-flash", system: "S", user: "U", schemaName: "x", jsonSchema: { type: "object" }, timeoutMs: 500, endpoint: { baseUrl: "https://ai.helipod.io/v1", apiKey: "hel_ai_uji12345" } };
+  const r = await prov.complete(req);
+  assert.deepEqual(r.json, { ok: true }, "jawaban dari content, bukan reasoning_content"); assert.equal(r.requestId, "req-uji-1"); assert.equal(bodies[0]!.max_tokens, 6000);
+  for (const [st, code] of [[402, "insufficient_balance"], [403, "key_spend_limit_reached"]] as const) {
+    status = st; errBody = JSON.stringify({ error: { message: "x", type: "billing", code } }); bodies.length = 0;
+    const e = await prov.complete(req).catch((x) => x);
+    assert.equal(e.code, code); assert.equal(e.requestId, "req-uji-2"); assert.equal(bodies.length, 1, `${st} tidak diulang`);
+  }
+});
+
 test("AGEN DATA PETANI: muatan hanya struktur (tanpa nama/NIK/telepon/alamat); otomatis saat petani dibuat; hasil tersimpan; ringkasan perkembangan sesuai permintaan", async () => {
   const p = new ScriptedProvider(defaultHandler); const w = await makeWorld({ env: NO_ENV_AI, provider: p });
   saveAiChannel(w.d, w.sa, "text", TEXT); saveAiChannel(w.d, w.sa, "image", IMG);

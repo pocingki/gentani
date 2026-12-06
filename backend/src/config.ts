@@ -41,6 +41,7 @@ export type Config = {
     /** Tarif USD per 1 juta token (input/output) per task. Kosong = biaya tidak dihitung (NULL), tidak dikarang. */
     pricing: Partial<Record<AiTask, { inPerM: number; outPerM: number }>>;
     sendImages: boolean;
+    maxTokens: number;
   };
   /** Retensi dalam hari. null = tidak ada penghapusan otomatis untuk kategori itu. */
   retentionDays: { aiResults: number | null; attachments: number | null; sessions: number | null; idempotency: number | null;
@@ -140,6 +141,8 @@ export function loadConfig(e: Record<string, string | undefined> = process.env, 
       provider, apiKey, baseUrl: (e.OPENAI_BASE_URL ?? "https://api.openai.com/v1").replace(/\/$/, ""),
       models: { report: m("REPORT"), photo: m("PHOTO"), consistency: m("CONSISTENCY"), reward: m("REWARD") },
       timeoutMs: num(e.AI_TIMEOUT_MS, 60000), maxRetries: num(e.AI_MAX_RETRIES, 2), pricing,
+      /** Batas token keluaran per permintaan (termasuk token penalaran). */
+      maxTokens: Math.min(128_000, Math.max(256, num(e.AI_MAX_TOKENS, 8000))),
       sendImages: (e.AI_SEND_IMAGES ?? "true") !== "false",
     },
     retentionDays: {

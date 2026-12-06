@@ -152,3 +152,12 @@ test("DEPLOY-ALERT: alert.sh → webhook: terkirim, dedup + cooldown, eskalasi, 
     assert.ok(!readFileSync(join(dir, "alerts", "last-delivery.json"), "utf8").includes("RAHASIA"));
   } finally { srv.close(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+// Skrip dipanggil langsung (monitor.sh → alert.sh, backup.sh → offsite.sh, systemd ExecStart): wajib executable di git.
+// Kejadian 2026-12-06: skrip baru dibuat di Windows tersimpan 100644 → "alert.sh gagal dijalankan" di VPS.
+const git = spawnSync("git", ["ls-files", "-s", "deploy/scripts"], { cwd: join(DEPLOY, ".."), encoding: "utf8" });
+test("DEPLOY-EXEC: setiap skrip deploy/scripts/*.sh (kecuali lib.sh) executable di git (100755)", { skip: git.status !== 0 && "git tidak tersedia" }, () => {
+  const rows = git.stdout.trim().split(/\r?\n/).map((l) => { const [mode, , , path] = l.split(/\s+/); return { mode, path: path! }; }).filter((r) => r.path.endsWith(".sh"));
+  assert.ok(rows.length >= 15, "semua skrip terdaftar");
+  for (const r of rows) if (!r.path.endsWith("/lib.sh")) assert.equal(r.mode, "100755", `${r.path} harus executable (git update-index --chmod=+x)`);
+});

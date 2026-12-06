@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { ClipboardCheck, ClipboardList, Contact, History, KeyRound, MapPinned, ScanSearch, Sprout, TriangleAlert, UserPlus, Users, UsersRound } from "lucide-react";
 import { dashboardService } from "@/services/ipit/dashboard";
 import { formatNumber } from "@/features/ipit/dashboard/format";
@@ -14,6 +15,7 @@ const B = "/ipit/dashboard";
 /** Dashboard Nasional — HANYA Super Admin (server: dashboard:national). Seluruh provinsi, akun, verifikasi, reward, kesiapan. */
 export function NationalDashboard() {
   const { result, retry } = useServerData(() => dashboardService.getNational());
+  const [focus, setFocus] = useState<string | null>(null);
   if (result === null) return <Loading what="dasbor nasional" />;
   if (result.kind !== "ok") return <LoadFailed result={result} onRetry={retry} what="Dasbor nasional" />;
   const { totals: t, byProvince, accounts, provincesWithoutAdmin, generatedAt } = result.data;
@@ -37,9 +39,10 @@ export function NationalDashboard() {
         { label: "Pendaftaran menunggu", value: t.registrationsPending, icon: UserPlus, href: `${B}/pendaftaran`, tone: "warn" },
       ]} />
 
-      <NationalLandMap />
+      <NationalLandMap focus={focus} onClearFocus={() => setFocus(null)} />
 
       <Section id="nat-prov" title="Rincian per provinsi">
+        <p className="mb-2 text-sm text-muted">Klik nama provinsi untuk menampilkan poligon lahan terverifikasinya di peta.</p>
         {byProvince.length === 0 ? <EmptyState title="Belum ada data provinsi">Provinsi muncul setelah ada petani, akun, atau pendaftaran di provinsi tersebut.</EmptyState> : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[48rem] text-left text-sm">
@@ -58,8 +61,13 @@ export function NationalDashboard() {
               </thead>
               <tbody className="divide-y divide-mist">
                 {byProvince.map((p) => (
-                  <tr key={p.province}>
-                    <td className="py-2 pr-3"><Link href={`${B}/provinsi?province=${encodeURIComponent(p.province)}`} className="font-semibold text-leaf hover:underline">{p.province}</Link></td>
+                  <tr key={p.province} className={focus === p.province ? "bg-[#fff4e5]" : undefined}>
+                    <td className="py-2 pr-3">
+                      <button type="button" aria-pressed={focus === p.province} data-testid="province-focus"
+                        onClick={() => { setFocus(p.province); document.getElementById("nat-map")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
+                        className="text-left font-semibold text-leaf hover:underline">{p.province}<span className="sr-only"> — tampilkan di peta</span></button>
+                      <Link href={`${B}/provinsi?province=${encodeURIComponent(p.province)}`} className="ml-2 text-xs text-muted hover:text-leaf hover:underline">Dasbor<span className="sr-only"> provinsi {p.province}</span></Link>
+                    </td>
                     <td className={`py-2 pr-3 text-right ${p.provincialAdmins === 0 ? "font-semibold text-[#a3471c]" : ""}`}>{formatNumber(p.provincialAdmins)}</td>
                     <td className="py-2 pr-3 text-right">{formatNumber(p.companionsActive)}</td>
                     <td className="py-2 pr-3 text-right">{formatNumber(p.farmers)}</td>

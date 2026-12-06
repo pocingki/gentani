@@ -60,6 +60,8 @@ async function shoot(page: Page, scope: import("@playwright/test").Locator = pag
   // Geolokasi emulasi Chromium kadang tidak menjawab permintaan baru setelah banyak perubahan posisi: kirim ulang posisi setelah kamera terbuka.
   await page.context().setGeolocation({ latitude: -6.8995, longitude: 107.6005, accuracy: 4 });
   await expect(scope.getByTestId("camera-shutter")).toBeEnabled({ timeout: 15_000 });
+  // Kamera palsu Chromium: beri waktu beberapa frame agar jepretan tidak identik dengan jepretan sebelumnya (server menolak foto ganda).
+  await page.waitForTimeout(800);
   await scope.getByTestId("camera-shutter").click();
   await expect(scope.getByTestId("camera-shutter")).toHaveCount(0, { timeout: 10_000 });
 }
@@ -259,6 +261,7 @@ test("H+I. daftarkan unit usaha terhubung ke lahan petani → detail; tambah kom
   await shoot(page, page.getByTestId("camera-photos"));
   await page.getByRole("button", { name: /^Simpan/ }).click();
   await expect(page.locator("#unit-done-title")).toContainText("server", { timeout: 20_000 });
+  await expect(page.getByText(/foto unit usaha gagal diunggah/)).toHaveCount(0);
   await page.getByRole("link", { name: /Lihat detail dan tambah komoditas/ }).click();
   await expect(page).toHaveURL(/\/ipit\/dashboard\/unit-usaha\/(?!tambah)[^/]+$/, { timeout: 20_000 });
   state.unitId = decodeURIComponent(page.url().split("/").pop()!);

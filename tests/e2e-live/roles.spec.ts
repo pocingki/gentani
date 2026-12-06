@@ -28,7 +28,7 @@ test("Super Admin: login → Dashboard Nasional; menu nasional lengkap termasuk 
   await expect(page).toHaveURL(/\/ipit\/dashboard\/nasional$/, { timeout: 20_000 });
   await expect(page.getByRole("heading", { name: "Dashboard Nasional" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Rincian per provinsi" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Provinsi Demo" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Provinsi Demo — tampilkan di peta/ })).toBeVisible();
   // Peta seluruh Indonesia + lahan terverifikasi
   await expect(page.getByRole("heading", { name: "Peta lahan terverifikasi" })).toBeVisible();
   await expect(page.getByTestId("national-land-summary")).toContainText("lahan terverifikasi", { timeout: 15_000 });
@@ -40,7 +40,14 @@ test("Super Admin: login → Dashboard Nasional; menu nasional lengkap termasuk 
   expect(h).not.toContain("/ipit/dashboard/lapangan");
   expect((await api(page, "/ipit/dashboard/national")).status()).toBe(200);
   // Super Admin dapat membuka satu provinsi dari tabel nasional
-  await page.getByRole("link", { name: "Provinsi Demo" }).click();
+  // Klik nama provinsi → peta di atas menyorot & memperbesar ke lahan terverifikasi provinsi itu
+  await page.getByRole("button", { name: /^Provinsi Demo — tampilkan di peta/ }).click();
+  await expect(page.getByTestId("map-focus")).toContainText("Provinsi Demo");
+  await expect(page.getByRole("button", { name: /^Provinsi Demo — tampilkan di peta/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Tampilkan seluruh Indonesia" }).click();
+  await expect(page.getByTestId("map-focus")).toHaveCount(0);
+  // Tautan "Dasbor" tetap membuka dasbor provinsi
+  await page.getByRole("link", { name: "Dasbor provinsi Provinsi Demo" }).click();
   await expect(page.getByRole("heading", { name: "Dashboard Provinsi Provinsi Demo" })).toBeVisible();
   await denied(page, "/ipit/dashboard/lapangan");
 });

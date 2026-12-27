@@ -13,6 +13,7 @@ import {
   ScanSearch,
   Smartphone,
   Sprout,
+  Store,
   UserCog,
   UserPlus,
   Users,
@@ -62,7 +63,8 @@ const notifikasi = item("Notifikasi", "notifikasi", Bell, "Pemberitahuan dari se
 const profil = item("Profil dan Pengaturan", "profil", UserCog, "Data akun dari server dan penggantian kata sandi.");
 const keamanan = item("Keamanan Akun (MFA)", "keamanan", KeyRound, "Aplikasi autentikator (TOTP) dan kode pemulihan.");
 const banding = item("Banding", "banding", Gavel, "Keberatan atas laporan atau reward yang ditolak dan nominal reward; diputus peninjau independen.");
-const akun: NavGroup = { id: "akun", label: "Akun", items: [notifikasi, keamanan, profil] };
+const marketplace = item("Marketplace", "marketplace", Store, "TaniPasar: layanan terpisah untuk memesan jasa dan sarana tani bagi petani dampingan; masuk memakai akun ini.");
+const akun: NavGroup = { id: "akun", label: "Akun", items: [notifikasi, keamanan, profil, marketplace] };
 
 export const ROLE_NAV: Record<IpitRole, NavGroup[]> = {
   super_admin: [
@@ -202,6 +204,7 @@ export const ROUTE_RULES: { pattern: RegExp; roles: readonly IpitRole[] }[] = [
   { pattern: new RegExp(seg("notifikasi")), roles: ALL },
   { pattern: new RegExp(seg("keamanan")), roles: ALL },
   { pattern: new RegExp(seg("profil")), roles: ALL },
+  { pattern: new RegExp(seg("marketplace")), roles: ALL },
 ];
 
 /** Boleh membuka halaman ini? DEFAULT-DENY (peran tak dikenal atau rute tak terdaftar). Profil selalu terbuka untuk sesi aktif. */

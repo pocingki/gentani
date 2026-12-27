@@ -18,6 +18,8 @@ export type Config = {
   /** true bila keyring berasal dari kunci sementara per proses (dev/test tanpa DATA_ENC_KEYS). */
   ephemeralDataKey: boolean;
   sessionTtlHours: number;
+  /** TaniPasar (marketplace terpisah): asal publik + rahasia HMAC bersama untuk token SSO. null = menu Marketplace nonaktif. */
+  marketplace: { url: string; ssoSecret: Buffer } | null;
   corsOrigins: string[];
   cookieSecure: boolean;
   /** true = percaya entri TERAKHIR X-Forwarded-For (hanya bila di belakang reverse proxy tepercaya yang menambahkannya). */
@@ -168,6 +170,7 @@ export function loadConfig(e: Record<string, string | undefined> = process.env, 
     nikEncKey, hmacKey, keyring, ephemeralDataKey,
     sessionTtlHours: num(e.SESSION_TTL_HOURS, 12),
     corsOrigins: (e.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+    marketplace: marketplaceConfig(e, readFile, prod),
     cookieSecure: prod,
     trustProxy: e.TRUST_PROXY === "true",
     signedUrlTtlSec: num(e.SIGNED_URL_TTL_SEC, 300),
@@ -207,4 +210,17 @@ export function loadConfig(e: Record<string, string | undefined> = process.env, 
       return { driver, s3: driver === "s3" ? loadS3Config(e, "S3_", readFile, prod) : null, backupFilesMode: mode };
     })(),
   };
+}
+
+/** TANIPASAR_URL + TANIPASAR_SSO_SECRET(_FILE). Keduanya kosong = nonaktif; produksi: https dan rahasia lewat berkas. */
+export function marketplaceConfig(e: Record<string, string | undefined>, readFile: (p: string) => string, prod: boolean): Config["marketplace"] {
+  const url = e.TANIPASAR_URL?.trim().replace(/\/$/, "");
+  const secret = readSecret(e, "TANIPASAR_SSO_SECRET", readFile);
+  if (!url && !secret) return null;
+  if (!url || !secret) throw new Error("TANIPASAR_URL dan TANIPASAR_SSO_SECRET(_FILE) wajib diisi bersamaan");
+  if (!/^https?:\/\/[^/]+$/.test(url)) throw new Error("TANIPASAR_URL harus berupa origin, mis. https://pasar.gentani.id");
+  if (prod && !url.startsWith("https://")) throw new Error("Produksi: TANIPASAR_URL wajib https");
+  if (prod && e.TANIPASAR_SSO_SECRET?.trim()) throw new Error("Produksi: rahasia TaniPasar wajib lewat berkas (TANIPASAR_SSO_SECRET_FILE)");
+  if (Buffer.byteLength(secret) < 32) throw new Error("TANIPASAR_SSO_SECRET minimal 32 karakter");
+  return { url, ssoSecret: Buffer.from(secret, "utf8") };
 }

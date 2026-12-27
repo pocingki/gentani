@@ -40,6 +40,7 @@ import * as PL from "./pilot";
 import * as NT from "./notifications";
 import * as MFA from "./mfa";
 import * as MEM from "./membership";
+import { marketplaceSso } from "./marketplace";
 import { startAnchorScheduler } from "./anchor";
 import { FileIntegrityError, isEncryptedStore, storageErrorText } from "./storage";
 
@@ -140,6 +141,11 @@ export function buildRouter(d: Deps) {
   r.get("/ipit/membership/me/photo", async (c) => {
     const f = await MEM.memberPhotoFile(d, c.user);
     return { raw: f.data, contentType: f.mime, headers: { "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; sandbox" } };
+  });
+  // Marketplace TaniPasar (layanan terpisah): token SSO singkat untuk anggota yang sedang login.
+  r.post("/ipit/marketplace/sso", (c) => {
+    if (c.user && !limiter.allow(`marketplace-sso:${c.user.id}`, 20, 60_000)) throw new HttpError(429, "RATE_LIMITED", "Terlalu sering. Coba lagi sebentar lagi.");
+    return { json: marketplaceSso(d, c.user) };
   });
   r.get("/ipit/membership/verify/:token", (c) => {
     if (!limiter.allow(`kta-verify:${c.ip}`, 30)) throw new HttpError(429, "RATE_LIMITED", "Terlalu banyak permintaan. Coba lagi sebentar.");

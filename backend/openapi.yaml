@@ -145,6 +145,16 @@ paths:
         "200": { description: OK }
         "404": { $ref: "#/components/responses/Err" }
         "429": { $ref: "#/components/responses/Err" }
+  /ipit/marketplace/sso:
+    post:
+      tags: [Auth]
+      summary: "Masuk ke TaniPasar (marketplace terpisah). Mengembalikan { url, expiresInSec }: url = TANIPASAR_URL/sso#t=<token HMAC 120 detik> berisi nomor anggota, nama, peran, provinsi, dan petani dampingan aktif (nama, lahan, luas ha, kabupaten). Tanpa NIK/telepon/alamat. 503 MARKETPLACE_OFF bila belum dikonfigurasi. Rate-limit 20/menit per pengguna."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "429": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /ipit/auth/mfa:
     get:
       tags: [Auth]

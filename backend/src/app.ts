@@ -39,6 +39,7 @@ import * as DB_ from "./dashboards";
 import * as PL from "./pilot";
 import * as NT from "./notifications";
 import * as MFA from "./mfa";
+import * as MEM from "./membership";
 import { startAnchorScheduler } from "./anchor";
 import { FileIntegrityError, isEncryptedStore, storageErrorText } from "./storage";
 
@@ -129,6 +130,21 @@ export function buildRouter(d: Deps) {
     const res = await login(d.db, d.cfg, id, pw, d.now()); return { json: { token: res.token, expiresAt: res.expiresAt, user: sessionView(res.user) } };
   }, { public: true });
   r.get("/ipit/auth/session", (c) => { if (!c.user) throw new HttpError(401, "UNAUTHENTICATED", "Sesi Anda telah berakhir. Silakan login kembali."); return { json: sessionView(c.user) }; });
+  // ---- Keanggotaan GENTANI (KTA): setiap akun = anggota. Foto KTA hanya untuk pemiliknya; verifikasi QR publik bertoken acak.
+  r.get("/ipit/membership/me", (c) => ({ json: MEM.myCard(d, c.user, c.query.get("origin")) }));
+  r.post("/ipit/membership/me/photo", async (c) => {
+    if (c.user && !limiter.allow(`kta-photo:${c.user.id}`, 10, 15 * 60_000)) throw new HttpError(429, "RATE_LIMITED", "Terlalu sering mengganti foto. Coba lagi nanti.");
+    return { status: 201, json: await MEM.uploadMemberPhoto(d, c.user, singleFile(c)) };
+  });
+  r.del("/ipit/membership/me/photo", async (c) => ({ json: await MEM.deleteMemberPhoto(d, c.user) }));
+  r.get("/ipit/membership/me/photo", async (c) => {
+    const f = await MEM.memberPhotoFile(d, c.user);
+    return { raw: f.data, contentType: f.mime, headers: { "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; sandbox" } };
+  });
+  r.get("/ipit/membership/verify/:token", (c) => {
+    if (!limiter.allow(`kta-verify:${c.ip}`, 30)) throw new HttpError(429, "RATE_LIMITED", "Terlalu banyak permintaan. Coba lagi sebentar.");
+    return { json: MEM.verifyMember(d, c.params.token!) };
+  }, { public: true });
   r.post("/ipit/auth/password", async (c) => {
     if (c.user && !limiter.allow(`pw:${c.user.id}`, 5, 15 * 60_000)) throw new HttpError(429, "RATE_LIMITED", "Terlalu banyak percobaan. Coba lagi nanti.");
     return { json: await changePassword(d.db, c.user, tokenOf(c.req), obj(c.body), d.now()) };

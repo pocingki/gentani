@@ -3,6 +3,7 @@
 // dokumen diperiksa dari ISI berkas dan disimpan terenkripsi di penyimpanan privat. Validasi memakai modul frontend yang sama (validation.ts).
 // Keputusan pendaftaran (setujui/perbaiki/tolak/buka kembali) oleh Super Admin & Admin Provinsi; cek status & perbaikan publik — lihat bagian bawah.
 import type { Deps } from "./types";
+import { ensureMember } from "./membership";
 import { q, tx } from "./db";
 import { hashPassword, hmac, maskNik, uuid } from "./crypto";
 import { audit } from "./audit";
@@ -190,6 +191,7 @@ export async function decideRegistration(d: Deps, user: User | null, id: string,
       if (q.one(d.db, "SELECT 1 FROM users WHERE email = ?", email)) throw conflict("EMAIL_IN_USE", "Email pendaftar sudah dipakai akun lain.");
       accountId = uuid();
       q.run(d.db, "INSERT INTO users(id,email,name,password_hash,role,province,review_limit_idr,created_at,activation_pending) VALUES (?,?,?,?,?,?,?,?,1)", accountId, email, r.full_name, passwordHash, "youth_companion", r.province, null, now);
+      ensureMember(d.db, accountId, d.now()); // setiap akun = anggota GENTANI (KTA)
       audit(d.db, u, "user.create", "user", accountId, { role: "youth_companion", province: r.province, source: "registration", registrationId: r.id }, d.now());
       account = { userId: accountId, email, activationPending: true };
     }

@@ -1,5 +1,6 @@
 import { loadConfig, type Config } from "./config";
 import { migrate, openDb } from "./db";
+import { backfillMembers } from "./membership";
 import { createFileStore } from "./storage-s3";
 import { OpenAiProvider, type AiProvider } from "./ai/provider";
 import type { Deps } from "./types";
@@ -8,6 +9,7 @@ import type { Deps } from "./types";
 export function createDeps(cfg: Config = loadConfig(), overrides: Partial<Deps> = {}): Deps {
   const db = overrides.db ?? openDb(cfg.databasePath);
   migrate(db);
+  backfillMembers(db, new Date()); // KTA untuk akun lama (idempoten)
   let provider: AiProvider | null = overrides.provider ?? null;
   if (!overrides.provider) {
     // AI selalu tersedia (keputusan pemilik 2026-12-06): alamat API/kunci/model per kanal diatur Super Admin di aplikasi; AI_PROVIDER=none hanya berarti tanpa cadangan env.

@@ -4,6 +4,7 @@ import { q } from "./db";
 import { hashPassword, newToken, sha256, uuid, verifyPassword } from "./crypto";
 import { audit } from "./audit";
 import { HttpError, forbidden } from "./http";
+import { ensureMember } from "./membership";
 
 export type Role = "super_admin" | "provincial_admin" | "youth_companion" | "reviewer";
 export type User = { id: string; email: string; name: string; role: Role; province: string | null; reviewLimitIdr: number | null; /** Kata sandi sementara: wajib diganti sebelum memakai IPIT (ditegakkan router). */ mustChangePassword?: boolean };
@@ -58,6 +59,7 @@ export async function createUser(db: Db, f: { email: string; name: string; passw
   if (f.password.length < 10) throw new HttpError(422, "WEAK_PASSWORD", "Kata sandi minimal 10 karakter.");
   const id = uuid();
   q.run(db, "INSERT INTO users(id,email,name,password_hash,role,province,review_limit_idr,created_at) VALUES (?,?,?,?,?,?,?,?)", id, f.email.toLowerCase(), f.name, await hashPassword(f.password), f.role, f.province ?? null, f.reviewLimitIdr ?? null, now.toISOString());
+  ensureMember(db, id, now); // setiap akun = anggota GENTANI (KTA)
   return { id, email: f.email.toLowerCase(), name: f.name, role: f.role, province: f.province ?? null, reviewLimitIdr: f.reviewLimitIdr ?? null };
 }
 

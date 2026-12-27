@@ -100,6 +100,51 @@ paths:
         "401": { $ref: "#/components/responses/Err" }
         "422": { $ref: "#/components/responses/Err" }
         "429": { $ref: "#/components/responses/Err" }
+  /ipit/membership/me:
+    get:
+      tags: [Auth]
+      summary: "KTA anggota GENTANI milik akun yang masuk (setiap akun = anggota; dibuat otomatis). Query origin = asal frontend untuk tautan QR (harus salah satu CORS_ORIGINS bila diisi). Mengembalikan memberNumber (GTN-PP-YY-NNNNNN, permanen), name, role, roleLabel, province, regency, joinedAt, status (aktif|menunggu-aktivasi|nonaktif), photo, verifyUrl, qr { d, size }."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+  /ipit/membership/me/photo:
+    get:
+      tags: [Auth]
+      summary: "Foto KTA (hanya pemilik). Cache-Control no-store."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: "image/jpeg atau image/png" }
+        "401": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+    post:
+      tags: [Auth]
+      summary: "Unggah/ganti foto KTA dari galeri atau kamera (multipart bagian 'file', JPG/PNG). Diputar sesuai EXIF, diperkecil, metadata dibuang; foto lama dihapus. Rate-limit 10/15 menit."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      requestBody: { content: { multipart/form-data: { schema: { type: object } } } }
+      responses:
+        "201": { description: Created }
+        "401": { $ref: "#/components/responses/Err" }
+        "422": { $ref: "#/components/responses/Err" }
+        "429": { $ref: "#/components/responses/Err" }
+    delete:
+      tags: [Auth]
+      summary: "Hapus foto KTA (kartu kembali menampilkan inisial)."
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+  /ipit/membership/verify/{token}:
+    get:
+      tags: [Auth]
+      summary: "PUBLIK. Verifikasi KTA dari QR: memberNumber, name, roleLabel, province, joinedAt, status. Tanpa email/foto. Token salah = 404. Rate-limit 30/menit per IP."
+      security: []
+      parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK }
+        "404": { $ref: "#/components/responses/Err" }
+        "429": { $ref: "#/components/responses/Err" }
   /ipit/auth/mfa:
     get:
       tags: [Auth]

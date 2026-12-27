@@ -8,6 +8,7 @@ import { useToast } from "@/components/ui/Toast";
 import { sessionService } from "@/services/ipit/dashboard";
 import { PageHeader } from "../shell/PageHeader";
 import { useSession } from "../shell/SessionContext";
+import { MemberCardPanel } from "./MemberCardPanel";
 
 const ROLE_LABEL: Record<string, string> = { super_admin: "Super Admin", provincial_admin: "Admin Provinsi", reviewer: "Peninjau", youth_companion: "Pemuda Pendamping" };
 
@@ -17,6 +18,7 @@ export function ProfileView() {
   return (
     <div className="space-y-6">
       <PageHeader title="Profil dan Pengaturan" description="Data akun Anda sebagaimana tercatat di server IPIT." />
+      <MemberCardPanel />
       <section aria-labelledby="pf-h" className="rounded-xl border border-mist bg-white p-6">
         <h2 id="pf-h" className="font-display text-lg font-bold text-forest">Data akun</h2>
         <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">

@@ -169,5 +169,11 @@ export function qrSvg(text: string, opts: { scale?: number; ecl?: Ecl } = {}): s
   for (let y = 0; y < q.size; y++) for (let x = 0; x < q.size; x++) if (q.modules[y]![x]) d += `M${x + border},${y + border}h1v1h-1z`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dim} ${dim}" width="${px}" height="${px}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
 }
+/** Jalur SVG modul gelap (koordinat modul, zona tenang 4 modul) untuk digambar langsung di dalam SVG lain (mis. KTA). */
+export function qrPath(text: string, ecl: Ecl = "M"): { d: string; size: number } {
+  const q = encodeQr(text, ecl); const border = 4; let d = "";
+  for (let y = 0; y < q.size; y++) for (let x = 0; x < q.size; x++) if (q.modules[y]![x]) d += `M${x + border},${y + border}h1v1h-1z`;
+  return { d, size: q.size + border * 2 };
+}
 /** Data URI SVG untuk <img src> (gambar SVG di <img> tidak dapat menjalankan skrip). */
 export const qrSvgDataUri = (text: string) => `data:image/svg+xml;base64,${Buffer.from(qrSvg(text), "utf8").toString("base64")}`;
